@@ -157,8 +157,8 @@ object Autonomy {
     }
     /** [key]: the kind, the countdown or the requests this button is for. A card's button keeps what it was shown with. */
     private fun act(ctx: Context, action: String, key: String, kind: String? = null, refs: List<String>? = null): PendingIntent =
-        Notices.button(ctx, Notices.TapEach.AUTONOMY, key, Intent(ctx, AutonomyReceiver::class.java).setAction(action).putExtra(EXTRA_KEY, key).putExtra(EXTRA_KIND, kind)
-            .apply { if (refs != null) putExtra(EXTRA_REFS, refs.toTypedArray()) })
+        Intent(ctx, AutonomyReceiver::class.java).setAction(action).putExtra(EXTRA_KEY, key).putExtra(EXTRA_KIND, kind).apply { if (refs != null) putExtra(EXTRA_REFS, refs.toTypedArray()) }
+            .let { i -> AnswerActivity.orNow(ctx, key, i) { Notices.button(ctx, Notices.TapEach.AUTONOMY, key, i) } }
 
     /**
      * Shows "Doing it in 10 seconds: [what] · Undo" and waits. true: go ahead; false: the user tapped Undo.
@@ -237,13 +237,10 @@ object Autonomy {
 class AutonomyReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val key = intent.getStringExtra(Autonomy.EXTRA_KEY) ?: ""   // (a card from 0.12.5 has none)
-        val again = AllowTap.again()
-        if (intent.action in setOf(Autonomy.ACTION_ALWAYS, Autonomy.ACTION_APPROVE_ALL) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
+        if (AnswerActivity.refused(intent)) return   // a yes is only ever given on Atlas's own screen (R32)
         when (intent.action) {
             Autonomy.ACTION_UNDO -> { Autonomy.undo(key); Notices.cancel(ctx, Notices.Each.UNDO, key) }
-            Autonomy.ACTION_ALWAYS -> { intent.getStringExtra(Autonomy.EXTRA_KIND)?.let { Autonomy.grant(ctx, it, "always") }; Notices.cancel(ctx, Notices.Each.OFFER, key) }
             Autonomy.ACTION_KEEP_ASKING -> Notices.cancel(ctx, Notices.Each.OFFER, key)
-            Autonomy.ACTION_APPROVE_ALL -> { Notices.cancel(ctx, Notices.One.APPROVE_ALL); Bots.init(ctx); Bots.approveAll(intent.getStringArrayExtra(Autonomy.EXTRA_REFS)?.toSet() ?: emptySet()) }   // cancelled first: approving may put up a new card for what is left
         }
     }
 }

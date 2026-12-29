@@ -46,10 +46,7 @@ class AllowTapTest {
 
     @Test fun turningTradingBackOnIsAYesToo() = assertTrue(Regex("\"Turn Trading Back On\\?\"[^\\n]*asks = ").containsMatchIn(src("TradingUi.kt")))
 
-    @Test fun theShadeMovesUpToo() {
-        AllowTap.again(1_000_000); assertTrue(AllowTap.again(1_000_300)); assertTrue(AllowTap.again(1_000_900)); assertFalse(AllowTap.again(1_001_600))
-        for (f in listOf("BotService.kt", "LinkTasks.kt", "Autonomy.kt")) assertTrue(f, src(f).contains("(again || OwnScreen.buttonsShut())) return")); assertTrue(src("ScreenGate.kt").contains("!again && !OwnScreen.buttonsShut()"))
-    }
+    // (a notification's button never says yes any more, however quickly it's pressed: RealHandTest)
 
     /** Every way to say yes goes through it, and Deny never does. */
     @Test fun everyAllowIsGuarded() {

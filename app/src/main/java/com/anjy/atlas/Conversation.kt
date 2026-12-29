@@ -256,12 +256,12 @@ object Conversation {
      * next step (a question gets a quick spoken answer through `say`; a change of plan is taken into account). When
      * Atlas isn't working, it's an ordinary message.
      */
-    fun interject(ctx: Context, text: String, onSpoken: (() -> Unit)? = null, /** Written in the panel, not said. */ typed: Boolean = false) {
+    fun interject(ctx: Context, text: String, onSpoken: (() -> Unit)? = null, /** Written in the panel, not said. */ typed: Boolean = false, byHand: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
-        if (!busy) { send(ctx, t, spoken = !typed, onSpoken = onSpoken); return }
+        if (!busy) { send(ctx, t, spoken = !typed, onSpoken = onSpoken, byHand = byHand); return }
         // what the user says while Atlas is still working is theirs too: a spoken "yes, go ahead" can approve (Situation.consent)
-        val can = Situation.heard(t, spoken = true, trust = if (typed) HearSure.Trust.TYPED else null)
+        val can = Situation.heard(t, spoken = true, trust = if (typed) HearSure.Trust.TYPED else null, hand = !typed || byHand)
         messages.add(Msg(true, t, "You", System.currentTimeMillis()))
         live.add(Said(t, can, Situation.heardTrust))
         changed()
@@ -272,12 +272,14 @@ object Conversation {
              /** The only requests this message can answer (a button that showed one; something said earlier). null: what Atlas last asked. */
              can: List<String>? = null,
              /** How far the words can be trusted; null: as they were just heard, or fully when typed (Situation.heard). */
-             trust: HearSure.Trust? = null) {
+             trust: HearSure.Trust? = null,
+             /** His own hand typed and sent it (RealHand.typed). Otherwise a written yes in it doesn't count. */
+             byHand: Boolean = false) {
         val app = ctx.applicationContext
         load(app)
         val q = text.trim().ifEmpty { when { media.isEmpty() -> ""; media.any { it.video } -> "What's in this video?"; media.any { it.isFile } -> "Have a look at this."; else -> "What's in this picture?" } }
         if (q.isEmpty()) return
-        Situation.heard(text.trim(), spoken, can, trust)   // only what the user actually typed or said can approve things (Situation.consent)
+        Situation.heard(text.trim(), spoken, can, trust, hand = spoken || can != null || byHand)   // only what the user actually typed or said can approve things (Situation.consent)
         ScreenGate.stops.cleared("chat")   // a new request: a Stop on the screen was for the last one
         if (busy) stop()
         live.clear()

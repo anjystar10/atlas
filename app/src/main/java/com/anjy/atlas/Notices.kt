@@ -42,7 +42,7 @@ object Notices {
     /** What a tap does for one bot, request or reminder: always with the key that says which. */
     enum class TapEach(val code: Int) {
         BOT_OPEN(401), BOT_BROWSER(402), BOT_ANSWER(403), AUTONOMY(404), LAPTOP_ANSWER(405), CONTROL_ANSWER(406), SCREEN_ANSWER(407),
-        REMINDER_ANSWER(408), REMINDER_NOW(409), REMINDER_OPEN(410), ALARM_OPEN(411), PERMISSION(412), ACCESS(413)
+        REMINDER_ANSWER(408), REMINDER_NOW(409), REMINDER_OPEN(410), ALARM_OPEN(411), PERMISSION(412), ACCESS(413), YES(414)
     }
     /** The alarms' own numbers (Reminders, BotExtras, HearKept). They stay as they were: Android keeps an alarm through an update, and a new number would leave the old one ringing beside it. */
     val ALARMS = setOf(0, 77, HearKept.NOTE)

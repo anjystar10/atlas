@@ -106,11 +106,14 @@ object Situation {
      * [trust]: how far the words can be trusted ([HearSure]); by default a button's or typed words fully, and spoken
      * ones as surely as they were just heard ([Hear.trustFor]).
      */
-    fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null): List<String> {
+    fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
+        heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
         heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: told; atListen = null; naming = null
         return answerable
     }
+    @Volatile private var heardHand = true
+    private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
     @Volatile private var atListen: List<String>? = null
     /** The microphone just opened. */
@@ -147,6 +150,7 @@ object Situation {
     fun consent(): Crew.Consent {
         val c = Crew.consent(heardText)
         if (!c.yes) return c
+        if (!heardHand) return Crew.Consent(false, false, NOT_HAND)
         if (!HearSure.mayApprove(heardTrust, heardText)) return Crew.Consent(false, false, HearSure.whyNot(heardTrust))
         return Crew.Consent(true, c.always && HearSure.mayAlways(heardTrust), c.why)
     }
@@ -158,7 +162,7 @@ object Situation {
         return "Error: not allowed: ${HearSure.whyNot(heardTrust)}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
     }
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-    fun unsureAnswer(t: String): Boolean = heardTrust == HearSure.Trust.UNSURE && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
+    fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
     const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
 
     /** The user's standing bots (Atlas Bot v2): what each is, today's budget use, missions running and what they need. */

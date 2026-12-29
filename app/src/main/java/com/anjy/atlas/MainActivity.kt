@@ -1745,7 +1745,7 @@ class MainActivity : Activity() {
             elevation = dp(8).toFloat(); outlineSpotShadowColor = Palette.DARK.accent; outlineAmbientShadowColor = Palette.DARK.accent
             isClickable = true; contentDescription = "Speak"
             addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            setOnClickListener { when (sendIcon?.tag) { "stop" -> Conversation.stop(); "arrow" -> submit(); else -> voice() } }
+            setOnClickListener { when (sendIcon?.tag) { "stop" -> Conversation.stop(); "arrow" -> submit(it); else -> voice() } }
             pressFx()
         }
         bar.addView(attach, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -1942,22 +1942,23 @@ class MainActivity : Activity() {
         if (::body.isInitialized && body.paddingLeft != dp(gutterDp())) body.setPadding(dp(gutterDp()), body.paddingTop, dp(gutterDp()), body.paddingBottom)
     }
 
-    private fun submit() {
+    private fun submit(sent: View? = null) {
         val q = composerField.text.toString().trim()
         if (q.isEmpty() && pending.isEmpty()) return
+        val his = RealHand.typed(composerField, sent)   // typed and sent by his own hand? Without it the message goes, but no yes in it counts
         val media = pending.toList(); pending.clear(); showTray()
         composerField.setText("")
-        sendMessage(q, media = media)
+        sendMessage(q, media = media, byHand = his)
     }
 
-    private fun sendMessage(q: String, spoken: Boolean = false, media: List<Attach.Item> = emptyList()) {
+    private fun sendMessage(q: String, spoken: Boolean = false, media: List<Attach.Item> = emptyList(), byHand: Boolean = false) {
         if (tab != 0 && talkScreen == null) { tab = 0; render() }
         // a spoken question keeps the conversation going: once Atlas has finished answering aloud, it listens again
         // (not if you cut the answer off, left the app, or switched Keep Listening off)
         val again: (() -> Unit)? = if (spoken && Hear.handsFree(this)) ({
             body.postDelayed({ if (resumedNow && talkScreen != null && voiceInput == null && !Conversation.busy && !Voice.busy && talkTurns < 30) voice(followUp = true) }, 450)
         }) else null
-        Conversation.send(this, q, spoken, onSpoken = again, media = media)
+        Conversation.send(this, q, spoken, onSpoken = again, media = media, byHand = byHand)
         if (tab == 0) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 

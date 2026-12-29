@@ -126,6 +126,9 @@ object LinkTasks {
      * The user's answer to a laptop job's approval (from the notification, Me or the chat). Background-safe. [shown]: the
      * request they answered; a yes to one that isn't waiting any more isn't sent. Returns whether it counted.
      */
+    /** What [tid] asks now, in full, if that is still what the card [shown] showed. */
+    fun asks(tid: String, shown: String?): String? = outbox().optJSONObject(tid)?.takeIf { it.optString("state") == "awaiting_approval" && shown != null && shown == token(it) }
+        ?.let { t -> listOf(t.optString("approval"), t.optString("detail")).filter { it.isNotEmpty() }.joinToString("\n\n") }
     fun answer(tid: String, allow: Boolean, shown: String?): Boolean {
         val o = outbox(); val t = o.optJSONObject(tid) ?: return false
         if (t.optString("state") != "awaiting_approval") return false
@@ -220,8 +223,8 @@ object LinkTasks {
     }
     private fun notifyApproval(tid: String, t: JSONObject) {
         val what = t.optString("approval"); val detail = t.optString("detail"); val shown = token(t)
-        fun act(allow: Boolean) = Notices.button(app, Notices.TapEach.LAPTOP_ANSWER, "$tid ${shown ?: ""}",
-            Intent(app, LinkReceiver::class.java).setAction(if (allow) LinkReceiver.ALLOW else LinkReceiver.DENY).putExtra("tid", tid).putExtra("shown", shown))   // its own: a newer request can't change an old button
+        fun act(allow: Boolean) = Intent(app, LinkReceiver::class.java).setAction(if (allow) LinkReceiver.ALLOW else LinkReceiver.DENY).putExtra("tid", tid).putExtra("shown", shown).let { i ->
+            AnswerActivity.orNow(app, "$tid ${shown ?: ""}", i) { Notices.button(app, Notices.TapEach.LAPTOP_ANSWER, "$tid ${shown ?: ""}", i) } }   // its own: a newer request can't change an old button
         val whole = ApprovalId.fits(what, detail)
         val text = (if (detail.isEmpty()) what else "$what\n$detail").take(ApprovalId.NOTE_MAX) + when {
             shown == null -> "\nTo allow this from here, update Atlas on both devices. Or allow it on the laptop."
@@ -245,15 +248,14 @@ object LinkTasks {
 class LinkReceiver : BroadcastReceiver() {
     companion object { const val ALLOW = "com.anjy.atlas.LINK_ALLOW"; const val DENY = "com.anjy.atlas.LINK_DENY"; const val CTRL_ALLOW = "com.anjy.atlas.LINK_CTRL_ALLOW"; const val CTRL_DENY = "com.anjy.atlas.LINK_CTRL_DENY"; const val STOP = "com.anjy.atlas.LINK_STOP" }
     override fun onReceive(ctx: Context, intent: Intent) {
-        val again = AllowTap.again()
-        if (intent.action in setOf(ALLOW, CTRL_ALLOW) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
+        if (AnswerActivity.refused(intent)) return   // a yes is only ever given on Atlas's own screen (R32)
         Link.init(ctx)
         val pending = goAsync()
         Thread {
             try {
                 when (intent.action) {
-                    ALLOW, DENY -> LinkTasks.answer(intent.getStringExtra("tid") ?: "", intent.action == ALLOW, intent.getStringExtra("shown"))
-                    CTRL_ALLOW, CTRL_DENY -> Remote.consent(intent.getStringExtra("sid") ?: "", intent.action == CTRL_ALLOW, intent.getStringExtra("from"))
+                    DENY -> LinkTasks.answer(intent.getStringExtra("tid") ?: "", false, null)
+                    CTRL_DENY -> Remote.consent(intent.getStringExtra("sid") ?: "", false, intent.getStringExtra("from"))
                     STOP -> Remote.stopAll("Stopped on the phone.")
                 }
             } finally { pending.finish() }
