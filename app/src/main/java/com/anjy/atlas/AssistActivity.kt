@@ -247,7 +247,7 @@ class AssistActivity : Activity() {
         said.setTextColor(MUTED); said.text = q?.text ?: ""
         answer.visibility = View.VISIBLE
         answer.text = when {
-            last.text.isNotBlank() -> formatted(last.text)
+            last.shown.isNotBlank() -> formatted(last.shown)
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…"
             else -> ""
         }

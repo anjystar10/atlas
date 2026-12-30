@@ -180,7 +180,7 @@ object Voice {
      * It takes the voice (and silences whatever was speaking) with its first words, not before. Once hushed or stopped it
      * says nothing more, and [end]'s onDone doesn't come. May be called from any thread.
      */
-    class Reply internal constructor(private val app: Context, private val only: String? = null) {
+    class Reply internal constructor(private val app: Context, private val only: String? = null, private val times: VoiceTimes.Round? = null) {
         @Volatile private var speaker: Speaker? = null
         @Volatile private var mine = -1; @Volatile private var dead = false; @Volatile private var eng: String? = null
         private val link = java.util.concurrent.atomic.AtomicBoolean(); private var onDone: (() -> Unit)? = null
@@ -198,9 +198,10 @@ object Voice {
         }
         private fun letGo() { if (link.getAndSet(false)) Link.setActive(false) }
 
-        /** Something was already said, or is about to be. */
+        /** The answer as far as it's written. */
         @Synchronized fun feed(raw: String) {
             if (dead) return
+            times?.words(); written = raw
             (speaker ?: run {
                 val m = InStep.settled(raw, clause = true).lastOrNull() ?: return
                 start(voiceFor(m.text) ?: return)   // no natural voice: the phone's own says it once it's whole
@@ -219,6 +220,7 @@ object Voice {
         }
         @Synchronized fun end(text: String, done: (() -> Unit)?) {
             if (dead) return
+            times?.words(); written = text; whole = true
             onDone = done; val say = clean(text)
             if (speaker == null) {
                 if (say.isEmpty()) { hush(); done?.let { main.post(it) }; return }
@@ -231,13 +233,36 @@ object Voice {
         /** Silence, now and for good. */
         fun stop() { val s = synchronized(this) { if (dead) return; dead = true; letGo(); speaker }; if (now === this) hush() else s?.stop() }
         /** From [hush]: it's this one's voice that was cut. (Its own lock isn't taken: the call may come while it speaks.) */
-        internal fun cut() { dead = true; speaker?.stop(); letGo() }
-        private fun over() { letGo(); ended(app, mine); onDone?.also { onDone = null }?.invoke() }
+        internal fun cut() { dead = true; main.post { Conversation.voiceMoved() }; speaker?.stop(); letGo() }
+        // ---- the words on screen, in step with the voice
+
+        @Volatile private var written = ""; @Volatile private var whole = false; @Volatile private var done = false
+        private var waitedFrom = 0L; private var before: Pair<Int, String>? = null
+        /** [text], the reply on screen, as far as the voice has got. All of it once the voice is over, or silenced, or too long in coming. Main thread. */
+        fun shown(text: String): String {
+            if (dead || done || text.isEmpty()) return text
+            val at = speaker?.written()
+            if (at == null) {
+                val now = System.nanoTime() / 1_000_000; if (waitedFrom == 0L) { waitedFrom = now; main.postDelayed({ Conversation.voiceMoved() }, HOLD_MS + 20) }
+                return if (now - waitedFrom < HOLD_MS) "" else text
+            }
+            waitedFrom = 0L
+            if (at == Speaker.ALL) return text
+            before?.let { (n, t) -> if (n == at) return t }
+            val raw = written; val n = wordEnd(raw, at)
+            return (if (whole && n >= raw.length) text else InStep.closed(if (whole) text.take(n) else InStep.showable(raw.take(n)))).also { before = at to it }
+        }
+        private val tick = object : Runnable { override fun run() { if (!dead && !done && speaking && mine == gen) { Conversation.voiceMoved(); main.postDelayed(this, 100) } } }
+
+        private fun over() { done = true; times?.let { VoiceTimes.keep(app, it) }; Conversation.voiceMoved(); letGo(); ended(app, mine); onDone?.also { onDone = null }?.invoke() }
         private fun later(f: () -> Unit) { main.post { if (mine == gen && !dead) f() } }
 
         private inner class Told : Speaker.Tell {
-            override fun asked() = later { if (!busy) begin(app) }
-            override fun sound() = later { speaking = true }
+            override fun firstWords() { times?.sentence() }
+            override fun asked() { times?.asked(); later { if (!busy) begin(app) } }
+            override fun firstAudio() { times?.audio() }
+            override fun gap(ms: Long) { times?.gap(ms) }
+            override fun sound() { times?.sound(); later { speaking = true; main.removeCallbacks(tick); tick.run() } }
             override fun quiet() = later { ended(app, mine) }
             override fun done() = later { over() }
             override fun cant(rest: String) = later { noteFallback(app); system(app, rest, mine, ::over) }   // the phone's own voice says the rest
@@ -272,6 +297,11 @@ object Voice {
             throw Speaker.Broke(rest, why ?: "no voice")
         }
     }
+
+    /** No sound this long after the words came: they're shown without it. */
+    private const val HOLD_MS = 2_500L
+    /** The end of the word [at] falls in. */
+    internal fun wordEnd(t: String, at: Int): Int { var n = at.coerceIn(0, t.length); while (n < t.length && !t[n].isWhitespace()) n++; return n }
 
     /** The level each voice was brought to last time ([AudioFinish.Live]), so the next piece begins at it. */
     private val levels = java.util.concurrent.ConcurrentHashMap<String, Double>()

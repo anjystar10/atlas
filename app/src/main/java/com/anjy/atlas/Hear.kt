@@ -70,6 +70,7 @@ object Hear {
     /** Something was just heard: what, and how far to trust it. */
     internal fun note(text: String, language: String?, unsure: Boolean, trust: HearSure.Trust) {
         lastText = text.trim(); lastLanguage = language; lastUnsure = unsure || trust == HearSure.Trust.UNSURE; lastTrust = trust; lastAt = System.currentTimeMillis()
+        VoiceTimes.written()
     }
     /** How far a spoken message can be trusted: only the words just heard have a trust of their own; anything else is unsure. */
     fun trustFor(text: String): HearSure.Trust = if (text.trim() == lastText && System.currentTimeMillis() - lastAt < 60_000) lastTrust else HearSure.Trust.UNSURE
@@ -441,6 +442,7 @@ object Hear {
             val first = (ep.startFrame - 15).coerceIn(0, loud.size())
             val voice = loud.toByteArray()
             val said = Recording(all.copyOfRange((first * frame * 2).coerceAtMost(all.size), all.size), BooleanArray(voice.size - first) { voice[first + it].toInt() == 1 }, ep.speechMs)
+            VoiceTimes.ended((voice.size - 1 - voice.indexOfLast { it.toInt() == 1 }) * Speech.FRAME_MS.toLong())
             toMain { onPartial(if (ep.full) HearLong.FULL else HearLong.WRITING) }
             var tries = 0
             while (true) {

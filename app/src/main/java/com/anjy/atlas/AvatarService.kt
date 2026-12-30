@@ -557,14 +557,14 @@ class AvatarService : Service() {
     private fun conversationMoved() {
         panel?.let { p ->
             val last = Conversation.messages.lastOrNull()
-            if (last != null && !last.fromUser && last.text.isNotBlank()) { panelNote = null; p.reply(last.text) }
+            if (last != null && !last.fromUser && last.shown.isNotBlank()) { panelNote = null; p.reply(last.shown) }
             panelRefresh(); armPanelIdle()
             return
         }
         if (!talking) return
         if (Conversation.busy && Conversation.usingPhone) { hideCaption(); return }
         val last = Conversation.messages.lastOrNull() ?: return
-        if (!last.fromUser) say(last.text.ifBlank { "${Conversation.status ?: "Thinking"}…" }, who = "Atlas", dim = last.text.isBlank())
+        if (!last.fromUser) say(last.shown.ifBlank { "${Conversation.status ?: "Thinking"}…" }, who = "Atlas", dim = last.shown.isBlank())
     }
 
     private fun endTalk() {

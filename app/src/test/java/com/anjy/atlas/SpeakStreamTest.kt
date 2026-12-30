@@ -29,6 +29,8 @@ class SpeakStreamTest {
         override fun leftMs() = synchronized(lock) { (endsAt - now()).toLong().coerceAtLeast(0) }
         override fun drain() { synchronized(lock) { while (!stopped && leftMs() > 0) lock.wait(leftMs()) } }
         override fun stop() { synchronized(lock) { stopped = true; lock.notifyAll() } }
+        /** How many letters he has heard by now. */
+        fun sofar(letterMs: Int) = synchronized(lock) { ((samples.size() / 2 - leftMs()) / letterMs).toInt() }
         fun heard(letterMs: Int): String { val b = samples.toByteArray(); return (0 until b.size / 2 step letterMs).map { i -> ((b[2 * i].toInt() and 0xff) or (b[2 * i + 1].toInt() shl 8)).toChar() }.joinToString("") }
     }
     private fun pcm(text: String, letterMs: Int) = ByteArray(text.length * letterMs * 2).also { b -> for (i in 0 until b.size / 2) { val c = text[i / letterMs].code; b[2 * i] = c.toByte(); b[2 * i + 1] = (c shr 8).toByte() } }
@@ -113,6 +115,33 @@ class SpeakStreamTest {
         // Gemini allows few: a short reply that is all there a moment after its first sentence is one request, as before
         val a = "It is five. The shop is open. See you there."
         val r = Run(SpeakKind.GEMINI, Voice1(5, 100, 8)); r.s.feed(a.take(14)); Thread.sleep(60); r.s.end(a); r.over(a); assertEquals(1, r.voice.asked.size)
+    }
+
+    @Test fun wordsOnScreenKeepStepWithTheVoice() {
+        val answer = "Good evening. The meeting is at nine with the design team, on the second floor. After that you're free until two, when Ada wants to go over the budget. It should stay dry."
+        for (kind in listOf(SpeakKind.GEMINI, SpeakKind.LAPTOP)) {
+            val r = Run(kind, Voice1(40, 100, 6, whole = kind === SpeakKind.LAPTOP)); assertNull(r.s.written())
+            thread { for (n in 1..answer.length step 5) { r.s.feed(answer.take(n)); Thread.sleep(8) }; r.s.end(answer) }
+            var ahead = 0; var behind = 0; var looks = 0
+            while (r.tell.over.count > 0) { Thread.sleep(40); val at = r.s.written() ?: continue; if (r.out.leftMs() < 30) continue; val heard = r.out.sofar(40); looks++; ahead = maxOf(ahead, at - heard); behind = maxOf(behind, heard - at) }
+            println("SIMULATED words against voice, ${if (kind === SpeakKind.LAPTOP) "laptop" else "Gemini"}: at most ${ahead * 40} ms ahead, ${behind * 40} ms behind ($looks looks)")
+            assertTrue("looks $looks", looks > 60); assertTrue("behind by $behind letters", behind <= 5); assertTrue("ahead by $ahead letters", ahead * 40 <= 1200)
+        }
+    }
+    @Test fun whichWordsBelongToTheSound() {
+        val s = InStep.Script(); s.feed("**One** two. Three"); val p = s.take(900)!!; assertEquals(null, s.written(0)); assertEquals("**One** two.".length, s.written(p.to))
+        s.end("**One** two. Three [four](https://a.com) five."); val q = s.take(900)!!; assertEquals("**One** two. Three [four](https://a.com) five.".length, s.written(q.to))
+        // after words before a tool, the answer's own words count from its own start
+        val t = InStep.Script(); t.feed("Let me see. "); t.take(900); t.close("Let me see."); t.end("It is five."); val a = t.take(900)!!
+        assertEquals(null, t.written(a.from)); assertEquals(11, t.written(a.to))
+        assertEquals("**One**", InStep.closed("**One")); assertEquals("One", InStep.closed("One **")); assertEquals("**One** two", InStep.closed("**One** two"))
+    }
+    @Test fun timesOfAReply() {
+        var t = 1000L; val r = VoiceTimes.Round(1300, 600, 1000) { t }; assertNull(r.numbers())
+        t = 1900; r.words(); t = 2100; r.sentence(); r.asked(); t = 2800; r.audio(); t = 2900; r.sound(); t = 9000; r.sound(); r.asked(); r.gap(120)
+        assertEquals("1300,600,900,200,700,100,120,2", r.numbers())
+        assertEquals("Last reply: Atlas spoke 3.8 s after you stopped talking (being sure you'd finished 1.3 s, writing it down 0.6 s, the AI's first words 0.9 s, its first sentence 0.2 s, making the voice 0.8 s). Longest gap in the middle: 0.1 s.", VoiceTimes.line(r.numbers()))
+        assertTrue(VoiceTimes.line("-1,-1,900,200,700,100,0,1")!!.startsWith("Last reply: Atlas spoke 1.9 s after you asked (the AI's first words 0.9 s,")); assertNull(VoiceTimes.line("")); assertNull(VoiceTimes.line("x,1"))
     }
 
     // ---------------------------------------------------------------- how long he waits, before and after (simulated)

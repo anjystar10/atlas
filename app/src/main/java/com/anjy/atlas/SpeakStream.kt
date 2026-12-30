@@ -69,8 +69,10 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
     class Broke(val rest: String, why: String?) : Exception(why)
 
     private class Bit(val rate: Int, val speed: Float, val pcm: ByteArray)
-    /** [to]: where it ends in the script's line. */
-    private inner class Piece(val text: String, val to: Int) : Sink {
+    /** [from] and [to]: where it stands in the script's line. */
+    private inner class Piece(val text: String, val from: Int, val to: Int) : Sink {
+        /** When it began and how long it is, in ms of the whole reply's sound. */
+        var began = 0L; val plays get() = if (over) maxOf(1L, gotMs) else maxOf(gotMs + 1, (text.length * perLetter).toLong())
         val bits = ArrayDeque<Bit>(); var gotMs = 0L; var over = false; var broke: String? = null; var started = false; var dropped = false; var making = true
         val hereMs get() = bits.sumOf { ms(it.rate, it.speed, it.pcm.size) }
         override val gone get() = synchronized(lock) { dropped || stopped }
@@ -95,6 +97,8 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
     private val queue = ArrayList<Piece>()
     private var asking = 0; private var asks = 0; private var last: String? = null
     private var heardTo = 0               // how far in the line his ears have got, or will with the piece now playing
+    private var given = 0L                // how much sound the loudspeaker was given, in ms
+    private val begun = ArrayList<Piece>()   // the pieces begun, for [written]
     private var perLetter = 66.0          // ms of listening a letter takes, learned from the pieces made
     /** How many pieces were asked for. */
     val requests get() = synchronized(lock) { asks }
@@ -109,7 +113,7 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
     }
 
     private fun <T> change(f: () -> T): T? = synchronized(lock) {
-        if (stopped || ended) return null
+        if (stopped || ended) return@synchronized null
         f().also { if (readyAt < 0 && script.left.isNotEmpty()) { readyAt = now(); tell.firstWords() }; lock.notifyAll() }
     }
     /** The answer as far as it's written. */
@@ -130,6 +134,16 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
     fun line(text: String) { change { script.aside(text); resting = true } }
     /** The reply as it finally is. If it isn't what was being said, Atlas says so and starts again. */
     fun end(text: String) { change { if (!script.end(text)) { takeBack(); script.end(text) }; resting = false; ended = true } }
+    /**
+     * How much of the answer as written his ears have got to, [leadMs] ahead of the sound so a word is on screen as it's
+     * said; null before any of it is heard, [ALL] while Atlas works.
+     */
+    fun written(leadMs: Long = 250): Int? = synchronized(lock) {
+        if (resting) return ALL
+        if (begun.isEmpty()) return null
+        val at = given - out.leftMs() + leadMs; val p = begun.lastOrNull { it.began <= at } ?: begun[0]
+        script.written(p.from + ((p.to - p.from) * (at - p.began).coerceIn(0, p.plays) / p.plays).toInt())
+    }
     /** Silence, now and for good. */
     fun stop() { synchronized(lock) { if (stopped) return; stopped = true; queue.clear(); lock.notifyAll() }; out.stop() }
 
@@ -157,7 +171,7 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
         ask(p); return -1
     }
     private fun ask(t: InStep.Take) {
-        val p = Piece(t.text, t.to); val before = last; val after = script.left.ifEmpty { null }
+        val p = Piece(t.text, t.from, t.to); val before = last; val after = script.left.ifEmpty { null }
         queue.add(p); last = t.text; asking++; asks++; tell.asked()
         Thread({
             var why: String? = null; var rest = t.text
@@ -192,7 +206,7 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
                     // a moment of sound in hand before it starts, so a slow delivery doesn't stutter
                     while (!stopped && !p.over && !p.dropped && (p.bits.isEmpty() || (!p.started && p.gotMs < HEAD_MS))) lock.wait()
                     if (stopped) return
-                    if (p.dropped) null else p.bits.removeFirstOrNull()?.also { p.started = true; heardTo = maxOf(heardTo, p.to) }
+                    if (p.dropped) null else p.bits.removeFirstOrNull()?.also { if (!p.started) { p.started = true; p.began = given; begun.add(p) }; given += ms(it.rate, it.speed, it.pcm.size); heardTo = maxOf(heardTo, p.to) }
                 } ?: break
                 if (sounding) (now() - dryAt).let { if (it > 0) tell.gap(it) }
                 try { out.play(b.rate, b.speed, b.pcm) } catch (e: Exception) { synchronized(lock) { p.over = true; p.broke = p.text; p.bits.clear() }; break }   // the loudspeaker itself failed
@@ -215,6 +229,7 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
     }
 
     companion object {
+        const val ALL = Int.MAX_VALUE
         private const val SLICE_MS = 100
         private const val HEAD_MS = 200L
         /**

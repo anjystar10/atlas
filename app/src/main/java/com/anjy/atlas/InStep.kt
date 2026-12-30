@@ -86,6 +86,9 @@ object InStep {
         return Plain.reply(t)
     }
 
+    /** [t], cut anywhere, with bold that was still open closed, so no stars are seen. */
+    fun closed(t: String): String { val x = t.trimEnd().trimEnd('*', '_', '#', '`').trimEnd(); return if (t.isBlank()) "" else if (Regex("""\*\*""").findAll(t).count() % 2 == 1) (if (x.endsWith("**") || Regex("""\*\*""").findAll(x).count() % 2 == 0) x else "$x**") else t }
+
     /**
      * The answer as it will be said, growing as the AI writes: [feed] with the text so far, [take] for the next piece.
      * Nothing is said twice: an answer that opens with words already said goes on after them.
@@ -96,21 +99,23 @@ object InStep {
         /** The part of the line before this turn; what the turn before said; whether that was this same turn, begun again. */
         private var done = ""; private var before = ""; private var redo = false
         private var marks = listOf<Mark>(); private var ended = false; private var held = false
+        /** How many letters stand in the line before this turn's own words, less those left out because they had been said. */
+        private var shift = 0
 
         /** What isn't handed over yet ("" when only signs are left). */
         val left: String get() = line.substring(minOf(taken, line.length)).trim().let { if (it.any { c -> c.isLetterOrDigit() }) it else "" }
 
         /** [say]: this turn as speech so far. False when it doesn't continue what was already handed over. */
         private fun put(say: String, whole: Boolean): Boolean {
-            var s = say; val b = before
+            var s = say; val b = before; var cut = 0
             if (b.isNotEmpty()) {
-                if (s == b || s.startsWith("$b ")) s = s.substring(b.length).trim()
+                if (s == b || s.startsWith("$b ")) { s = s.substring(b.length).trim(); cut = if (s.isEmpty()) -b.length else -b.length - 1 }
                 else if (b.startsWith(s) && (!whole || !redo)) s = ""   // maybe the same words again: wait and see
-                else if (redo) s = "$AGAIN $s"
+                else if (redo) { s = "$AGAIN $s"; cut = AGAIN.length + 1 }
             }
             val l = if (done.isNotEmpty() && s.isNotEmpty()) "$done $s" else done + s
             if (!l.startsWith(line.substring(0, taken))) return false
-            line = l; return true
+            line = l; shift = done.length + (if (done.isNotEmpty() && s.isNotEmpty()) 1 else 0) + cut; return true
         }
         fun feed(raw: String): Boolean {
             if (ended || held) return true
@@ -137,7 +142,20 @@ object InStep {
             line = done
         }
         /** The finished answer. False when it isn't the one being said: [restart], then [end] again. */
-        fun end(text: String): Boolean { if (!put(clean(text), true)) return false; ended = true; return true }
+        fun end(text: String): Boolean {
+            val say = clean(text); if (!put(say, true)) return false
+            marks = marks.filter { it.say < say.length && it.raw < text.length } + Mark(text.length, say.length, say); ended = true; return true
+        }
+        /**
+         * The voice has got to [at] in the line: how much of the answer as written that is, or null when this answer hasn't
+         * begun to be said (what's heard still belongs to the words before it).
+         */
+        fun written(at: Int): Int? {
+            val say = at - shift; if (say <= 0) return if (at > 0 && at >= line.length && ended) marks.lastOrNull()?.raw else null
+            var a = 0; var b = 0
+            for (m in marks) { if (say <= m.say) return b + ((m.raw - b).toLong() * (say - a) / maxOf(1, m.say - a)).toInt(); a = m.say; b = m.raw }
+            return b
+        }
         /** The next piece to say, of at most [limit] characters where sentences allow, or null. [opening]: another way to cut it. */
         fun take(limit: Int, rest: Int = limit, opening: ((String) -> String)? = null): Take? {
             if (left.isEmpty()) return null

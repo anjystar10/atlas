@@ -1425,7 +1425,7 @@ class MainActivity : Activity() {
     /** Everything a bubble is drawn from: the same signature means the bubble on screen is still right. */
     private fun bubbleSig(m: Conversation.Msg, last: Boolean): String {
         val working = !m.fromUser && last && Conversation.busy
-        return "${m.id}|${m.fromUser}|${m.text.length}:${m.text.hashCode()}|${m.source}|${m.steps.size}:${m.steps.hashCode()}|" +
+        return "${m.id}|${m.fromUser}|${m.shown.length}:${m.shown.hashCode()}|${m.source}|${m.steps.size}:${m.steps.hashCode()}|" +
             m.media.joinToString(",") { it.path } + "|$working|" + (if (working) Conversation.status.orEmpty() else "") + "|" +
             (if (m.media.any { it.mime.startsWith("audio/") }) memoPlaying.orEmpty() else "")
     }
@@ -1474,13 +1474,13 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(WRAP, WRAP))   // without these it filled the width, not "compact, on the right"
             return wrap
         }
-        if (m.text.isBlank()) {
+        if (m.shown.isBlank()) {
             wrap.addView(text(if (working) "${Conversation.status ?: "Thinking"}…" else "…", 15f, MUTED, MED).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
         } else {
             val st = mdStyle()
             // prose stays prose; a list of times or "Label: thing" lines becomes a tidy glass card of rows
             var n = 0
-            UiShape.split(m.text).forEach { seg ->
+            UiShape.split(m.shown).forEach { seg ->
                 when (seg) {
                     is UiShape.Seg.Rows -> { wrap.addView(rowsCard(seg.rows, copy), LinearLayout.LayoutParams(MATCH, WRAP).apply { if (n > 0) topMargin = dp(10) }); n++ }
                     is UiShape.Seg.Text -> Markdown.parse(seg.text, st).forEach { block ->
@@ -1504,7 +1504,7 @@ class MainActivity : Activity() {
         // what Atlas did, as small glass receipts with a check (tap for all of it)
         if (m.steps.isNotEmpty()) wrap.addView(receipts(m.steps), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         val tag = when {
-            working && m.text.isNotBlank() -> "${Conversation.status ?: "Working"}…"
+            working && m.shown.isNotBlank() -> "${Conversation.status ?: "Working"}…"
             m.source == "error" || m.source == "Atlas" -> ""
             else -> m.source
         }
@@ -1988,7 +1988,7 @@ class MainActivity : Activity() {
         val listening = voiceInput != null; val doing = Mind.doing(listening); val last = Conversation.messages.lastOrNull()?.takeIf { talked && !it.fromUser }
         val (words, quiet) = when {
             listening -> heard.let { h -> if (h.isNullOrBlank()) HearLong.OPENING to true else if (h == HearLong.WRITING) "One moment…" to true else if (HearLong.isCue(h)) h to true else "“$h”" to false }
-            last != null && last.text.isNotBlank() -> Plain.reply(last.text) to false
+            last != null && last.shown.isNotBlank() -> Plain.reply(last.shown) to false
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…" to false
             talkNote != null -> talkNote!! to false
             else -> "Tap the star and talk." to true
@@ -2675,6 +2675,7 @@ class MainActivity : Activity() {
             eng == "openai" -> "A human-sounding voice from OpenAI (uses your OpenAI key)."
             else -> "Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then Atlas uses the phone's best voice."
         } + (Voice.lastSpoke?.let { "\nLast reply was spoken by $it." } ?: "")
+          + (VoiceTimes.line(Store.getString(this, VoiceTimes.KEY))?.let { "\n$it" } ?: "")
           + (Voice.lastProblem?.let { "\nThe natural voice failed last time ($it), so another voice stood in." } ?: ""), 13f, MUTED), 6)
         // >>> voice check: which voice really speaks, and exactly why another one can't (Voice.testAll)
         Voice.engineState.filterKeys { it in Voice.ENGINES }.takeIf { it.isNotEmpty() }?.let { st ->

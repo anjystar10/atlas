@@ -109,6 +109,7 @@ class AudioFinishTest {
 
     private fun bytes(x: DoubleArray) = ByteArray(x.size * 2).also { b -> for (i in x.indices) { val s = (x[i] * 32767).toInt().coerceIn(-32768, 32767); b[2 * i] = s.toByte(); b[2 * i + 1] = (s shr 8).toByte() } }
     private fun samples(b: ByteArray) = IntArray(b.size / 2) { ((b[2 * it].toInt() and 0xff) or (b[2 * it + 1].toInt() shl 8)).toShort().toInt() }
+    private fun part(a: IntArray, w: Int, win: Int) = sqrt((w * win until (w + 1) * win).sumOf { a[it].toDouble() * a[it] } / win)
     private fun live(f: AudioFinish.Live, pcm: ByteArray): ByteArray { val o = java.io.ByteArrayOutputStream(); var at = 0; var n = 2
         while (at < pcm.size) { val k = minOf(n, pcm.size - at); o.write(f.feed(pcm.copyOfRange(at, at + k))); at += k; n = (n * 7 + 6) % 5000 / 2 * 2 + 2 }; o.write(f.end()); return o.toByteArray() }
 
@@ -122,10 +123,10 @@ class AudioFinishTest {
         assertEquals("one steady level apart, nothing else", g.average(), g.max(), g.average() * 0.02); assertEquals(g.average(), g.min(), g.average() * 0.02)
         // and following the level as it goes, it stays within half a decibel of it
         val now = samples(live(AudioFinish.Live(fs), pcm)); assertEquals(whole.size, now.size)
-        val win = fs / 2; val off = (0 until whole.size / win - 1).map { w -> fun r(a: IntArray) = sqrt((w * win until (w + 1) * win).sumOf { a[it].toDouble() * a[it] } / win); db(r(now) / r(whole)) }
+        val win = fs / 2; val off = (0 until whole.size / win - 1).map { w -> db(part(now, w, win) / part(whole, w, win)) }
         println("the level found: ${probe.level}; off by at most ${off.maxOf { abs(it) }} dB in any half second, ${off.last()} dB at the end")
         assertTrue("$off", off.all { abs(it) < 1.5 }); assertTrue("$off", abs(off.last()) < 0.5); assertTrue(now.all { abs(it) <= 0.89 * 32767 + 1 })
-        val again = samples(live(AudioFinish.Live(fs, level = probe.level), pcm)); val o2 = (0 until whole.size / win - 1).map { w -> fun r(a: IntArray) = sqrt((w * win until (w + 1) * win).sumOf { a[it].toDouble() * a[it] } / win); db(r(again) / r(whole)) }
+        val again = samples(live(AudioFinish.Live(fs, level = probe.level), pcm)); val o2 = (0 until whole.size / win - 1).map { w -> db(part(again, w, win) / part(whole, w, win)) }
         assertTrue("beginning at the level it found last time: $o2", o2.all { abs(it) < 0.6 })
         assertTrue(samples(live(AudioFinish.Live(fs), ByteArray(4800))).all { it == 0 })
     }

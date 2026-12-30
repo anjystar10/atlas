@@ -32,7 +32,12 @@ object Conversation {
     private const val KEEP_TURNS = 24
 
     class Msg(val fromUser: Boolean, var text: String, var source: String, val at: Long, val steps: MutableList<String> = mutableListOf(),
-              var media: List<Attach.Item> = emptyList(), val id: String = java.util.UUID.randomUUID().toString())
+              var media: List<Attach.Item> = emptyList(), val id: String = java.util.UUID.randomUUID().toString()) {
+        /** The voice saying it, while it does. */
+        internal var voice: Voice.Reply? = null
+        /** [text] as far as Atlas's voice has got with it: what screens show. */
+        val shown get() = voice?.shown(text) ?: text
+    }
 
     val messages = mutableListOf<Msg>()
     var busy = false; private set
@@ -289,8 +294,8 @@ object Conversation {
         inFlight = asked to reply
         busy = true; status = "Thinking"; usingPhone = false
         val mine = ++gen
-        val say = if (spoken || Store.read(app) { it.settings.speakReplies }) Voice.Reply(app) else null
-        saying = say
+        val say = if (spoken || Store.read(app) { it.settings.speakReplies }) Voice.Reply(app, times = VoiceTimes.reply(spoken)) else null
+        saying = say; reply.voice = say
         changed()
         job = scope.launch {
             try {
@@ -566,6 +571,9 @@ ${Tools.logContext(ctx)}
 
     fun speak(ctx: Context, s: String, onDone: (() -> Unit)? = null) = Voice.speak(ctx, s, onDone)
     fun hush() = Voice.hush()
+    private var lastShown = 0
+    /** The voice got further: screens follow, when that shows more. Main thread. */
+    internal fun voiceMoved() { val n = messages.lastOrNull()?.shown?.length ?: return; if (n != lastShown) { lastShown = n; changed() } }
 
     /** For a voice conversation while Atlas works: a short line spoken now, without ending its turn. */
     private val SAY_TOOL: org.json.JSONObject = org.json.JSONObject().put("name", "say")
