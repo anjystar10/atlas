@@ -114,6 +114,22 @@ export function sentences(text) {
   return out;
 }
 
+/** Where the finished sentences and lines of [t], a text still being written, end (offsets, before the space that follows). */
+export function sentenceEnds(t) {
+  const out = []; let start = 0;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '\n') { if (t.slice(start, i).trim()) out.push(i); start = i + 1; continue; }
+    if (!'.!?…'.includes(t[i])) continue;
+    const dot = t[i] === '.'; const at = i;
+    while (i + 1 < t.length && (CLOSERS.includes(t[i + 1]) || t[i + 1] === '*' || t[i + 1] === '_')) i++;
+    if (i + 1 >= t.length || !/[ \t]/.test(t[i + 1])) continue;   // a new line ends it by itself, above
+    const word = t.slice(start, at).split(/\s/).pop().replace(/^[("'“‘*_]+/, '').toLowerCase();
+    if (dot && (ABBREV.has(word) || (word.length === 1 && /\p{L}/u.test(word) && word !== 'i' && word !== 'a'))) continue;
+    out.push(i + 1); start = i + 1;
+  }
+  return out;
+}
+
 function splitLong(s, limit) {
   const out = []; let left = s;
   while (left.length > limit) {

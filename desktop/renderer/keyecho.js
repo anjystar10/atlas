@@ -170,6 +170,18 @@ export function maskExact(text, secrets, least = LONG) {
   return t ? whole(t, cores(secrets), least) : t;
 }
 
+/**
+ * An answer still being written, as much of it as may be shown or said: whole keys out of it, and without an end that may
+ * be the first part of one ("…your key is sk-ab"): that waits until the next words show what it is. The finished answer
+ * goes through maskExact as always, so nothing is lost.
+ */
+export function maskSoFar(text, secrets, least = LONG) {
+  const t = String(text ?? ''), list = cores(secrets).filter((c) => c.length >= least); if (!t || !list.length) return t;
+  let hold = 0; const low = lower(t);
+  for (const f of new Set(list.flatMap(formsOf).map(lower))) for (let n = Math.min(f.length - 1, low.length); n > hold; n--) if (low.endsWith(f.slice(0, n))) { hold = n; break; }
+  return whole(t.slice(0, t.length - hold), list, least);
+}
+
 // a name's parts ("X-Api-Key", "access_token", "clientSecret") that make it a secret's; whole parts only: "keywords",
 // "author" and "monkey" are ordinary words, and a page's address is full of them (review R24-R1)
 const SECRET_PART = new Set(['key', 'token', 'secret', 'password', 'passwd', 'passphrase', 'pass', 'pwd', 'pw', 'pat', 'auth', 'authorization', 'authentication', 'jwt', 'bearer',

@@ -11,6 +11,8 @@ const WHAT_I_DID = /\(What I did:[^)]*\)/g;
 const FENCE = /```([a-zA-Z_]*)\n?([\s\S]*?)```/g;
 // a tool call written out on a line: name( right after the name, with arguments — prose like "wait (just a sec)" stays
 const TOOL_LINE = new RegExp(`^\\s*(print\\()?\\s*(default_api\\.)?(${TOOLS.join('|')})\\((.*=.*|\\s*["'{].*|\\s*\\).*)$`);
+/** A line that begins like a tool call: what it is can only be told once the line is finished (instep.js). */
+export const TOOL_START = new RegExp(`^\\s*(print\\()?\\s*(default_api\\.)?(${TOOLS.join('|')})\\(`);
 const looksLikeToolCall = (code) => { const c = code.trim(); return TOOLS.some((t) => c.includes(t + '(') || c.includes(`"${t}"`)) || (c.startsWith('{') && /"(name|args|arguments)"/.test(c)); };
 
 export function plainReply(s) {
