@@ -74,7 +74,7 @@ class BotExtrasActivity : Activity() {
         intent?.getStringExtra(EXTRA_SKILL)?.let { try { editSkill(JSONObject(it)) } catch (_: Exception) {} }
     }
 
-    override fun onResume() { super.onResume(); BotExtras.listen(onChange) }
+    override fun onResume() { super.onResume(); BotExtras.listen(onChange); render() }
     override fun onPause() { BotExtras.unlisten(onChange); super.onPause() }
 
     // ---------------------------------------------------------------- pieces
@@ -169,7 +169,7 @@ class BotExtrasActivity : Activity() {
                 (if (r.optLong("lastAt") > 0) " · last ${whenOf(r.optLong("lastAt"))}" else "") + (if (BotExtras.mine(r)) "" else " · made on your other device")
             add(item(r.optString("name"), sub, null,
                 button("Test Run") { BotExtras.runRoutine(r.optString("id"), true); toast("Sent a bot to try it now.") },
-                button(if (on) "Pause" else "Resume") { BotExtras.enableRoutine(r.optString("id"), !on) },
+                button(if (on) "Pause" else "Resume") { BotExtras.enableRoutine(r.optString("id"), false) }.also { if (!on) RealHand.guard(it) { BotExtras.enableRoutine(r.optString("id"), true) } },
                 button("Edit") { editRoutine(r) }), 12)
         }
         add(button("Add a Routine", primary = true) { editRoutine(null) }, 16)
@@ -258,15 +258,15 @@ class BotExtrasActivity : Activity() {
             c.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 listOf("ask" to "Ask", "allow" to "Always", "deny" to "Never").forEachIndexed { i, (k, l) ->
-                    val set = { BotExtras.setMode(cat.id, k) }
-                    addView(chip(l, m == k) { set() }.also { if (k == "allow" && m != k) RealHand.guard(it) { set() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                    val free = listOf("deny", "ask", "allow")
+                    addView(RealHand.guardIf(chip(l, m == k) {}, { free.indexOf(k) > free.indexOf(BotExtras.mode(cat.id)) }) { BotExtras.setMode(cat.id, k) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             add(c, 10)
         }
         add(text("Standing rules", 14f, MUTED, semi), 24)
         add(text("In your words. Every bot follows them.", 14f, MUTED), 4)
-        BotExtras.rules().forEach { r -> add(item(r, "", null, button("Remove") { BotExtras.removeRule(r) }), 10) }
+        BotExtras.rules().forEach { r -> add(item(r, "", null, RealHand.guard(button("Remove") {}) { BotExtras.removeRule(r) }), 10) }
         add(button("Add a Rule", primary = true) {
             form("New Rule", listOf(Triple("e.g. Never book anything on a Sunday", "", 2))) { f -> if (f[0].isEmpty()) "Write the rule." else { BotExtras.addRule(f[0]); null } }
         }, 14)

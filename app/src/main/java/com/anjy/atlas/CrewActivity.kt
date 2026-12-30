@@ -477,9 +477,10 @@ class CrewActivity : Activity() {
         bc.addView(bar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
         if (!Crew.budgetCheck(bu, u).optBoolean("ok", true)) bc.addView(RealHand.guard(button("Give It More Today") {}) { Bots.giveMore(botId, (cpd / 2).toInt(), (mpd / 2).toInt()); render() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         if (!atlas) {
-            fun budget(m: Int, c: Int) = BotExtras.saveSpecialist(JSONObject(b!!.toString()).put("budget", JSONObject(bu.toString()).put("minutesPerDay", m).put("callsPerDay", c)))
+            fun now(x: JSONObject?) = x?.optJSONObject("budget") ?: Crew.DEFAULT_BUDGET
+            fun budget(m: Int, c: Int) = change(botId) { x -> put("budget", JSONObject(now(x).toString()).put("minutesPerDay", m).put("callsPerDay", c)) }
             val presets = listOf(Triple("Light", 30, 80), Triple("Moderate", 120, 300), Triple("Generous", 480, 1200))
-            bc.addView(wrapRow(presets.map { (n, m, c) -> chip("$n · ${if (m >= 60) "${m / 60} h" else "$m min"}", mpd.toInt() == m && cpd.toInt() == c) { budget(m, c) }.also { if (m > mpd || c > cpd) RealHand.guard(it) { budget(m, c) } } }))
+            bc.addView(wrapRow(presets.map { (n, m, c) -> RealHand.guardIf(chip("$n · ${if (m >= 60) "${m / 60} h" else "$m min"}", mpd.toInt() == m && cpd.toInt() == c) {}, { now(BotExtras.specialistById(botId)).let { m > it.optLong("minutesPerDay", 120) || c > it.optLong("callsPerDay", 300) } }) { budget(m, c) } }))
         }
         bc.addView(text("Budgets are the only brakes: when today's is used, it stops and asks you. Money is separate: every payment and every live trade still asks.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         add(bc, 8)
@@ -523,7 +524,7 @@ class CrewActivity : Activity() {
             if (b.optBoolean("remade")) st.addView(text("Atlas lost what you had chosen for this bot, so everything is off and it waits. Choose here what it may do, and check its budget.", 14f, WARN), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             if (Crew.accessOf(b) == null) st.addView(text("It can't place orders until you set Trading to Act.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             val acc = Crew.startAccess(b)
-            fun more(to: String, now: String) = listOf("off", "read", "write").let { it.indexOf(to) > it.indexOf(now) }
+            val can = listOf("off", "read", "write")
             for (cap in Crew.CAP_IDS) {
                 if (cap == "core") continue
                 val v = acc.optString(cap, "off")
@@ -531,23 +532,24 @@ class CrewActivity : Activity() {
                 row.addView(text(Crew.CAP_LABELS[cap] ?: cap, 14f, FG))
                 val seg = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 listOf("off" to "Off", "read" to "Look", "write" to "Act").forEach { (k2, l) ->
-                    fun set() { BotExtras.saveSpecialist(JSONObject(b.toString()).put("access", JSONObject(acc.toString()).put(cap, k2))) }
-                    seg.addView(chip(l, v == k2) { set() }.also { if (more(k2, v)) RealHand.guard(it) { set() } }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6); topMargin = dp(6) })
+                    seg.addView(RealHand.guardIf(chip(l, v == k2) {}, { can.indexOf(k2) > (BotExtras.specialistById(botId)?.let { can.indexOf(Crew.startAccess(it).optString(cap, "off")) } ?: -1) }) {
+                        change(botId) { x -> put("access", JSONObject(Crew.startAccess(x).toString()).put(cap, k2)) }
+                    }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6); topMargin = dp(6) })
                 }
                 row.addView(seg); st.addView(row)
             }
             st.addView(text("Risky actions still ask you, whatever this says.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             st.addView(text("Where it works", 13f, MUTED, semi), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
             val home = b.optString("home", "any")
-            st.addView(wrapRow(listOf("any" to "Wherever it's started", "phone" to "Phone", "pc" to "Laptop").map { (h, l) -> chip(l, home == h) { BotExtras.saveSpecialist(JSONObject(b.toString()).put("home", h)) } }))
+            st.addView(wrapRow(listOf("any" to "Wherever it's started", "phone" to "Phone", "pc" to "Laptop").map { (h, l) -> chip(l, home == h) { change(botId) { put("home", h) } } }))
             TriggerRules.awakeLabel(b).takeIf { it.isNotEmpty() }?.let { st.addView(text("$it.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }) }
             add(st, 8)
             val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val paused = b.optString("state") == "paused"
             keys.addView(button(if (paused) "Resume" else "Pause", if (paused) "primary" else "quiet") {
-                BotExtras.saveSpecialist(JSONObject(b.toString()).put("state", if (paused) "active" else "paused")); if (!paused) toast("Paused: its triggers won't start it.")
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            keys.addView(button("Duplicate") { duplicate(b) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+                change(botId) { put("state", "paused") }; toast("Paused: its triggers won't start it.")
+            }.also { if (paused) RealHand.guard(it) { change(botId) { put("state", "active") } } }, LinearLayout.LayoutParams(0, -2, 1f))
+            keys.addView(RealHand.guard(button("Duplicate") {}) { BotExtras.specialistById(botId)?.let { duplicate(it) } }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
             add(keys, 14)
             add(button("Delete This Bot", "danger") {
                 OwnScreen.show(android.app.AlertDialog.Builder(this).setTitle("Delete ${b.optString("name")}?").setMessage("Its memory, triggers and work log go too. Missions it already finished stay in its conversation.")
@@ -556,12 +558,19 @@ class CrewActivity : Activity() {
         }
     }
 
+    /** Changes only what [edit] puts, on the bot as it is now: what was drawn may be older than a change made since, here or on the laptop. */
+    private fun change(botId: String, edit: JSONObject.(JSONObject) -> Unit) {
+        BotExtras.specialistById(botId)?.let { x -> BotExtras.saveSpecialist(JSONObject().put("id", botId).apply { edit(x) }) }
+        render()
+    }
+
     /** A copy with the same job, access, triggers and routines — but not its memory. */
     private fun duplicate(b: JSONObject) {
         val copy = JSONObject(b.toString()).put("id", "").put("name", (b.optString("name") + " 2").take(40)).put("notes", JSONArray()).put("log", JSONArray()).put("createdBy", "user")
         val saved = BotExtras.saveSpecialist(copy)
         synchronized(BotExtras.routines) { BotExtras.routines.toList() }.filter { it.optString("specialist") == b.optString("id") }.forEach { r ->
-            try { BotExtras.saveRoutine(null, r.optString("goal"), r.optString("scheduleText").ifBlank { null } ?: r.optJSONObject("schedule")?.let { BotExtras.Rules.describeSchedule(it) }, r.optString("name"), saved.optString("id")) } catch (_: Exception) {}
+            try { BotExtras.saveRoutine(null, r.optString("goal"), r.optString("scheduleText").ifBlank { null } ?: r.optJSONObject("schedule")?.let { BotExtras.Rules.describeSchedule(it) }, r.optString("name"), saved.optString("id"))
+                .first?.let { if (!r.optBoolean("enabled", true)) BotExtras.enableRoutine(it.optString("id"), false) } } catch (_: Exception) {}
         }
         toast("Made ${saved.optString("name")}: same job and routines, fresh memory.")
         startActivity(info(this, saved.optString("id"))); finish()
@@ -591,10 +600,10 @@ class CrewActivity : Activity() {
             TrigRun.problem(botId, tid)?.let { tx.addView(text(it, 13f, WARN)) }
             row.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
             val on = t.optBoolean("enabled", true)
-            fun flip() = saveTriggers(b) { arr -> arr.forEach { if (it.optString("id") == tid) it.put("enabled", !on) } }
+            fun flip() = saveTriggers(botId) { arr -> arr.forEach { if (it.optString("id") == tid) it.put("enabled", !on) } }
             row.addView(chip(if (on) "On" else "Off", on) { flip() }.also { if (!on) RealHand.guard(it) { flip() } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
             row.addView(text("✕", 18f, MUTED).apply { contentDescription = "Remove"; gravity = Gravity.CENTER; minWidth = dp(44); minHeight = dp(44); isClickable = true
-                setOnClickListener { saveTriggers(b) { arr -> arr.removeAll { it.optString("id") == tid } } } })
+                setOnClickListener { saveTriggers(botId) { arr -> arr.removeAll { it.optString("id") == tid } } } })
             c.addView(row)
         }
         if (addingTrigger) c.addView(triggerForm(b), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
@@ -603,11 +612,10 @@ class CrewActivity : Activity() {
         return c
     }
 
-    private fun saveTriggers(b: JSONObject, edit: (MutableList<JSONObject>) -> Unit) {
-        val raw = b.optJSONArray("triggers") ?: JSONArray()
+    private fun saveTriggers(botId: String, edit: (MutableList<JSONObject>) -> Unit) = change(botId) { x ->
+        val raw = x.optJSONArray("triggers") ?: JSONArray()
         val arr = (0 until raw.length()).mapNotNull { raw.optJSONObject(it)?.let { o -> JSONObject(o.toString()) } }.toMutableList()
-        edit(arr)
-        BotExtras.saveSpecialist(JSONObject(b.toString()).put("triggers", JSONArray(arr)))
+        edit(arr); put("triggers", JSONArray(arr))
     }
 
     private fun triggerForm(b: JSONObject): View {
@@ -637,7 +645,7 @@ class CrewActivity : Activity() {
                 trType == "app" && cfg.optString("app").isBlank() -> { toast("Which app?"); return }
             }
             addingTrigger = false
-            saveTriggers(b) { it.add(t) }
+            saveTriggers(b.optString("id")) { it.add(t) }
             toast("Added: " + TriggerRules.summary(clean))
         }
         keys.addView(RealHand.guard(add) { addIt() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
@@ -669,14 +677,15 @@ class CrewActivity : Activity() {
         f.addView(field("Its job, in a line", nbRole) { nbRole = it }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         f.addView(field("How it should work: what to do, what to watch out for, how to report back", nbInstr, lines = 4) { nbInstr = it }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         f.addView(text("It starts with the usual daily budget (about 2 hours and 300 AI calls) and can use every kind of tool except money, which starts look-only. Risky actions always ask you. Change any of it on its Details page.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-        f.addView(button("Create Bot", "primary") {
-            if (nbName.isBlank()) { toast("Give it a name."); return@button }
+        fun create() {
+            if (nbName.isBlank()) { toast("Give it a name."); return }
             val nb = Crew.normalizeBot(JSONObject().put("v", 2).put("name", nbName.trim()).put("icon", nbIcon.trim()).put("role", nbRole.trim()).put("instructions", nbInstr.trim())
                 .put("access", Crew.defaultAccess()).put("budget", Crew.DEFAULT_BUDGET).put("createdBy", "user"), System.currentTimeMillis(), "")
             val saved = BotExtras.saveSpecialist(nb)
             toast("${saved.optString("name")} is ready. Tell it what you need.")
             startActivity(bot(this, saved.optString("id"))); finish()
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        }
+        f.addView(RealHand.guard(button("Create Bot", "primary") {}) { create() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         add(f, 8)
     }
 
