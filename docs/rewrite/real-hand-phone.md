@@ -12,6 +12,7 @@ another app's window was over it. So Atlas now reads those marks before a yes co
 | The press | What happens |
 |---|---|
 | His finger, a pen, a real keyboard | Counts at once, as before |
+| The same, while an app that isn't an assistive tool has accessibility access | Asks for his fingerprint or PIN as well: such an app can draw over Atlas, and Android doesn't mark that |
 | With another app's window over the button | Doesn't count; Atlas says why |
 | Made by an app that says it's an assistive tool (TalkBack, Voice Access) | Android's own fingerprint or PIN page asks who is there. No app can answer that page |
 | Made by any other app | Nothing in Atlas's windows takes it, and Atlas says so |
@@ -43,7 +44,7 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 7. **The test on real Android found the worst one.** Android has a mark that sounds like "an accessibility service made this touch". In fact it
    is on every touch of a real finger while any service that may make gestures is on, Atlas's own control of the phone included (AOSP,
    `MotionEventInjector.onMotionEvent`). So with it on, Atlas would have asked for his PIN at every Allow, and with a stranger's service on it
-   would have ignored his finger. Now the touch screen it came from decides. The mark counts only while a screen reader handles touches itself.
+   would have ignored his finger. Now the touch screen it came from decides. While a screen reader handles touches itself, none of them counts by itself.
 8. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
    looked for the words from before it.
 

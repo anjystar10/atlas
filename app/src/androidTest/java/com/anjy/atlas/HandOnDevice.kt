@@ -83,8 +83,14 @@ class HandOnDevice : Instrumentation() {
         // whose touch Atlas takes it for is noted, and still judged by the real rule (null)
         var came = "no touch came"; RealHand.standIn = { e -> came = "touch at ${e.rawX.toInt()} ${e.rawY.toInt()}, flags ${e.flags}, device ${e.deviceId} ${e.device?.name} virtual ${e.device?.isVirtual}"; null }
         fun wait(n: Int) { for (i in 1..n) { if (state("hand-f") != "waits") break; SystemClock.sleep(500) } }
-        Log.i("HandOnDevice", "TOUCH ${f.first.toInt()} ${f.second.toInt()}"); wait(40)
-        check("his own finger allows it", state("hand-f") == "allowed", "${state("hand-f")}; Allow at $f of $w0 x $h0; $came; keyboard focus ${main { again.hasWindowFocus() }}"); RealHand.standIn = null
+        Log.i("HandOnDevice", "TOUCH ${f.first.toInt()} ${f.second.toInt()}"); fun saw() = "${state("hand-f")}; Allow at $f of $w0 x $h0; $came; keyboard focus ${main { again.hasWindowFocus() }}"
+        if (tool) { wait(40); check("his own finger allows it, at once", state("hand-f") == "allowed", saw()) }
+        else {   // an app that doesn't say it's a tool could draw over Atlas: his finger, and then his PIN
+            for (i in 1..40) { if (came.startsWith("touch")) break; SystemClock.sleep(500) }; SystemClock.sleep(2500)
+            check("his own finger reaches Atlas, and it asks for his PIN", came.startsWith("touch") && state("hand-f") == "waits" && !main { again.hasWindowFocus() }, saw())
+            Log.i("HandOnDevice", "PIN"); wait(40); check("his finger and his PIN allow it", state("hand-f") == "allowed", saw())
+        }
+        RealHand.standIn = null
         if (tool) {   // a screen reader's press, and then his PIN
             put(ask("hand-g", "Say yes with the PIN")); main { again.refreshPage() }; allow(again); val p = outside(HANDS, "click", "Allow"); SystemClock.sleep(1500)
             check("before the PIN nothing is allowed", state("hand-g") == "waits", state("hand-g")); Log.i("HandOnDevice", "PIN"); for (i in 1..40) { if (state("hand-g") != "waits") break; SystemClock.sleep(500) }
