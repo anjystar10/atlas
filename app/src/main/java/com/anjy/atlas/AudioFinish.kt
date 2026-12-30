@@ -236,8 +236,8 @@ object AudioFinish {
             out.write(s and 0xff); out.write(s shr 8)
         }
     }
-    /** How much a voice is turned up after the finish, before any has been measured. */
-    const val LEVEL = 1.3
+    /** How much a voice is turned up after the finish, before any has been measured: what Atlas's own clip (voice-server/atlas-voice.wav) needs. */
+    const val LEVEL = 1.7
     private const val CEILING = 0.89
 
     /** How far a level is turned down (dB), with a soft knee. */

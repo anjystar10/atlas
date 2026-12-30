@@ -37,7 +37,8 @@ class InStepTest {
     }
     @Test fun noPieceOfAnyVoiceEndsInTheMiddleOfASentence() {
         val asked = cases.getJSONArray("pauses").items().map { it.getString("s") }
-        val answer = "Sure. " + asked.joinToString(" ") + " Do you want the blue one, the green one, or the red one that Ada liked? It isn't the price that worries me, but the time."
+        val raw = "Sure. " + asked.joinToString(" ") + " Do you want the blue one, the green one, or the red one that Ada liked? It isn't the price that worries me, but the time."
+        val answer = Plain.spoken(raw)
         val ends = Speech.sentences(answer).toSet()
         for (k in listOf(SpeakKind.CLOUD, SpeakKind.GEMINI, SpeakKind.WHOLE, SpeakKind.LAPTOP, SpeakKind.PHONE)) {
             val s = InStep.Script(); s.end(answer); val got = mutableListOf<String>()
@@ -86,6 +87,6 @@ class InStepTest {
         assertEquals("", s.left); s.end("It is five."); assertEquals("It is five.", s.take(900)?.text)
         // but never half a sentence
         val t = InStep.Script(); val long = "I am going to look at your calendar for tomorrow and at the weather in the town where the first of the meetings is; the second one is here, so the road will be the same as always and there is nothing to look up for it"
-        t.feed("$long "); assertTrue(t.take(900)!!.text.endsWith(";")); t.close("$long. Another one.", keep = false)
+        t.feed("$long "); assertTrue(t.take(900)!!.text.endsWith("is here,")); t.close("$long. Another one.", keep = false)
         assertTrue(t.left, t.left.endsWith("look up for it.")); }
 }

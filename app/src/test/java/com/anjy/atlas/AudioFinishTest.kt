@@ -124,7 +124,7 @@ class AudioFinishTest {
         // and following the level as it goes, it stays within half a decibel of it
         val now = samples(live(AudioFinish.Live(fs), pcm)); assertEquals(whole.size, now.size)
         val win = fs / 2; val off = (0 until whole.size / win - 1).map { w -> db(part(now, w, win) / part(whole, w, win)) }
-        println("the level found: ${probe.level}; off by at most ${off.maxOf { abs(it) }} dB in any half second, ${off.last()} dB at the end")
+        SpeakStreamTest.note("the level found: ${probe.level}; off by at most ${off.maxOf { abs(it) }} dB in any half second, ${off.last()} dB at the end")
         assertTrue("$off", off.all { abs(it) < 1.5 }); assertTrue("$off", abs(off.last()) < 0.5); assertTrue(now.all { abs(it) <= 0.89 * 32767 + 1 })
         val again = samples(live(AudioFinish.Live(fs, level = probe.level), pcm)); val o2 = (0 until whole.size / win - 1).map { w -> db(part(again, w, win) / part(whole, w, win)) }
         assertTrue("beginning at the level it found last time: $o2", o2.all { abs(it) < 0.6 })

@@ -38,7 +38,7 @@ class SseTest {
         session.onText = { seen.add(ms() to it) }
         val turn = session.call("sys"); val whole = ms()
         assertEquals(listOf("It is five. ", "It is five. The shop ", "It is five. The shop is open."), seen.map { it.second })
-        println("MEASURED over HTTP: first words after ${seen[0].first} ms, the whole answer after $whole ms"); assertTrue(whole - seen[0].first > 600)
+        SpeakStreamTest.note("MEASURED over HTTP: first words after ${seen[0].first} ms, the whole answer after $whole ms"); assertTrue(whole - seen[0].first > 600)
         assertEquals("It is five. The shop is open.", turn.text); assertTrue(s.asked[0].first.endsWith(":streamGenerateContent?alt=sse"))
         // the signature goes back in a part of its own, as Google asks
         val parts = turn.content.getJSONArray("parts"); assertEquals(2, parts.length()); assertEquals("SIG", parts.getJSONObject(1).getString("thoughtSignature"))

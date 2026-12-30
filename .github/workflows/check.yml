@@ -31,6 +31,9 @@ jobs:
           "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
       - name: Compile and test
         run: ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+      - name: Times and levels the tests measured (simulated)
+        if: always()
+        run: cat app/build/measured.txt || true
       - name: Errors
         if: failure()
         run: |

@@ -69,7 +69,7 @@ object VoiceRules {
         val t = text.trim(); if (t.isEmpty()) return emptyList()
         val all = Speech.sentences(t); var first = all[0]; var used = 1
         if (first.length < InStep.OPENER && all.size > 1 && first.length + 1 + all[1].length <= FIRST) { first += " " + all[1]; used = 2 }
-        val cut = if (first.length > LONG_SENTENCE) Pauses.strong(first).lastOrNull { it <= LONG_SENTENCE && VoiceNumbers.safeCut(first, it) } else null
+        val cut = if (first.length > LONG_SENTENCE) Pauses.strong(first).firstOrNull { it <= LONG_SENTENCE && VoiceNumbers.safeCut(first, it) } else null
         val rest = all.drop(used).joinToString(" ")
         if (cut != null) return listOf(first.substring(0, cut).trim()) + later((first.substring(cut) + " " + rest).trim())
         val opening = Speech.chunks(first, MOST, MOST)

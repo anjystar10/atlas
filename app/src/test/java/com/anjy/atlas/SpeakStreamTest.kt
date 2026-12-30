@@ -130,7 +130,7 @@ class SpeakStreamTest {
             thread { for (n in 1..answer.length step 5) { r.s.feed(answer.take(n)); Thread.sleep(8) }; r.s.end(answer) }
             var ahead = 0; var behind = 0; var looks = 0
             while (r.tell.over.count > 0) { Thread.sleep(40); val at = r.s.written() ?: continue; if (r.out.leftMs() < 30) continue; val heard = r.out.sofar(40); looks++; ahead = maxOf(ahead, at - heard); behind = maxOf(behind, heard - at) }
-            println("SIMULATED words against voice, ${if (kind === SpeakKind.LAPTOP) "laptop" else "Gemini"}: at most ${ahead * 40} ms ahead, ${behind * 40} ms behind ($looks looks)")
+            SpeakStreamTest.note("SIMULATED words against voice, ${if (kind === SpeakKind.LAPTOP) "laptop" else "Gemini"}: at most ${ahead * 40} ms ahead, ${behind * 40} ms behind ($looks looks)")
             assertTrue("looks $looks", looks > 60); assertTrue("behind by $behind letters", behind <= 5); assertTrue("ahead by $ahead letters", ahead * 40 <= 1200)
         }
     }
@@ -178,7 +178,7 @@ class SpeakStreamTest {
         listOf<Pair<String, () -> Times>>("short, 0.12.6" to { before(short) }, "short, Gemini now" to { after(short, SpeakKind.GEMINI) }, "short, laptop now" to { after(short, SpeakKind.LAPTOP, true) },
             "long, 0.12.6" to { before(long) }, "long, Gemini now" to { after(long, SpeakKind.GEMINI) }, "long, laptop now" to { after(long, SpeakKind.LAPTOP, true) })
             .map { (n, f) -> thread { try { list[n] = f() } catch (e: Throwable) { e.printStackTrace() } } }.forEach { it.join() }
-        list.toSortedMap().forEach { (n, t) -> println("SIMULATED $n: first AI words ${t.words} ms, can start speaking ${t.sentence} ms, first audio ${t.audio} ms, FIRST SOUND ${t.sound} ms, longest gap ${t.gap} ms, ${t.requests} speech requests") }
+        list.toSortedMap().forEach { (n, t) -> SpeakStreamTest.note("SIMULATED $n: first AI words ${t.words} ms, can start speaking ${t.sentence} ms, first audio ${t.audio} ms, FIRST SOUND ${t.sound} ms, longest gap ${t.gap} ms, ${t.requests} speech requests") }
         val was = list["short, 0.12.6"]!!; val g = list["short, Gemini now"]!!; val l = list["short, laptop now"]!!
         assertTrue("first sound ${g.sound}", g.sound < THINK + 1300); assertTrue("was ${was.sound}", g.sound < was.sound / 2); assertTrue("laptop ${l.sound}", l.sound < was.sound * 0.7)
         assertTrue("requests ${g.requests}", g.requests <= was.requests + 1)
@@ -186,8 +186,10 @@ class SpeakStreamTest {
         assertTrue("it had gaps: ${longWas.gap}", longWas.gap > 1000); assertTrue("gap ${longNow.gap}", longNow.gap < 150); assertTrue("laptop gap ${list["long, laptop now"]!!.gap}", list["long, laptop now"]!!.gap < 150)
         assertTrue("requests ${longNow.requests}", longNow.requests <= longWas.requests + 1)
     }
-    private companion object {
+    companion object {
+        /** A number to be read after the tests ran (check.yml prints them). */
+        fun note(s: String) = synchronized(this) { java.io.File("build").mkdirs(); java.io.File("build/measured.txt").appendText(s + "\n") }
         /** Made-up but ordinary speeds: they're the same for both. */
-        const val THINK = 900L; const val PER_S = 400L; const val FIRST = 500L; const val FASTER = 4; const val PLAYER = 60L
+        private const val THINK = 900L; private const val PER_S = 400L; private const val FIRST = 500L; private const val FASTER = 4; private const val PLAYER = 60L
     }
 }
