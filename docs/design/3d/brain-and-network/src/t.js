@@ -1,0 +1,2 @@
+const fs=require('fs');const w=fs.readFileSync('../../hud3d2/src/world.js','utf8').split('\n');fs.writeFileSync('maths.js',w.slice(0,9).join('\n')+'\n');
+const s=fs.readFileSync('maths.js','utf8')+fs.readFileSync('data.js','utf8')+';const c=KIND.map((k,i)=>k.n+" "+NODE.filter(n=>n.k===i).length);console.log(NODE.length,LINK.length,c.join(", "),JSON.stringify(USED),GOLDN,Math.max(...NODE.map(n=>n.L.length)),NODE.filter(n=>!n.L.length).map(n=>n.t))';eval(s)

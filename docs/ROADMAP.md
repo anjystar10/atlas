@@ -390,7 +390,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
     `tools/voicelab` at commit `cfb8d98` (branch `voice-lab-spread`), take `K1`, seed 2124.
   - **The backup that always runs: Lewis** (Kokoro), on the processor. K1 needs the graphics card that hearing uses.
   - **Heart, Bella and Nicole** (Kokoro) stay in the Voices list.
-- [ ] **A Voices section (King Anjy's idea, 2026-12-23), on both devices** (in 0.12.6, prepared, waiting for his yes: twelve Kokoro voices, none
+- [x] **A Voices section (King Anjy's idea, 2026-12-23), on both devices** (0.12.6, 2026-12-30: twelve Kokoro voices, none
   put forward, and Atlas's own voice stays until he presses Use; the phone app grows by about 14.7 MB)**:** a list of free voices to hear, download, choose and
   delete, with one good calm voice as the default. They run on the device, with no key and no internet once downloaded.
   - **Engine:** sherpa-onnx, already coming for the wake word. First choice Kokoro (Apache-2.0; about 90 MB in its small form,
@@ -406,7 +406,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
   too, on both devices. First research and a design (engines, his own words and names, text while he speaks), then a test
   on his own recordings. No second model rewrites his words (King Anjy, 2026-12-24).
-- [ ] **Atlas hears on the laptop first, with the cloud as backup** (King Anjy, 2026-12-24; this replaces "cloud speech
+- [x] **Atlas hears on the laptop first, with the cloud as backup** (King Anjy, 2026-12-24; this replaces "cloud speech
   recognition stays first"). The order, on both devices:
   1. **Qwen3-ASR** on the laptop's graphics card: free, and what it hears surely stays on his devices. When it isn't sure, a cloud
      service listens to that recording too.
@@ -423,7 +423,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 
     Part of Whisper's gap is only spelling, such as "6.30" for "six thirty". Qwen3-ASR got every yes, no and stop right; Whisper wrote
     "No." as "NOOB". Groq's own service wasn't tested, only the same model. So he can turn it on; it stays optional, and training goes on.
-  - **In 0.12.6** (prepared, waiting for his yes): Me → Voice → Set Up Hearing on the PC, and the phone through the Device Link.
+  - **In 0.12.6** (published 2026-12-30; its training goes on): Me → Voice → Set Up Hearing on the PC, and the phone through the Device Link.
   - **Measured on his laptop (RTX 3060, 6 GB):** 37 s to load, 4.8 GB of the card, about half a second for a sentence, 1.6% of words wrong
     and every name right on the computer-made voices.
   - **Fine-tuned on his own voice (King Anjy, 2026-12-24):** 300 lines he records train a small add-on on his own laptop. It replaces the
@@ -558,6 +558,15 @@ built.
   cards; the font is Onest; the look is indigo, and gold only ever means "needs you". The living map is not part of it
   (`docs/design/living-map.html`); see "The living map, later" below. Atlas's own cursor is part of the design and follows in the release after, because it touches
   the 0.12.3 protections.
+- [ ] **Atlas as an operating system of his own (King Anjy, 2026-12-24).** "I want Atlas to have like kind of like an operating system of your
+  own": he asks, and Atlas does it, on the laptop and also **inside Atlas itself**. Checking whether the memory is full was only his example.
+  - **Inside Atlas:** Atlas opens, fills, moves and closes its own windows (chats, files, a trading chart, a bot at work, notes, a browser page, the
+    laptop's health, the 3D places) and works in them while he watches or talks on. Anything a button in Atlas does, asking does too.
+  - **On the laptop:** what exists today (open apps, files, commands, look at the screen, click and type) plus the laptop's own state: memory, processor,
+    graphics card, battery, storage and what is using them.
+  - **It never widens what Atlas may do alone:** what asks today still asks, approvals stay his own hand, and Atlas can't press its own yes buttons.
+  - First a pitch in pictures, then his pick (his rule: pitch the UI before building). One list of actions, written once in the Rust core, for the
+    voice, the chat, the buttons and both devices.
 - [ ] **The Atlas Brain: everything Atlas knows as one 3D structure (King Anjy, 2026-12-24), first part of the 3D HUD's version 3, after 0.12.6.**
   Inspired by the "second brain" in Zubair Trabzada's JARVIS videos: hundreds of glowing balls in colours by kind, joined by lines, floating
   in space; you fly in, and touching or asking for one brings it and what it's linked to forward. Atlas's own version, not a copy:
@@ -566,11 +575,15 @@ built.
   - **One structure with a shape:** the kinds grow as lobes around the Mind at the centre, so it reads as one brain, not a loose cloud.
   - **Everything cool we find joins it** (his words: "we're implementing everything, anything we can find just to make it look cool"): the 3D
     places of version 2, the globe, and the Workshop that builds things in 3D are all reached by flying out from it.
+  - **He saw the brain on 2026-12-24 and likes it, and wants neural network structures too:** a living web of neurons opens first, the brain is
+    one tap away, and one turns into the other.
+  - **No 3D version is ever thrown away** (King Anjy, 2026-12-24): each gets its own purpose. They're all kept in `docs/design/3d/`, with a
+    proposal of what each is for.
   - Shown to him as a mock-up first; lighter than version 2 (which used about 50% of one core in the test window, an empty page 30%).
 - [ ] **The living map, later (King Anjy, 2026-12-23: "this isn't a bad idea, we'll just find a way to integrate it into Atlas later").**
   Nobody works on it until he says so. One way in: a view he opens from the Mind to explore everything Atlas keeps, not a replacement
   for the Mind or Home. Design: `docs/design/living-map.html`.
-- [ ] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** In 0.12.6 (prepared, waiting for his yes). At the
+- [x] **Erase Atlas: one button that resets it completely (asked for by King Anjy, 2026-12-23), after 0.12.5, on both devices.** In 0.12.6 (published 2026-12-30). At the
   very bottom of Me. It erases the chat, memories, reminders, Log, bots, keys, sign-ins, trading setup, voices and settings on that device.
   - **Only he can do it:** Atlas's AI, bots, web pages, the other device and voice can never start it or press anything in it.
   - **Guardrails, in order:** a page that lists what goes and what stays, with real numbers; an offer to save a backup first, which is
@@ -602,11 +615,18 @@ built.
   pictures; OpenAI's own tests say about 2 minutes a task against 11. Atlas takes pictures and types through PowerShell: 449
   characters took 16 to 18 seconds on your laptop. First step: a fast native helper for the mouse and keyboard, keeping every
   0.12.3 protection. Then test which services accept live video. Measure before claiming anything.
+  King Anjy asked on 2026-12-30 for Atlas to use [BUADive](https://github.com/AliSharjeell/BUADive) fluently (MIT, Rust, Windows, Mac and Linux).
+  It reads an app's buttons through Windows itself and presses them directly, and offers that to other programs (`buadive mcp`).
+  Not before 0.12.7: it is another program that can press buttons, Atlas's Allow included. Read, not run, on 2026-12-30: version 5.0.0 is unsigned,
+  its updates aren't signed, and one user reported Microsoft Defender quarantining it. Advice: bring its way of working into Atlas's own helper.
 - [ ] **Atlas's own cursor**, a second pointer in Atlas's colour that can point at, circle and label things on your screen.
 - [ ] **Answers as cards** that open beside the Mind (pictures, facts, sources), not only text.
 - [ ] **Show it heard you:** the picture reacts the moment you speak, and reply times are measured.
 - [ ] **Modes you can call by voice** that change the whole look for a while.
-- [ ] **Later:** news and live world map, 3D building by voice, hand gestures.
+- [ ] **Later:** news and live world map, 3D building by voice.
+- [ ] **Later: Atlas sees you through the camera** (King Anjy, 2026-12-30): it follows your movement, understands what's going on,
+  and lets you control things with gestures. Off by default, a clear sign whenever the camera is on, and a gesture never counts as
+  pressing Allow. Not planned for a version yet.
 
 ## 6. The finish line for 1.0: the best on your devices
 
