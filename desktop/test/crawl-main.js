@@ -53,5 +53,6 @@ app.on('render-process-gone', (_e, wc, d) => note('render-process-gone', JSON.st
 app.on('child-process-gone', (_e, d) => note('child-process-gone', JSON.stringify(d)));
 
 // started as `electron test/crawl-main.js`, the app would report Electron's version: give it Atlas's own
+require('../realhand').standIn = { all: true };   // CI has no hand: the crawler's presses stand for it (never in the installed app)
 try { app.setVersion(require('../package.json').version); app.setName('Atlas'); } catch {}
 require('../main.js');

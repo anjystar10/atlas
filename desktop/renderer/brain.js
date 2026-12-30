@@ -609,10 +609,11 @@ ${brief ? `\nWhat's going on right now (for you; don't read it out):\n${brief}\n
  * Sends [text] (with [attachments]: {kind, mime, name, base64|text}) and runs the conversation until Atlas answers.
  * [onUpdate] is called as the reply and status change.
  */
-export async function send(text, { spoken = false, attachments = [], can = null } = {}) {
+/** [hand]: his own hand typed and sent it (or he said it): without that, no yes in it counts (realhand.js). */
+export async function send(text, { spoken = false, attachments = [], can = null, hand = false } = {}) {
   const q = (text || '').trim() || (attachments.length ? (attachments.some((x) => x.kind === 'video') ? "What's in this video?" : attachments.some((x) => x.kind === 'image') ? "What's in this picture?" : 'Have a look at this.') : '');
   if (!q) return null;
-  aware.heard((text || '').trim(), { spoken, can, ...(spoken && !can ? { trust: trustFor(text) } : {}) });   // only what the user actually typed or said can approve things (aware.consent)
+  aware.heard((text || '').trim(), { spoken, can, hand: hand === true || spoken, ...(spoken && !can ? { trust: trustFor(text) } : {}) });   // only what the user actually typed or said can approve things (aware.consent)
   const hist = history();
   const user = { id: crypto.randomUUID(), user: true, text: q, source: 'You', at: Date.now(), steps: [], media: attachments.map((x) => ({ kind: x.kind, name: x.name, thumb: x.thumb || null })) };
   const reply = { id: crypto.randomUUID(), user: false, text: '', source: 'Atlas', at: Date.now() + 1, steps: [], pending: true };

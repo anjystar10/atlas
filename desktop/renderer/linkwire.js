@@ -366,22 +366,24 @@ export async function viewPhone(el, { onStatus = () => {}, onEnd = () => {} } = 
   })();
   // input: click → tap, long press → long tap, drag → swipe, wheel → swipe, keys → text / keys
   const send = (input) => { if (!ended && link) link.send(dev, 'input', { sid, input }).catch(() => {}); };
+  // the phone takes these as his own taps, on its Allow too: so only his own hand on this PC makes them (realhand.js)
+  const his = (input) => { if (window.atlasHost.hand && window.atlasHost.hand.now() === true) send(input); };
   const frac = (e) => { const b = img.getBoundingClientRect(); return toFraction(e.clientX - b.left, e.clientY - b.top, b.width, b.height); };
   let down = null;
   img.addEventListener('pointerdown', (e) => { img.focus(); down = { f: frac(e), t: Date.now() }; img.setPointerCapture(e.pointerId); });
   img.addEventListener('pointerup', (e) => {
     if (!down || !down.f) return; const f = frac(e) || down.f; const d = Math.hypot(f.x - down.f.x, f.y - down.f.y);
-    if (d > 0.02) send({ t: 'drag', x: down.f.x, y: down.f.y, x2: f.x, y2: f.y });
-    else send({ t: Date.now() - down.t > 550 ? 'long' : 'tap', x: f.x, y: f.y });
+    if (d > 0.02) his({ t: 'drag', x: down.f.x, y: down.f.y, x2: f.x, y2: f.y });
+    else his({ t: Date.now() - down.t > 550 ? 'long' : 'tap', x: f.x, y: f.y });
     down = null;
   });
   img.addEventListener('wheel', (e) => { e.preventDefault(); const f = frac(e) || { x: 0.5, y: 0.5 }; send({ t: 'scroll', x: f.x, y: f.y, dy: e.deltaY > 0 ? 3 : -3 }); }, { passive: false });
   img.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key.length === 1) { send({ t: 'text', text: e.key }); e.preventDefault(); }
-    else if (['Enter', 'Backspace', 'Tab', 'Escape'].includes(e.key)) { send({ t: 'key', key: e.key.toLowerCase() === 'escape' ? 'esc' : e.key.toLowerCase() }); e.preventDefault(); }
+    if (e.key.length === 1) { his({ t: 'text', text: e.key }); e.preventDefault(); }
+    else if (['Enter', 'Backspace', 'Tab', 'Escape'].includes(e.key)) { his({ t: 'key', key: e.key.toLowerCase() === 'escape' ? 'esc' : e.key.toLowerCase() }); e.preventDefault(); }
   });
-  img.addEventListener('paste', (e) => { const t = e.clipboardData.getData('text'); if (t) send({ t: 'text', text: t }); });
+  img.addEventListener('paste', (e) => { const t = e.clipboardData.getData('text'); if (t) his({ t: 'text', text: t }); });
   v.act = (act) => send({ t: 'act', act });
   v.type = (text) => send({ t: 'text', text });
   v.key = (key) => send({ t: 'key', key });

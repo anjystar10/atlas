@@ -58,11 +58,12 @@ function toast(msg, ms = 2600) {
 }
 voice.notices.show = (msg) => toast(msg, 7000);   // the natural voice failed and Windows' voice spoke: say so (once every few hours)
 let boxes = 0;
-function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false }) {
+/** [stops]: its yes only makes Atlas do less (Stop All Trading), so it counts from any source; every other box needs his own hand (realhand.js). */
+function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false, stops = false }) {
   return new Promise((resolve) => {
     const yes = safe || danger ? ` data-yes="box:${++boxes}"` : '';   // an approval's or a deletion's box: its yes counts once it has been seen (steady.js)
     const o = h(`<div class="overlay"><div class="card sheet"><h2>${esc(title)}</h2>${body ? `<p class="muted">${esc(body)}</p>` : ''}${html}
-      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes"${yes}>${esc(primary)}</button>` : ''}</div></div></div>`);
+      <div class="actions">${secondary ? `<button class="btn" data-k="no" data-safe>${esc(secondary)}</button>` : ''}${primary ? `<button class="btn ${danger ? 'danger' : 'primary'}" data-k="yes"${yes}${stops ? ' data-stops' : ''}>${esc(primary)}</button>` : ''}</div></div></div>`);
     document.body.appendChild(o);
     const close = (v) => { o.remove(); resolve(v); };
     o.addEventListener('click', async (e) => {
@@ -78,7 +79,8 @@ function sheet({ title, body = '', html = '', primary = 'OK', danger = false, se
       o.addEventListener('keyup', (e) => { if (!down.delete(e.code)) e.preventDefault(); }, true);
     }
     // an approval starts on its No: an Enter meant for the composer ("no wait") mustn't say yes to it
-    setTimeout(() => (o.querySelector('input,textarea') || o.querySelector(safe ? '[data-k=no]' : '[data-k=yes]'))?.focus(), 30);
+    const start = () => (o.querySelector('input,textarea') || o.querySelector(safe ? '[data-k=no]' : '[data-k=yes]'))?.focus();
+    setTimeout(() => host.hand.own(start), 30);
   });
 }
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -107,13 +109,14 @@ function render(keepScroll, keepInputs) {
   document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('on', n.dataset.tab === tab));
   const at = tab === 'home' && page.contains(document.activeElement) ? document.activeElement.dataset.at : '';   // where the keyboard was on Home
   page.innerHTML = ''; page.classList.toggle('home', tab === 'home');
+  page.toggleAttribute('data-free', ['home', 'atlas', 'log'].includes(tab));   // elsewhere (Bots, Me) he decides what Atlas may do: only his own hand (realhand.js)
   if (tab === 'home') renderHome(page); else if (tab === 'atlas') renderAtlas(page); else if (tab === 'log') renderLog(page); else if (tab === 'bots') renderBots(page); else renderMe(page);
   if (at) page.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
   $('#composer').style.display = tab === 'atlas' || tab === 'home' ? '' : 'none';
   for (const k of kept) {
     const el = page.querySelector('#' + CSS.escape(k.id)); if (!el) continue;
     if (k.v && !el.value) el.value = k.v;
-    if (k.f) { el.focus(); try { el.setSelectionRange(k.s, k.e); } catch {} }
+    if (k.f) { host.hand.own(() => el.focus(), true); try { el.setSelectionRange(k.s, k.e); } catch {} }
   }
   if (keepScroll) page.scrollTop = y;
   else if (tab === 'atlas' && db.chat.length) toLatest();
@@ -250,7 +253,7 @@ function renderAtlas(page) {
     hello.appendChild(h('<h1>What can I help with?</h1>'));
     const ideas = h('<div class="ideas"></div>');
     for (const idea of ['Remind me to call mum tomorrow at 6pm', 'Open Spotify and play something chill', 'What can you do on my PC?'])
-      ideas.appendChild(Object.assign(h(`<button class="idea">${esc(idea)}</button>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; ta.focus(); autosize(); updateSend(); } }));
+      ideas.appendChild(Object.assign(h(`<button class="idea">${esc(idea)}</button>`), { onclick: () => { const ta = $('#ask'); ta.value = idea; host.hand.own(() => ta.focus()); autosize(); updateSend(); } }));
     hello.appendChild(ideas); needBrain(hello);
     return;
   }
@@ -537,7 +540,7 @@ async function webcamSnap() {
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1600 } }, audio: false }); }
   catch { return toast("Couldn't open a camera on this PC.", 3500); }
-  const o = h(`<div class="overlay"><div class="card snapbox"><video autoplay playsinline muted></video>
+  const o = h(`<div class="overlay" data-free><div class="card snapbox"><video autoplay playsinline muted></video>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-k="cancel">Cancel</button><button class="btn primary" data-k="take">Take Photo</button></div></div></div>`);
   document.body.appendChild(o);
   const v = o.querySelector('video'); v.srcObject = stream;
@@ -573,7 +576,8 @@ async function newChat() {
   store.clearChat(); render(); return true;
 }
 /** [given]: files sent with this message instead of the tray's (the HUD's camera); the tray is left as it is. */
-async function submit(spoken = false, textOverride, given, can = null) {
+async function submit(spoken = false, textOverride, given, can = null, inField = textOverride === undefined) {
+  const hand = spoken || (!!host.hand && host.hand.typed(inField) === true);   // typed and sent by his own hand? Without it the message goes, but no yes in it counts
   const ta = $('#ask');
   const text = textOverride ?? ta.value.trim();
   if (!text && !attachments.length && !(given && given.length)) return;
@@ -583,7 +587,7 @@ async function submit(spoken = false, textOverride, given, can = null) {
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
   host.orbState({ energy: 1 });
   if ((spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.warmUp();
-  const reply = await brain.send(text, { spoken, attachments: att, can });
+  const reply = await brain.send(text, { spoken, attachments: att, can, hand });
   host.orbState({ energy: 0 });
   if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.speak(reply.text, () => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); });
 }
@@ -595,7 +599,7 @@ async function classicListening(followUp = false) {
   if (listenCtl) { listenCtl.stop(); return; }
   voice.hush(); host.show();
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
-  const o = h(`<div class="overlay"><div class="listening"><div id="lorb"></div><div class="heard">${OPENING}</div>
+  const o = h(`<div class="overlay" data-free><div class="listening"><div id="lorb"></div><div class="heard">${OPENING}</div>
     <div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-k="cancel">Cancel</button><button class="btn primary" data-k="done">Done</button></div></div></div>`);
   document.body.appendChild(o);
   const orb = new Mind(o.querySelector('#lorb'), { size: 300 }); orb.setState('listening');
@@ -660,7 +664,7 @@ function entryRow(e) {
 }
 async function forgetSheet(m) { if (await sheet({ title: 'Forget This?', body: m.text, primary: 'Forget', danger: true, secondary: 'Keep' })) { store.forget(m.id); render(true); } }
 async function taskActions(t) {
-  const o = h(`<div class="overlay"><div class="card sheet"><h2>${esc(plainMemory(t.title))}</h2><div style="display:grid;gap:8px;margin-top:12px">
+  const o = h(`<div class="overlay" data-free><div class="card sheet"><h2>${esc(plainMemory(t.title))}</h2><div style="display:grid;gap:8px;margin-top:12px">
     <button class="btn" data-a="edit">Edit</button>${t.status === 'planned' ? '<button class="btn" data-a="now">Doing It Now</button><button class="btn" data-a="cancel">Cancel It</button>' : ''}
     <button class="btn danger" data-a="delete">Delete</button><button class="btn" data-a="close">Close</button></div></div></div>`);
   document.body.appendChild(o);
@@ -1077,7 +1081,7 @@ function nextAlarm() {
   if (alarmEl) { alarmEl.remove(); alarmEl = null; }
   if (!alarmQueue.length) { stopRing(); host.attention(false); return; }
   const t = store.findTask(alarmQueue[0]);
-  alarmEl = h(`<div class="overlay night"><div class="alarm"><div id="aorb"></div><div class="card pane">
+  alarmEl = h(`<div class="overlay night" data-free><div class="alarm"><div id="aorb"></div><div class="card pane">
     <div class="when">${esc(t.startAt ? whenLabel(t.startAt) : '')}</div><div class="what">${esc(plainMemory(t.title))}</div><div class="q">Will you do it?</div>
     ${alarmQueue.length > 1 ? `<div class="small muted" style="margin-top:4px">${alarmQueue.length - 1} more after this</div>` : ''}</div>
     <div class="buttons"><button class="btn primary" data-a="now" style="padding:16px;font-size:17px">Doing It Now</button>
@@ -1115,7 +1119,7 @@ function showFocus() {
   const s = pref(F); if (!s) return;
   document.querySelectorAll('.focus-ov').forEach((x) => x.remove());
   host.fullscreen(true); host.show();
-  const o = h(`<div class="overlay night focus-ov"><div class="focus"><div class="kicker">DOING IT NOW</div><div class="what">${esc(s.title)}</div><div class="muted">No distractions. Just this.</div>
+  const o = h(`<div class="overlay night focus-ov" data-free><div class="focus"><div class="kicker">DOING IT NOW</div><div class="what">${esc(s.title)}</div><div class="muted">No distractions. Just this.</div>
     <div id="forb" style="margin-top:22px"></div><div class="timer" id="ft">00:00</div><div class="muted" id="fs"></div>
     <div class="row" style="margin-top:22px"><button class="btn grow" id="fp">Pause Session</button><button class="btn grow" id="fb">Take a Break</button></div>
     <button class="btn primary end" id="fe">End</button></div></div>`);
@@ -1236,7 +1240,7 @@ async function main() {
         // keep whatever box is being typed in (a bot's conversation, an answer) focused through the redraw
         const a = document.activeElement; const id = a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.id ? a.id : null; const pos = id ? a.selectionStart : 0;
         render(true, true);
-        if (id) { const t = $('#' + id); if (t) { t.focus(); try { t.selectionStart = t.selectionEnd = pos; } catch {} } }
+        if (id) { const t = $('#' + id); if (t) { host.hand.own(() => t.focus(), true); try { t.selectionStart = t.selectionEnd = pos; } catch {} } }
       }
       if (tab === 'home') render(true, true);
       if (tab === 'atlas') { const line = botSummary(bots.jobs, Date.now()); const st = $('#botstrip'); if (!!st !== !!line) render(true); else if (st) st.querySelector('span').textContent = line; }
@@ -1265,7 +1269,7 @@ async function main() {
   // <<< device link
   // >>> HUD mode: on by default on the PC; the normal window is a click (Exit HUD) or Ctrl+Alt+H away, and its HUD button leads back
   KEPT.bar({ retry: voice.retryKept, send: (words) => submit(true, words), toast });   // a recording that couldn't be written down waits here
-  HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
+  HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can, true), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
   lookForLocal(true).then(() => { if (HUD.isOn() && !local.asked) { local.asked = true; askLocal(false); } }).catch(() => {});
   setInterval(() => { if (!brain.active() && !document.hidden && awake()) lookForLocal(true).catch(() => {}); }, 60000);   // one started later is noticed too

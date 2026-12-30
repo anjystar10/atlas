@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +39,8 @@ test('everything main.js loads is inside the installer', () => {
     const f = queue.shift();
     if (seen.has(f)) continue;
     seen.add(f);
-    assert.ok(fs.existsSync(path.join(root, f)), `${f} is required but does not exist`);
+    // (the native part is built by `npm ci` on Windows; the last test here checks it)
+    if (!f.startsWith('hand/build/')) assert.ok(fs.existsSync(path.join(root, f)), `${f} is required but does not exist`);
     if (!packed(f)) missing.push(f);
     if (f.endsWith('.js')) queue.push(...localRequires(f));
   }
@@ -71,4 +73,9 @@ test('every file of the app can be read as JavaScript', async () => {
     console.log(JSON.stringify(bad));`;
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-vm-modules', '-e', read], { cwd: root, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr); assert.deepEqual(JSON.parse(r.stdout), []);
+});
+
+test('the check for his own hand is built and goes into the installer (R31)', { skip: process.platform !== 'win32' || !process.env.CI ? 'built on Windows, in CI' : false }, () => {
+  const f = 'hand/build/atlas_hand.node'; assert.ok(pkg.build.files.includes(f) && pkg.build.asarUnpack.includes(f));
+  const n = createRequire(import.meta.url)(path.join(root, f)); assert.equal(n.start(), true); assert.deepEqual(n.notes(), []);
 });
