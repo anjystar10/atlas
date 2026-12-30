@@ -52,7 +52,7 @@ object Claims {
      * Money is held to more: a sentence about a payment, a trade or an order that has any word of an outcome in it waits, whatever else it says
      * ("was not filled" is an outcome too). Waiting costs a moment; a wrong word about money may cost him money.
      */
-    internal val MONEY = Regex("""\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?|nq|mnq|es|mes|gc|mgc)\b|[$£€₦]\s?\d""")
+    private val MONEY = Regex("""\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?|nq|mnq|es|mes|gc|mgc)\b|[$£€₦]\s?\d""")
     private val OUTCOME = Regex("""\b(?:is|are|was|were|now|'s|'re) (?:now )?(?:in|live|long|short|flat|through|with)\b|'s (?:now )?(?:in|live|through)\b|\b(?:went to|now own|now hold|made|executed|filled|placed|closed|opened|completed?|success\w*|succeeded|failed|rejected|declined|went through|gone through|confirmed|approved|refunded|charged|debited|credited|sent|done|gone|processed|settled|cleared|submitted|accepted|cancell?ed|triggered|bought|sold|paid|transferred|received|withdrawn|deposited|converted|swapped|liquidated|exited)\b""")
     private val WHOLE = Regex("""(?:'s| is| are| was| were| has| have| went|'ve)\s""")
     private val PART = Regex("""[,;:—–]\s*|\s-\s""")

@@ -81,7 +81,6 @@ class InStepTest {
         for (n in listOf("send_sms", "email_send", "trade_stop_all", "calendar_change", "tap", "answer_approval", "on_laptop", "someone_elses_tool")) assertTrue(n, Asks.changes(n))
         for (n in listOf("calendar_events", "email_read", "messages_recent", "find_contact", "say")) assertFalse(n, Asks.changes(n))
         assertEquals(a.getString("toolLine"), Asks.TOOL_LINE)
-        for (c in a.getJSONArray("warnings").items()) assertEquals(c.getString("wrote"), c.getString("add"), Asks.lostWarning(c.getString("wrote"), c.getString("said"), c.getString("reply")))
         // whatever the words, and wherever they're cut
         val said = mutableListOf<String>(); val shown = mutableListOf<String>(); var clock = 0L; val w = Writing(emptyList(), { true }, { shown.add(it) }, { said.add(it) }, {}, { clock }); w.held = true; w.begin()
         val raw = "On it. Fifty pounds are winging their way to Bob. Anything else? "; for (n in 1..raw.length) { clock += 100; w.more(raw.take(n)) }

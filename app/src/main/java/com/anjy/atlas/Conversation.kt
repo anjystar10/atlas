@@ -464,7 +464,6 @@ ${Tools.logContext(ctx)}
         fun safe(t: String) = KeyEcho.maskExact(t, keys)
         val writing = Writing(keys, { job?.isActive != false }, { t -> mainHandler.post { if (job?.isActive != false && inFlight?.second === reply && t.isNotBlank()) { reply.text = t; changed() } } },
             { raw -> if (!asks) say?.feed(raw) }, { say?.again() })
-        val unsaid = mutableListOf<Pair<String, String>>()   // what it wrote before a tool, and what of that he was given
         writing.held = Asks.action(q, history.lastOrNull { it.first }?.second ?: "")
         // <<< streaming
         while (steps < MAX_STEPS) {
@@ -493,7 +492,6 @@ ${Tools.logContext(ctx)}
             if (turn.text.isNotBlank()) {
                 // before a tool: only what Atlas is about to do; what it says was done isn't known yet
                 val ahead = safe(turn.text).let { if (writing.held) Asks.planOnly(Plain.reply(it)) else InStep.beforeTool(it) }
-                unsaid.add(safe(turn.text) to if (say != null && !asks) ahead else "")   // (on screen it's only there until the reply)
                 reply.text = Plain.reply(ahead); changed(); if (!asks) say?.close(ahead)
             }
             val results = mutableListOf<Pair<Gemini.Call, String>>()
@@ -518,8 +516,6 @@ ${Tools.logContext(ctx)}
         }
         val text = final ?: "I stopped after $MAX_STEPS steps without finishing. Tell me how you'd like me to continue."
         reply.text = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." }, text)   // what the next "yes" can be about, said in full
-        // (after it, so a yes is never about this: R34-R21)
-        for ((wrote, given) in unsaid) Plain.reply(Asks.lostWarning(wrote, given, reply.text)).let { if (it.isNotEmpty()) reply.text += "\n\n" + it }
         // keep the exchange for next time as plain words, with a note of what was done
         history.add(true to (if (media.isEmpty()) q else "$q\n(sent: ${media.joinToString(", ") { if (it.isFile) it.name else if (it.video) "a video" else "a picture" }})") +
             (if (heard.isEmpty()) "" else "\n(while you worked I also said: ${heard.joinToString(" / ")})"))
