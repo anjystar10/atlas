@@ -14,7 +14,7 @@ class RealHandTest {
     @Test fun onlyWhatIsKnownToBeRealIs() {
         assertEquals(By.HAND, RealHand.judge(0, true)); assertEquals("no device behind it", By.MADE, RealHand.judge(0, false))
         assertEquals("an accessibility service made it", By.MADE, RealHand.judge(0x800, true)); assertEquals(By.MADE, RealHand.judge(0x801, true))
-        assertEquals("another app's window over it", By.COVERED, RealHand.judge(1, true)); assertEquals("over a part of it", By.COVERED, RealHand.judge(2, true))
+        assertEquals("another app's window over it", By.COVERED, RealHand.judge(1, true)); assertEquals("a chat bubble somewhere else over Atlas: his finger is still his", By.HAND, RealHand.judge(2, true)); assertEquals(By.COVERED, RealHand.judge(3, true))
     }
     @Test fun onePressIsOneClickWhereItWas() {
         val p = RealHand.Presses(); fun take(now: Long, l: Int = 100) = p.take(l, 100, l + 100, 200, now)
@@ -38,7 +38,7 @@ class RealHandTest {
     @Test fun aTypedYesFromAnotherAppDoesNotCount() {
         Situation.heard("yes", hand = false); assertFalse(Situation.consent().yes); assertTrue(Situation.consent().why, Situation.consent().why.contains("their own hand"))
         Situation.heard("yes"); assertTrue(Situation.consent().yes); Situation.heard("")
-        assertTrue("without a word about the hand, it was not his", src.getValue("Conversation.kt").contains("byHand: Boolean = false) {\n        val app"))
+        assertTrue("without a word about the hand, it was not his", src.getValue("Conversation.kt").contains("byHand: Boolean = false,\n"))
     }
     /** Written while Atlas was busy, and read only afterwards: whose hand it was goes along, as what it may answer does. */
     @Test fun aLateMessageKeepsWhoseHandItWas() {
@@ -52,6 +52,11 @@ class RealHandTest {
     @Test fun lettingAtlasDoMoreNeedsHisHandToo() {
         fun has(f: String, re: String) = assertTrue("$f: $re", Regex(re).containsMatchIn(src.getValue(f)))
         has("PermissionCenter.kt", "if \\(more\\) RealHand\\.guard\\(c\\)"); has("CrewActivity.kt", "if \\(m > mpd \\|\\| c > cpd\\) RealHand\\.guard"); has("CrewActivity.kt", "RealHand\\.guard\\(button\\(\"Give It More Today\"\\)")
+        has("BotExtrasActivity.kt", "if \\(k == \"allow\" && m != k\\) RealHand\\.guard"); has("CrewActivity.kt", "if \\(more\\(k2, v\\)\\) RealHand\\.guard"); has("CrewActivity.kt", "if \\(!on\\) RealHand\\.guard"); has("CrewActivity.kt", "RealHand\\.guard\\(add\\)"); has("LinkUi.kt", "\"Reachable From Your Laptop\"[^\\n]*wider = true")
+        // a new place that widens something fails here until it is guarded and counted
+        fun count(re: String) = src.mapValues { (_, s) -> Regex(re).findAll(s).count() }.filterValues { it > 0 }
+        assertEquals(mapOf("PermissionCenter.kt" to 1, "Aware.kt" to 1), count("Autonomy\\.setLevel\\(")); assertEquals(mapOf("BotExtrasActivity.kt" to 1), count("BotExtras\\.setMode\\("))
+        assertEquals(mapOf("CrewActivity.kt" to 1), count("Bots\\.giveMore\\(")); assertEquals(mapOf("LinkUi.kt" to 1), count("Remote\\.setAllowed\\(")); assertEquals(mapOf("AnswerActivity.kt" to 1, "Bots.kt" to 5), count("Autonomy\\.grant\\("))
         // an answer can give a bot more for today
         has("Bots.kt", "if \\(!his && job\\(id\\)\\?\\.budgetStop == true && !Crew\\.refused\\(text\\)\\) return false"); has("BotActivity.kt", "Bots\\.answer\\(j\\.id, t, his\\)"); has("CrewActivity.kt", "RealHand\\.typed\\(e, send\\)"); has("Threads.kt", "Bots\\.answer\\(target\\.first, m\\.text, his\\)")
         has("LinkUi.kt", "Control This Phone\"[^\\n]*wider = true"); has("MainActivity.kt", "\"Share My AI Keys\"[^\\n]*wider = true"); has("stoa_SlideSwitch.kt", "if \\(wider && next\\) RealHand\\.yes\\(it\\)")
