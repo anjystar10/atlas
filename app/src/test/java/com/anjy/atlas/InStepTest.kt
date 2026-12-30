@@ -1,0 +1,71 @@
+package com.anjy.atlas
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+/** R35: what may be said and shown of an answer still being written, on the same cases as the PC (tools/voice-stream.json, desktop/test/instep.test.mjs). */
+class InStepTest {
+    private val cases by lazy {
+        var dir: File? = File(".").absoluteFile
+        while (dir != null && !File(dir, "tools/voice-stream.json").exists()) dir = dir.parentFile
+        JSONObject(File(dir!!, "tools/voice-stream.json").readText())
+    }
+    private fun JSONArray.items() = (0 until length()).map { getJSONObject(it) }
+
+    @Test fun whatMayBeSaid() {
+        assertEquals(cases.getString("again"), InStep.AGAIN); assertEquals(cases.getInt("clauseAfter"), InStep.CLAUSE_AFTER); assertEquals(cases.getInt("clauseLeast"), InStep.CLAUSE_LEAST)
+        val list = cases.getJSONArray("settled").items(); assertTrue(list.size > 30)
+        val wrong = list.mapNotNull { c -> val got = InStep.settled(c.getString("raw"), c.getBoolean("clause")).lastOrNull()?.text ?: ""; if (got == c.getString("say")) null else "${c.getString("raw")} -> $got" }
+        assertEquals(emptyList<String>(), wrong)
+    }
+    @Test fun whatMayBeShown() {
+        val wrong = cases.getJSONArray("shown").items().mapNotNull { c -> val got = InStep.showable(c.getString("raw")); if (got == c.getString("show")) null else "${c.getString("raw")} -> $got" }
+        assertEquals(emptyList<String>(), wrong)
+    }
+    @Test fun scripts() {
+        for (c in cases.getJSONArray("scripts").items()) {
+            val s = InStep.Script(); var last: InStep.Take? = null; var handed = 0; val out = JSONArray(); val ops = c.getJSONArray("ops")
+            for (i in 0 until ops.length()) { val o = ops.getJSONArray(i); when (o.getString(0)) {
+                "feed" -> s.feed(o.getString(1)); "close" -> s.close(o.getString(1)); "end" -> out.put(s.end(o.getString(1)))
+                "take" -> { val p = s.take(220, 900); if (p != null) { last = p; handed = p.to }; out.put(p?.text ?: JSONObject.NULL) }
+                "restart" -> s.restart(if (o.getString(1) == "all") handed else last?.from ?: 0)
+            } }
+            assertEquals(c.getString("about"), c.getJSONArray("out").toString(), out.toString())
+        }
+    }
+    @Test fun aKeySplitOverChunksIsNeverShown() {
+        for (c in cases.getJSONArray("keys").items()) {
+            val chunks = c.getJSONArray("chunks"); var t = ""
+            for (i in 0 until chunks.length()) { t += chunks.getString(i); assertEquals(c.getJSONArray("shown").getString(i), KeyEcho.maskSoFar(t, listOf(c.getString("key")))) }
+        }
+    }
+    @Test fun aKeyIsNeverShownOrSaidWhereverItIsCut() {
+        val key = "Zx9" + "q7Lm2Vt8Rk4Ws6Yp1Bn"; val raw = "Your key is $key. Keep it safe. Then go on."   // made up, no telling shape
+        for (step in 1..7) {
+            val shown = mutableListOf<String>(); val said = mutableListOf<String>(); var clock = 0L
+            val w = Writing(listOf(key), { true }, { shown.add(it) }, { r -> InStep.settled(r).lastOrNull()?.let { said.add(it.text) } }, {}, { clock })
+            w.begin(); var n = step; while (true) { clock += 100; w.more(raw.take(n)); if (n >= raw.length) break; n += step }
+            for (x in shown + said) for (k in 3..key.length) assertFalse("$step: $x", x.contains(key.take(k)))
+            assertTrue(said.last().startsWith("Your key is [key]. Keep it safe."))
+        }
+    }
+    /** However an answer is cut up on its way, what is said early is the start of how the whole of it sounds. */
+    @Test fun saidEarlyIsAlwaysTheStartOfTheWhole() {
+        val answers = listOf("**Plan.** First, call Dr. Obi at 9.30 a.m. Then e.g. rest.\n\n1. Eat well.\n2. Sleep 8 hours, i.e. early.\n- Done!",
+            "See [the page](https://a.com/x_(y)). It's 3.5% up… Really? Yes.", "Here:\n```kotlin\nval a = 1. toInt()\n```\nThat's it. Bye.", "Costs 5–10 dollars. | A | B |\n|---|---|\n| 1. | 2 |\nEnd.")
+        for (a in answers) for (clean in listOf<(String) -> String>(Plain::spoken, { t -> Plain.spoken(VoiceNumbers.keepSigns(t)) })) {
+            val whole = clean(a)
+            for (n in 1..a.length) InStep.settled(a.take(n), clause = true, clean = clean).lastOrNull()?.let { assertTrue("${a.take(n)} -> ${it.text}\nwhole: $whole", whole.startsWith(it.text)) }
+        }
+    }
+    @Test fun withFewRequestsLaterWordsBeforeAToolAreOnlyShown() {
+        val s = InStep.Script(); s.feed("Let me look. I will "); s.take(900); s.close("Let me look. I will open it.", keep = false)
+        assertEquals("", s.left); s.end("It is five."); assertEquals("It is five.", s.take(900)?.text)
+        // but never half a sentence
+        val t = InStep.Script(); val long = "I am going to look at your calendar for tomorrow, then at the weather in the town where the first of the meetings is, and tell you"
+        t.feed("$long "); assertTrue(t.take(900)!!.text.endsWith(",")); t.close("$long. Another one.", keep = false)
+        assertTrue(t.left, t.left.endsWith("tell you.")); }
+}

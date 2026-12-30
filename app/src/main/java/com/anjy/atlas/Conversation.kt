@@ -239,6 +239,7 @@ object Conversation {
             // the reply says so at once: the call it was waiting on can take a while to give up, and until then the
             // bubble stayed empty with nothing working
             inFlight?.second?.let { r -> if (r.text.isBlank()) r.text = "Stopped." }
+            saying?.stop(); saying = null   // it may be speaking already: nothing is said after Stop
             busy = false; status = null; usingPhone = false; changed()
         }
     }
@@ -288,10 +289,12 @@ object Conversation {
         inFlight = asked to reply
         busy = true; status = "Thinking"; usingPhone = false
         val mine = ++gen
+        val say = if (spoken || Store.read(app) { it.settings.speakReplies }) Voice.Reply(app) else null
+        saying = say
         changed()
         job = scope.launch {
             try {
-                answer(app, q, spoken, reply, media)
+                answer(app, q, spoken, reply, media, say)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 reply.text = reply.text.ifBlank { "Stopped." }
                 if (reply.source == "Atlas") reply.source = "Stopped"
@@ -313,18 +316,21 @@ object Conversation {
                 messages.removeAll { m -> m.fromUser && late.any { it.text == m.text } && m.at > reply.at }
                 val next = { send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = onSpoken,
                     can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust })) }
-                if (spoken || Store.read(app) { it.settings.speakReplies }) speak(app, reply.text) { next() } else next()
+                if (say != null) say.end(reply.text) { next() } else next()
                 return@launch
             }
-            if (spoken || Store.read(app) { it.settings.speakReplies }) speak(app, reply.text, onSpoken) else onSpoken?.invoke()
+            if (say != null) say.end(reply.text, onSpoken) else onSpoken?.invoke()
         }
     }
 
-    private suspend fun answer(ctx: Context, q: String, spoken: Boolean, reply: Msg, media: List<Attach.Item> = emptyList()) {
+    /** The voice of the answer being written ([Voice.Reply]), null when it isn't spoken. */
+    private var saying: Voice.Reply? = null
+
+    private suspend fun answer(ctx: Context, q: String, spoken: Boolean, reply: Msg, media: List<Attach.Item> = emptyList(), say: Voice.Reply? = null) {
         val p = provider(ctx)
         if (p != null) {
             try {
-                cloud(ctx, p, q, spoken, reply, media)
+                cloud(ctx, p, q, spoken, reply, media, say)
                 return
             } catch (f: Gemini.Failure) {
                 if (!f.offline) { reply.text = f.message ?: "${p.name} failed."; reply.source = "error"; return }
@@ -418,7 +424,7 @@ ${Tools.logContext(ctx)}
 """.trim()
     }
 
-    private suspend fun cloud(ctx: Context, first: Providers.Provider, q: String, spoken: Boolean, reply: Msg, media: List<Attach.Item> = emptyList()) {
+    private suspend fun cloud(ctx: Context, first: Providers.Provider, q: String, spoken: Boolean, reply: Msg, media: List<Attach.Item> = emptyList(), say: Voice.Reply? = null) {
         var p = first
         reply.source = p.name
         // >>> attachments: each file reaches this service the best way it can (AttachRules / AttachSend)
@@ -445,6 +451,14 @@ ${Tools.logContext(ctx)}
         val tried = mutableSetOf(p.id)
         val heard = mutableListOf<String>()   // said while this request was being worked on
         var newFrom = 0
+        // >>> streaming: the words are shown, and spoken, as they're written (InStep), with every key out of them first
+        val keys = withContext(Dispatchers.IO) { try { Providers.everyKey(ctx) } catch (_: Exception) { emptyList() } }
+        val job = currentCoroutineContext()[Job]
+        var asks = false   // this turn may put something to him: it's said only once it's whole
+        fun safe(t: String) = KeyEcho.maskExact(t, keys)
+        val writing = Writing(keys, { job?.isActive != false }, { t -> mainHandler.post { if (job?.isActive != false && inFlight?.second === reply && t.isNotBlank()) { reply.text = t; changed() } } },
+            { raw -> if (!asks) say?.feed(raw) }, { say?.again() })
+        // <<< streaming
         while (steps < MAX_STEPS) {
             steps++
             // what's going on right now (bots, approvals, the laptop…), fresh each step so a finished action shows
@@ -452,7 +466,8 @@ ${Tools.logContext(ctx)}
             generateSequence { live.poll() }.forEach { heard.add(it.text) }
             val system = withContext(Dispatchers.IO) { systemPrompt(ctx, spoken, brief) } + saidMeanwhile(heard, newFrom)
             newFrom = heard.size
-            val turn = try { callWithKeys(ctx, p, session) { session.call(system) } } catch (sw: KeyRouter.SwitchService) {
+            asks = Situation.mayAsk()
+            val turn = try { callWithKeys(ctx, p, session) { writing.begin(); session.onText = writing::more; session.call(system) } } catch (sw: KeyRouter.SwitchService) {
                 // carry on with the next service; it hears what was already done so nothing is repeated
                 if (!tried.add(sw.to.id)) throw Gemini.Failure(sw.message ?: "All your keys have run out for now.")
                 p = sw.to; reply.source = p.name
@@ -464,13 +479,14 @@ ${Tools.logContext(ctx)}
                 continue
             }
             currentCoroutineContext().ensureActive()
-            if (turn.calls.isEmpty()) { final = turn.text; break }
-            if (turn.text.isNotBlank()) { reply.text = Plain.reply(turn.text); changed() }
+            writing.turnOver()
+            if (turn.calls.isEmpty()) { final = safe(turn.text); break }
+            if (turn.text.isNotBlank()) { reply.text = Plain.reply(safe(turn.text)); changed(); if (!asks) say?.close(safe(turn.text)) }
             val results = mutableListOf<Pair<Gemini.Call, String>>()
             for (c in turn.calls) {
                 if (c.name == "say") {   // a short line spoken now; the work carries on
                     val line = c.args.optString("text").trim()
-                    if (line.isNotEmpty()) withContext(Dispatchers.Main) { Voice.speak(ctx, line) }
+                    if (line.isNotEmpty()) (say ?: Voice.Reply(ctx)).line(line)
                     results.add(c to if (line.isEmpty()) "Error: nothing to say." else "Said it. Carry on.")
                     continue
                 }

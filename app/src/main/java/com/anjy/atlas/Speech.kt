@@ -244,6 +244,25 @@ object Speech {
         return out
     }
 
+    /** Where the finished sentences and lines of [t], a text still being written, end (before the space that follows). */
+    fun sentenceEnds(t: String): List<Int> {
+        val out = mutableListOf<Int>(); var start = 0; var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            if (c == '\n') { if (t.substring(start, i).isNotBlank()) out.add(i); start = i + 1 }
+            else if (c in ".!?…") {
+                val at = i
+                while (i + 1 < t.length && t[i + 1] in ".!?…\"')”’*_") i++
+                if (i + 1 < t.length && (t[i + 1] == ' ' || t[i + 1] == '\t')) {   // a new line ends it by itself, above
+                    val w = t.substring(start, at).split(Regex("\\s")).last().trimStart('(', '"', '\'', '“', '‘', '*', '_').lowercase()
+                    if (!(c == '.' && (w in ABBREV || (w.length == 1 && w[0].isLetter() && w != "i" && w != "a")))) { out.add(i + 1); start = i + 1 }
+                }
+            }
+            i++
+        }
+        return out
+    }
+
     /**
      * [text] cut into pieces to speak one after another: a short first piece so the voice starts quickly, then
      * pieces of a few sentences each (never mid-sentence unless a single sentence is very long).
@@ -457,6 +476,23 @@ object Speech {
         val cut = said.take(max)
         val end = maxOf(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "))
         return (if (end > max / 3) cut.take(end + 1) else cut.substringBeforeLast(' ') + "…") + " The full report is in the chat."
+    }
+
+    /** Gemini's speech as it streams: each event's sound goes to [each]. */
+    class StreamedSound(private val each: (Int, ByteArray) -> Unit) {
+        /** Some sound has come. */
+        var any = false; private set
+        /** One event's data. Returns (status, body) when it's an error. */
+        fun event(data: String): Pair<Int, String>? {
+            val e = try { org.json.JSONObject(data) } catch (_: org.json.JSONException) { return null }   // "[DONE]"
+            e.optJSONObject("error")?.let { x -> return (x.optInt("code", 0).takeIf { it in 400..599 } ?: if (x.optString("code") == "gateway_timeout") 504 else 502) to data }
+            val d = e.optJSONObject("delta") ?: return null
+            if (d.optString("type") != "audio" || d.optString("data").isEmpty()) return null
+            val b = java.util.Base64.getDecoder().decode(d.optString("data"))
+            val rate = d.optInt("sample_rate", 0).takeIf { it in 8000..48000 } ?: Regex("rate=(\\d+)").find(d.optString("mime_type"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+            val (r, pcm) = wavData(b).let { (r, pcm) -> if (pcm === b) rate to b else r to pcm }
+            any = true; each(r, pcm); return null
+        }
     }
 
     // ---- why the voice never changed: a voice remembered forever, and failures nobody saw (see VoiceCache, ttsKeyProblem) ----

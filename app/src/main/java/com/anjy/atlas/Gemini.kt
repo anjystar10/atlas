@@ -132,9 +132,9 @@ object Gemini {
      */
     fun endpoint(override: String?): String = override?.takeIf { it.startsWith("http://127.0.0.1:") } ?: ENDPOINT
 
-    /** One call to generateContent. Network work: never call on the main thread. */
-    fun call(key: String, model: String, req: JSONObject, endpoint: String = ENDPOINT): Turn {
-        val url = URL(endpoint + model.trim() + ":generateContent")
+    /** One call to generateContent. Network work: never call on the main thread. [onText]: the words so far, as they're written. */
+    fun call(key: String, model: String, req: JSONObject, endpoint: String = ENDPOINT, onText: ((String) -> Unit)? = null): Turn {
+        val url = URL(endpoint + model.trim() + if (onText == null) ":generateContent" else ":streamGenerateContent?alt=sse")
         val con = try { url.openConnection() as HttpURLConnection } catch (e: IOException) { throw Failure("Couldn't reach Gemini.", offline = true) }
         try {
             con.requestMethod = "POST"
@@ -144,6 +144,16 @@ object Gemini {
             KeyEcho.header(con, "x-goog-api-key", key.trim()) { Failure("That Gemini key isn't valid: it $it", code = 400) }
             con.outputStream.use { it.write(req.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
+            if (code in 200..299 && onText != null && Sse.isStream(con.contentType)) {
+                val a = Sse.Gemini()
+                Sse.read(con.inputStream) { d ->
+                    val e = try { JSONObject(d) } catch (_: Exception) { return@read }
+                    e.optJSONObject("error")?.let { x -> val c = x.optInt("code", 500); throw Failure(explain(c, d, secrets = listOf(key)), code = c, retryAfterMs = KeyRouter.retryHint(d, null)) }
+                    val had = a.text.length; a.add(e); if (a.text.length > had) onText(a.text)
+                }
+                if (!a.over) throw Failure("Gemini's answer broke off.", code = 502)
+                return parse(a.whole())
+            }
             val stream = if (code in 200..299) con.inputStream else con.errorStream
             val body = stream?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) {

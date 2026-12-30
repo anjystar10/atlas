@@ -1,0 +1,101 @@
+package com.anjy.atlas
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** R35: the services' answers read while they're written, over real HTTP from a stand-in on this machine. */
+class SseTest {
+    /** Answers each request with the next of [answers]: its type, then its parts, [pause] ms apart. A null part breaks the connection. */
+    private class Server(val pause: Long, vararg val answers: Pair<String, List<String?>>) : AutoCloseable {
+        private val socket = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")); val at = "http://127.0.0.1:${socket.localPort}"
+        val asked = CopyOnWriteArrayList<Pair<String, JSONObject>>()
+        init { thread(isDaemon = true) { for (a in answers) try { socket.accept().use { s ->
+            val i = s.getInputStream(); val head = StringBuilder(); while (!head.endsWith("\r\n\r\n")) head.append(i.read().toChar())
+            val n = Regex("(?i)content-length: (\\d+)").find(head)!!.groupValues[1].toInt(); val body = ByteArray(n); var got = 0; while (got < n) got += i.read(body, got, n - got)
+            asked.add(head.lines()[0].split(' ')[1] to JSONObject(String(body)))
+            val o = s.getOutputStream(); val (type, code) = a.first.split('|').let { it[0] to (it.getOrNull(1) ?: "200") }
+            o.write("HTTP/1.1 $code X\r\nContent-Type: $type\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".toByteArray())
+            for (p in a.second) { if (p == null) { o.flush(); return@use }; val b = p.toByteArray(); o.write("${b.size.toString(16)}\r\n".toByteArray()); o.write(b); o.write("\r\n".toByteArray()); o.flush(); Thread.sleep(pause) }
+            o.write("0\r\n\r\n".toByteArray()); o.flush()
+        } } catch (_: Exception) {} } }
+        override fun close() = socket.close()
+    }
+    private val SSE = "text/event-stream; charset=utf-8"
+    private fun ev(j: String) = "data: $j\n\n"
+    private fun gem(parts: String, finish: String = "") = ev("""{"candidates":[{"content":{"parts":[$parts],"role":"model"}${if (finish.isEmpty()) "" else ""","finishReason":"$finish""""}}]}""")
+    private val tools = JSONArray()
+    private fun gemini(s: Server) = Providers.GeminiSession("k", "gemini-3.8-flash", s.at + "/models/", emptyList(), "hi", tools = tools)
+
+    @Test fun geminiWordsComeBeforeTheAnswerIsOver() = Server(300, SSE to listOf(gem("""{"text":"It is five. "}"""), gem("""{"text":"The shop "}"""), gem("""{"text":"is open."}"""), gem("""{"text":"","thoughtSignature":"SIG"}""", "STOP"))).use { s ->
+        val session = gemini(s); val seen = mutableListOf<Pair<Long, String>>(); val t0 = System.nanoTime()
+        fun ms() = (System.nanoTime() - t0) / 1_000_000
+        session.onText = { seen.add(ms() to it) }
+        val turn = session.call("sys"); val whole = ms()
+        assertEquals(listOf("It is five. ", "It is five. The shop ", "It is five. The shop is open."), seen.map { it.second })
+        println("MEASURED over HTTP: first words after ${seen[0].first} ms, the whole answer after $whole ms"); assertTrue(whole - seen[0].first > 600)
+        assertEquals("It is five. The shop is open.", turn.text); assertTrue(s.asked[0].first.endsWith(":streamGenerateContent?alt=sse"))
+        // the signature goes back in a part of its own, as Google asks
+        val parts = turn.content.getJSONArray("parts"); assertEquals(2, parts.length()); assertEquals("SIG", parts.getJSONObject(1).getString("thoughtSignature"))
+    }
+    @Test fun geminiCallsAndThinking() = Server(5, SSE to listOf(gem("""{"text":"hmm","thought":true}"""), gem("""{"text":"Let me check."}"""), gem("""{"functionCall":{"name":"read_log","args":{"q":"x"}},"thoughtSignature":"S1"}"""), gem("""{"functionCall":{"name":"wait","args":{}}}""", "STOP"))).use { s ->
+        val session = gemini(s); val seen = mutableListOf<String>(); session.onText = { seen.add(it) }; val t = session.call("sys")
+        assertEquals(listOf("Let me check."), seen); assertEquals(listOf("read_log", "wait"), t.calls.map { it.name }); assertEquals("x", t.calls[0].args.getString("q"))
+        assertEquals("S1", (0 until t.content.getJSONArray("parts").length()).map { t.content.getJSONArray("parts").getJSONObject(it) }.first { it.has("functionCall") }.getString("thoughtSignature"))
+    }
+    @Test fun anAnswerThatBreaksOffIsAFailureThatIsTriedAgain() {
+        fun code(vararg parts: String?) = Server(5, SSE to parts.toList()).use { s -> val g = gemini(s); g.onText = {}; try { g.call("sys"); fail("it broke off"); null } catch (f: Gemini.Failure) { f } }!!
+        for (f in listOf(code(gem("""{"text":"It is"}""")), code(gem("""{"text":"It is"}"""), null), code(gem("""{"text":"It is"}"""), ev("""{"error":{"code":503,"message":"busy"}}"""))))
+            assertEquals(f.message, KeyRouter.Cause.PASSING, KeyRouter.cause(f.code, f.offline, f.message!!))
+        assertEquals(KeyRouter.Cause.KEY, code(ev("""{"error":{"code":403,"message":"no"}}""")).let { KeyRouter.cause(it.code, it.offline, it.message!!) })
+    }
+    @Test fun aServiceThatSendsItWholeStillWorks() = Server(5, "application/json" to listOf("""{"candidates":[{"content":{"role":"model","parts":[{"text":"Hey."}]},"finishReason":"STOP"}]}""")).use { s ->
+        val g = gemini(s); g.onText = {}; assertEquals("Hey.", g.call("sys").text)
+    }
+    private val custom = Providers.Provider("c_x", "Mine", "openai", "", "m", "", "", custom = true)
+    private fun oa(delta: String, finish: String = "null") = ev("""{"object":"chat.completion.chunk","choices":[{"index":0,"delta":$delta,"finish_reason":$finish}]}""")
+    @Test fun openAi() = Server(5, SSE to listOf(oa("""{"role":"assistant","content":""}"""), oa("""{"content":"Let me "}"""), oa("""{"content":"look."}"""),
+        oa("""{"tool_calls":[{"index":0,"id":"c1","type":"function","extra_content":{"sig":"S"},"function":{"name":"read_log","arguments":""}}]}"""), oa("""{"tool_calls":[{"index":0,"function":{"arguments":"{\"q\":"}}]}"""), oa("""{"tool_calls":[{"index":0,"function":{"arguments":"\"x\"}"}}]}"""),
+        oa("""{"tool_calls":[{"index":1,"id":"c2","type":"function","function":{"name":"wait","arguments":"{}"}}]}"""), oa("{}", "\"tool_calls\""), "data: [DONE]\n\n")).use { s ->
+        val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val seen = mutableListOf<String>(); o.onText = { seen.add(it) }; val t = o.call("sys")
+        assertEquals(listOf("Let me ", "Let me look."), seen); assertEquals(listOf("read_log:c1", "wait:c2"), t.calls.map { "${it.name}:${it.id}" }); assertEquals("x", t.calls[0].args.getString("q"))
+        assertEquals("S", t.content.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("extra_content").getString("sig")); assertTrue(s.asked[0].second.getBoolean("stream"))
+    }
+    @Test fun aServiceThatCantStreamIsAskedAgainWithoutIt() = Server(5, "application/json|400" to listOf("""{"error":{"message":"stream is not supported with tools"}}"""), "application/json" to listOf("""{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}""")).use { s ->
+        val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.onText = {}; assertEquals("Hi.", o.call("sys").text); assertFalse(s.asked[1].second.has("stream"))
+    }
+    private fun cl(j: String) = "event: x\n" + ev(j)
+    @Test fun claude() = Server(5, SSE to listOf(cl("""{"type":"message_start","message":{"content":[]}}"""), cl("""{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"""), cl("""{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SG"}}"""),
+        cl("""{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"""), cl("""{"type":"ping"}"""), cl("""{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"One "}}"""), cl("""{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"moment."}}"""),
+        cl("""{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t1","name":"read_log","input":{}}}"""), cl("""{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"q\": \"x"}}"""), cl("""{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"}"}}"""),
+        cl("""{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"""), cl("""{"type":"message_stop"}"""))).use { s ->
+        val a = Providers.AnthropicSession("k", "m", s.at, emptyList(), "hi", tools = tools); val seen = mutableListOf<String>(); a.onText = { seen.add(it) }; val t = a.call("sys")
+        assertEquals(listOf("One ", "One moment."), seen); assertEquals("x", t.calls.single().args.getString("q")); assertEquals("t1", t.calls.single().id)
+        assertEquals("SG", t.content.getJSONArray("content").getJSONObject(0).getString("signature"))
+    }
+    @Test fun claudeOverloaded() = Server(5, SSE to listOf(cl("""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""))).use { s ->
+        val a = Providers.AnthropicSession("k", "m", s.at, emptyList(), "hi", tools = tools); a.onText = {}
+        try { a.call("sys"); fail() } catch (f: Gemini.Failure) { assertEquals(529, f.code) }
+    }
+    @Test fun stopEndsTheConnection() = Server(50, SSE to List(100) { gem("""{"text":"word "}""") }).use { s ->
+        var on = true; val shown = mutableListOf<String>(); val w = Writing(emptyList(), { on }, { shown.add(it) }, {}, {}); val g = gemini(s); w.begin(); g.onText = { w.more(it); if (shown.size == 3) on = false }
+        val t0 = System.nanoTime(); try { g.call("sys"); fail() } catch (_: Gemini.Failure) {}
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 3000); assertEquals(3, shown.size)
+    }
+    @Test fun anotherTryStartsOver() {
+        var again = 0; val w = Writing(emptyList(), { true }, {}, {}, { again++ })
+        w.begin(); w.begin(); assertEquals("nothing had come yet", 0, again); w.more("It is"); w.begin(); assertEquals(1, again); w.more("It is five."); w.turnOver(); w.begin(); assertEquals(1, again)
+    }
+    @Test fun geminiSpeechAsItStreams() {
+        val got = mutableListOf<Pair<Int, Int>>(); val h = Speech.StreamedSound { r, b -> got.add(r to b.size) }; val b64 = java.util.Base64.getEncoder().encodeToString(ByteArray(300))
+        assertNull(h.event("""{"event_type":"step.start","index":0}""")); assertFalse(h.any)
+        assertNull(h.event("""{"index":0,"delta":{"type":"audio","data":"$b64"},"event_type":"step.delta"}""")); assertNull(h.event("""{"delta":{"type":"audio","mime_type":"audio/l16;rate=16000","data":"$b64"},"event_type":"step.delta"}""")); assertNull(h.event("[DONE]"))
+        assertEquals(listOf(24000 to 300, 16000 to 300), got); assertTrue(h.any)
+        assertEquals(504, h.event("""{"error":{"message":"x","code":"gateway_timeout"},"event_type":"error"}""")!!.first)
+    }
+}

@@ -71,13 +71,13 @@ object ElevenLabs {
      * [text] spoken in Atlas's designed voice: raw 16-bit mono PCM at [RATE]. [before]/[after]: the text around this
      * piece, so the pieces of one reply flow as one (ElevenLabs' previous_text / next_text). Blocking (network).
      */
-    fun speech(ctx: Context, key: String, text: String, before: String?, after: String?): ByteArray {
+    fun speech(ctx: Context, key: String, text: String, before: String?, after: String?, /** Gets the sound as it comes; what is returned is then empty. */ each: ((ByteArray) -> Unit)? = null): ByteArray {
         val voice = voice(ctx, key)
         val body = JSONObject().put("text", text).put("model_id", SPEECH_MODEL)
             .put("voice_settings", JSONObject().put("stability", 0.55).put("similarity_boost", 0.8).put("style", 0.0).put("use_speaker_boost", true))
         before?.takeIf { it.isNotBlank() }?.let { body.put("previous_text", it.takeLast(600)) }
         after?.takeIf { it.isNotBlank() }?.let { body.put("next_text", it.take(600)) }
-        return try { post(key, "$API/text-to-speech/$voice/stream?output_format=pcm_$RATE", body) }
+        return try { post(key, "$API/text-to-speech/$voice/stream?output_format=pcm_$RATE", body, each) }
         catch (e: Failure) {
             // the voice was removed from the account: design it again next time
             if (e.code == 404 || (e.code == 400 && (e.message ?: "").contains("voice", true))) Store.putString(ctx, "eleven_voice", "")
@@ -85,14 +85,15 @@ object ElevenLabs {
         }
     }
 
-    private fun post(key: String, url: String, body: JSONObject): ByteArray {
+    private fun post(key: String, url: String, body: JSONObject, each: ((ByteArray) -> Unit)? = null): ByteArray {
         val con = URL(url).openConnection() as HttpURLConnection
         try {
-            con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15_000; con.readTimeout = 90_000
+            con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15_000; con.readTimeout = if (each == null) 90_000 else 20_000
             KeyEcho.header(con, "xi-api-key", key) { Failure("That ElevenLabs key $it", code = 401) }; con.setRequestProperty("Content-Type", "application/json")
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
             if (code !in 200..299) throw Failure(explain(code, con.errorStream?.use { String(it.readBytes()) } ?: "", listOf(key)), code)
+            if (each != null) { con.inputStream.use { s -> val buf = ByteArray(4800); while (true) { val n = s.read(buf); if (n < 0) break; if (n > 0) each(buf.copyOf(n)) } }; return ByteArray(0) }
             return con.inputStream.use { it.readBytes() }
         } catch (e: Failure) { throw e
         } catch (e: UnknownHostException) { throw Failure("No internet connection.", offline = true)

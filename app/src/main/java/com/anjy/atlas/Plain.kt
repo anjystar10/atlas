@@ -19,6 +19,10 @@ object Plain {
     // a tool call written out on a line: name( right after the name, with arguments — prose like "wait (just a sec)" stays
     private val TOOL_LINE = Regex("""^\s*(print\()?\s*(default_api\.)?(${TOOLS.joinToString("|")})\((.*=.*|\s*["'{].*|\s*\).*)$""")
 
+    private val TOOL_OPENS = Regex("""^\s*(print\()?\s*(default_api\.)?(${TOOLS.joinToString("|")})\(""")
+    /** [line], perhaps not finished yet, may turn out to be a tool call written out, which [reply] takes away. */
+    internal fun opensToolCall(line: String) = TOOL_OPENS.containsMatchIn(line)
+
     /** True when the text is a tool call written out (a model sometimes prints one instead of making it). */
     private fun looksLikeToolCall(code: String): Boolean {
         val c = code.trim()

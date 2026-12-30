@@ -289,17 +289,21 @@ object Providers {
 
     // ---- one HTTP call, with errors in plain words ----
 
-    fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String): JSONObject {
+    fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String): JSONObject = ask(url, headers, body, service, 120_000, null)!!
+
+    /** The same for an answer that may come a little at a time: [each] gets the data of each event, and then null comes back. A service that sends it whole gives it back whole. */
+    fun ask(url: String, headers: Map<String, String>, body: JSONObject, service: String, waitMs: Int, each: ((String) -> Unit)?): JSONObject? {
         val secrets = KeyEcho.secretsIn(url, headers)   // never in what's said about a failure (review P3-R20)
         val con = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw Gemini.Failure("The address for $service isn't valid: ${KeyEcho.mask(url, secrets)}") }
         try {
             con.requestMethod = "POST"
-            con.connectTimeout = 15_000; con.readTimeout = 120_000
+            con.connectTimeout = 15_000; con.readTimeout = waitMs
             con.doOutput = true
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             headers.forEach { (k, v) -> KeyEcho.header(con, k, v) { Gemini.Failure("That $service key isn't valid: it $it", code = 400) } }
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
+            if (each != null && code in 200..299 && Sse.isStream(con.contentType)) { Sse.read(con.inputStream, each); return null }
             val text = (if (code in 200..299) con.inputStream else con.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) throw Gemini.Failure(explain(service, code, text, secrets), code = code, retryAfterMs = KeyRouter.retryHint(text, con.getHeaderField("retry-after")))
             return try { JSONObject(text) } catch (e: Exception) { throw Gemini.Failure("$service sent back something unreadable.") }
@@ -350,6 +354,26 @@ object Providers {
         abstract fun call(system: String): Gemini.Turn
         /** The answers to the tools it asked for, in order. */
         abstract fun results(results: List<Pair<Gemini.Call, String>>)
+        /** The words of this round so far, each time there are more (on the network's thread). Null: the answer comes in one go. */
+        var onText: ((String) -> Unit)? = null
+        /** [body] sent so that its words come as they're written ([onText]), put together in [into]. */
+        protected fun written(url: String, headers: Map<String, String>, body: JSONObject, service: String, into: Sse.Answer): JSONObject {
+            val tell = onText ?: return post(url, headers, body, service)
+            val r = try {
+                ask(url, headers, JSONObject(body.toString()).put("stream", true), service, 120_000) { d ->
+                    if (d.trim() == "[DONE]") { (into as? Sse.OpenAi)?.done(); return@ask }
+                    val e = try { JSONObject(d) } catch (_: Exception) { return@ask }
+                    val had = into.text.length; into.add(e); if (into.text.length > had) tell(into.text)
+                }
+            } catch (f: Gemini.Failure) {
+                // a service that can't send it bit by bit
+                if (f.code != 400 || into.text.isNotEmpty() || f.message?.contains("stream", true) != true) throw f
+                return post(url, headers, body, service)
+            }
+            if (r != null) return r
+            if (!into.over) throw Gemini.Failure("$service's answer broke off.", code = 502)
+            return into.whole()
+        }
     }
 
     /** A picture, video or PDF sent with a message: its type, its bytes as base64, and (for files) its name. */
@@ -391,7 +415,7 @@ object Providers {
         }
         override fun call(system: String): Gemini.Turn {
             val req = Gemini.request(system, Gemini.trimScreens(contents), tools, model)
-            val t = Gemini.call(key, model, req, endpoint)
+            val t = Gemini.call(key, model, req, endpoint, onText)
             contents.add(t.content)
             return t
         }
@@ -422,7 +446,7 @@ object Providers {
             if (p.id == "openai" && model.startsWith("gpt-6")) body.put("reasoning_effort", "none")
             val headers = mutableMapOf("Authorization" to "Bearer $key")
             if (p.id == "openrouter") { headers["HTTP-Referer"] = "https://github.com/anjystar10/atlas"; headers["X-Title"] = "Atlas" }
-            val r = post("$base/chat/completions", headers, body, p.name)
+            val r = written("$base/chat/completions", headers, body, p.name, Sse.OpenAi())
             bodyError(p.name, r, listOf(key))?.let { throw it }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
@@ -467,7 +491,9 @@ object Providers {
             val msgs = JSONArray(); trimToolScreens(messages).forEach { msgs.put(it) }
             val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", system)
                 .put("messages", msgs).put("tools", anthropicTools(tools))
-            val r = post("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude")
+            val said = Sse.Claude()
+            val r = written("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude", said)
+            said.problem?.let { (code, e) -> throw Gemini.Failure(explain("Claude", code, e.toString(), listOf(key)), code = code) }
             val content = r.optJSONArray("content") ?: JSONArray()
             val text = StringBuilder(); val calls = mutableListOf<Gemini.Call>()
             for (i in 0 until content.length()) {

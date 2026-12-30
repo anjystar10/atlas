@@ -121,6 +121,8 @@ object Situation {
     @Volatile internal var answerable: List<String> = emptyList(); private set
     @Volatile private var naming: String? = null
     @Volatile private var briefed: List<String> = emptyList()
+    /** Something waits for his yes, or is about to be put to him: the reply is spoken only once it's whole ([finishReply]), never half a question. */
+    fun mayAsk() = briefed.isNotEmpty() || naming != null
     /** Something was just asked in the chat: Atlas's reply has to name it. */
     internal fun mustName(token: String) { naming = token }
     /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. */

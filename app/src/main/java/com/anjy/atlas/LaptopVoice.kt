@@ -77,8 +77,11 @@ object LaptopVoice {
         val tid = UUID.randomUUID().toString()
         Link.setActive(true)   // listen continuously until the answer comes
         try {
-            Link.send(lap.device, "voice_req", JSONObject().put("tid", tid).put("text", text.take(MAX_CHARS)).put("language", languageName(language)))
-            return decode(Link.waitFor("voice_reply", tid, WAIT_MS))
+            // (the answer is looked out for before the question goes: a quick one was missed, and waited for 15 seconds)
+            Link.expect("voice_reply", tid).use { answer ->
+                Link.send(lap.device, "voice_req", JSONObject().put("tid", tid).put("text", text.take(MAX_CHARS)).put("language", languageName(language)))
+                return decode(answer.await(WAIT_MS))
+            }
         } catch (e: Exception) {
             restUntil = System.currentTimeMillis() + REST_MS   // the phone's other voices carry on meanwhile
             throw e
