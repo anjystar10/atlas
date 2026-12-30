@@ -26,6 +26,7 @@ object HearingOnDevice {
         check("the Keystore opens it again, with what was written down", back != null && back.pcm.contentEquals(rec.pcm) && back.done[0]?.text == "made up", back?.seconds)
         val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).putExtra(HearKept.EXTRA, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val v0 = 0f
+        RealHand.standIn = { RealHand.By.HAND }   // these touches stand for his finger; that only his finger counts is HandOnDevice's
         try {
             fun delete(): Pair<Float, Float>? = main {
                 var hit: TextView? = null
@@ -44,6 +45,6 @@ object HearingOnDevice {
             val then = delete(); check("the sheet is still there", then != null, then); if (then == null) return
             tap(then); SystemClock.sleep(800)
             check("a tap after a look deletes it", HearKept.latest(ctx) == null, HearKept.latest(ctx)?.id)
-        } finally { main { a.finish() } }
+        } finally { RealHand.standIn = null; main { a.finish() } }
     }
 }

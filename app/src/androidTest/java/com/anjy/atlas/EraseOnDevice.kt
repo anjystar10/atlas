@@ -76,7 +76,9 @@ class EraseOnDevice : Instrumentation() {
         return if (keys.size < 2) "the stores made no keys: $keys" else if (Vault.all(ctx).size != 1) "the vault is empty" else if (!Sync.linked(ctx)) "not linked" else if (Erase.saved(ctx).size != 1) "no saved picture" else null
     }
 
-    private fun press(ctx: android.content.Context, theme: String): String? {
+    /** The touches made in here stand for his finger; that only his finger counts is HandOnDevice's, and the script presses the real screen. */
+    private fun press(ctx: android.content.Context, theme: String): String? { RealHand.standIn = { RealHand.By.HAND }; try { return pressed(ctx, theme) } finally { RealHand.standIn = null } }
+    private fun pressed(ctx: android.content.Context, theme: String): String? {
         Store.putString(ctx, "theme2", theme)
         fun texts(a: Activity): List<TextView> { val l = mutableListOf<TextView>(); fun go(v: View) { if (v is TextView && v.isShown) l.add(v); if (v is ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(a.window.decorView); return l }
         fun tap(x: Float, y: Float) { val t = SystemClock.uptimeMillis(); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { val e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), k, x, y, 0); sendPointerSync(e); e.recycle() } }
