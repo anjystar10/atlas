@@ -5262,3 +5262,31 @@ All of the changed product code and tests read; the fixture file run, not read. 
 
 REVIEWED fix-voice-delay a0f37617: 4 open (R34-R12 high; R34-R13 medium; R34-R14, R15 low)
 Verdict: **don't ship yet: ship after R34-R12 and R34-R13.** Without `db108afb` (the early writing-down) only R13 stands in the way.
+
+### R34 at `0f97b9a0`, 2026-12-30: short final pass (`a0f37617..0f97b9a0` only)
+
+"Run" as before: the real modules with stand-ins, nothing heard.
+
+- **Early writing-down is out.** Listening is the same as at `83804c64`: the rest of what changed in `voice.js` since then is R34-R9's. `atlashear.js`, `hearsure.js`, the hearing server and `atlashear.test.mjs` don't differ, and nothing names `hearearly` any more. **R34-R12 and R15 don't apply to this branch.** They stay open for the branch that takes the feature over.
+- **R34-R13 closed for the case reported.** "I have sent it to Bob." before a tool call is no longer spoken or shown; only "It could not be sent to Bob." is. A weaker rest is R16.
+- **A held sentence is neither lost nor said twice:** 900 random evenings with claims mixed in, with and without a tool call. It does take along what follows it in the same turn, as intended.
+- **Harmless sentences:** 5 of my 50 were held ("The meeting was moved to ten."). They only wait; fine for short answers. The notes give the cost for long ones.
+- **R34-R14 closed:** a field called "reason" no longer counts. A small rest is R17.
+- **The page test's limit, 4 to 2, is an honest change:** three sentences, the last shown only with the finished answer, make exactly two steps while it's being written. An app that showed everything at the end would still fail it.
+- **Text without full stops:** code, lists and tables appear line by line (run). Exceptions in R18.
+
+### R34-R16 (low): some ways of saying "done" still get through
+- `claims.js`. Of 88 sentences I made up to get past it, 52 weren't recognised. That is no measure of how often it happens: the list was written to beat the rule, and the wording in `manner` stands in front of it.
+- The ones worth fixing: a harmless opening with "no", "not" or "to" switches it off ("No problem, it's sent.", "To confirm, your table is booked."), and so does "to" inside the subject ("The note to Bob has been sent."). Then "Payment made.", "The payment went through.", "Trade executed.", "Message delivered.", "App closed.", "Bob has your message."
+- Fix: look for the words that undo a claim only in its own clause (after the last comma, and not "to" before a name), and add made, executed, delivered, closed, went through. Money words first. Status: open.
+
+### R34-R17 (low): a refusal in another shape isn't recognised, and one long-text error still is
+- `thinking.js` `refusesQuick` reads `error.message` only. `{"detail":"enable_thinking is not supported"}` isn't seen as naming the setting (run), so it takes three failed tries, each a wasted request, before it's remembered. The other way round, "maximum context length exceeded; reasoning tokens 0" counts. What NVIDIA really sends isn't known here. Fix: read `detail` too, and ask for a refusing word near the name. Status: open.
+
+### R34-R18 (low): some answers still appear only when finished
+- `instep.js` `seenEarly`. Chinese and Japanese full stops don't count as an end, so such an answer shows nothing until a new line or its end. After a first sentence like "I found three flights" nothing more of a typed answer appears until all is written, and a code block or log with a line such as "File saved." does the same. Nothing is lost, and 0.12.6 always waited for the end. Fix: count 。！ as ends, and don't look for claims inside code. Status: open.
+
+**Not verified:** anything by ear; whether his brain follows the wording; real answers from NVIDIA, OpenRouter and the voice services; Fable's real speed on his laptop.
+
+REVIEWED fix-voice-delay 0f97b9a0: 3 open (R34-R16, R17, R18 low)
+Verdict: **ship.** No high or medium finding is open on this branch.
