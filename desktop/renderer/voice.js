@@ -244,7 +244,8 @@ export function speakLive(onDone, { spoken = false } = {}) {
   function make() {
     if (silent) return null;
     if (!small.length) {
-      if (!made && !toolTurn && script.left && script.opener) {   // "Sure.": said in one breath with what follows, if that comes in a moment
+      // "Sure.": said in one breath with what follows, if that comes in a moment (a downloaded voice makes the next one while it says this: it needn't wait)
+      if (!made && !toolTurn && script.left && script.opener && !downloaded(order.find((e) => !out.has(e)))) {
         if (!opened) { opened = Date.now(); setTimeout(nudge, OPENER_WAIT); }
         if (Date.now() - opened < OPENER_WAIT) return null;
       }

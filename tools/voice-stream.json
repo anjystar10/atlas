@@ -34,6 +34,13 @@
    ]
   },
   {
+   "s": "It starts at nine on the third floor of the old building, which gives you time to park and find the room.",
+   "pieces": [
+    "It starts at nine on the third floor of the old building,",
+    "which gives you time to park and find the room."
+   ]
+  },
+  {
    "s": "Would you like me to move the call with Tunde to four; he is stuck on the road, and he asked for it?",
    "pieces": [
     "Would you like me to move the call with Tunde to four; he is stuck on the road, and he asked for it?"

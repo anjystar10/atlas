@@ -6,7 +6,7 @@
 const ASKS = /^["“'‘(*_]*(who|whom|whose|what|when|where|why|how|which|is|are|am|was|were|do|does|did|can|could|shall|should|will|would|may|might|have|has|had|isn't|aren't|don't|doesn't|didn't|can't|won't)\b/i;
 /** Two halves that lean on each other: a condition, a choice, a contrast. */
 const LEANS = /\b(if|unless|whether|either|neither|not only|or|the (?:more|less|sooner|longer))\b|\bnot\b[^.;:]*,\s+but\b/i;
-const CLAUSE = /,\s+(?=(?:and|but|so|yet|because|then)\s+(?:I|you|he|she|it|we|they|there|this|that|these|those|the|your|my|his|her|our|their|nobody|everyone|nothing|everything|[A-Z]\p{Ll}+)\b)/gu;
+const CLAUSE = /,\s+(?=(?:which|where)\s+\p{Ll}|(?:and|but|so|yet|because|then)\s+(?:I|you|he|she|it|we|they|there|this|that|these|those|the|your|my|his|her|our|their|nobody|everyone|nothing|everything|[A-Z]\p{Ll}+)\b)/gu;
 export const PAUSE_LEAST = 30;
 
 /** The places in [s], one sentence (it may still be being written), where it may be cut: offsets just after the pause. */

@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const say = createRequire(import.meta.url)('../voices/say.js');
+const root = process.env.VOICE_SIM_ROOT || path.join(import.meta.dirname, '..', 'renderer');
+const say = createRequire(import.meta.url)(path.join(root, '..', 'voices', 'say.js'));
 
 // ---- the clock: timers run in order, at once, when nothing else is left to do
 const real = { setTimeout: globalThis.setTimeout, setImmediate: globalThis.setImmediate };
@@ -100,6 +101,7 @@ const id = (() => { let k = 0; return () => ++k; })();
 export const host = {
   read: async () => null, write: async () => true, secrets: { status: async () => ({}) }, orbState() {}, show: async () => {}, notify() {}, on() {},
   async fetch(url, o) {
+    if (isRouter(url)) { let text = ''; const r = await routerParts(JSON.parse(o.body), (p) => { const d = JSON.parse(p.slice(6)).choices[0].delta; text += d.content || ''; }, () => false); return r.ok ? { status: 200, ok: true, text: JSON.stringify({ choices: [{ message: { role: 'assistant', content: text } }] }) } : r; }
     if (isChat(url)) return chatWhole();
     const b = JSON.parse(o.body || '{}');
     if (/text-to-voice\/design/.test(url)) return { status: 200, ok: true, text: '{"previews":[{"generated_voice_id":"g"}]}' };
@@ -150,7 +152,6 @@ globalThis.AudioContext = class {
 };
 globalThis.speechSynthesis = { getVoices: () => assert.fail(), speak: () => assert.fail("Windows' voice spoke"), cancel() {} };
 
-const root = process.env.VOICE_SIM_ROOT || path.join(import.meta.dirname, '..', 'renderer');
 const load = (f) => import(pathToFileURL(path.join(root, f)).href);
 export const store = await load('store.js'), voice = await load('voice.js'), brain = await load('brain.js'), aware = await load('aware.js');
 await store.load();

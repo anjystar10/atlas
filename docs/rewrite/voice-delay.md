@@ -21,6 +21,26 @@ The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) 
 
 `node test/voicesim.report.mjs`; with `VOICE_SIM_ROOT=<an older renderer folder>` for what it was before.
 
+His own case (Fable, a downloaded voice; a short answer; the voice loaded). Milliseconds from his words being written down:
+
+| | first AI text | first sentence | voice's first sound |
+|---|---|---|---|
+| before, brain thinks for 6 s | 7252 | 7252 | 8163 |
+| now (a spoken request asks for no thinking) | 712 | 856 | 1767 |
+| before, brain doesn't think | 1252 | 1252 | 2163 |
+
+The voice not loaded: 2411 now. It loads while he talks, stays two minutes after it was last needed, and takes about
+490 MB at its peak (measured on his laptop for `docs/design/voices/PC.md`).
+
+## Thinking models (`renderer/thinking.js`)
+
+- A spoken request asks for no thinking, only where the service documents how: OpenRouter (`reasoning.effort: "none"`) and
+  NVIDIA's own address (`chat_template_kwargs.enable_thinking: false`, Nemotron models). Any other address gets nothing.
+- Refused (400 or 422), or an empty answer: asked once more without it, and that model is remembered (`alwaysThinks`).
+- Typed chat keeps its thinking. Thinking is never shown or said; Me times it by itself when the service sends it.
+- Not known: whether Nemotron 3 Ultra picks tools worse without thinking, and whether every OpenRouter host obeys.
+  NVIDIA's model card says that with tools, the SGLang server needs thinking on to read both correctly.
+
 ## Daniel, the backup voice
 
 King Anjy, 2026-12-30: "delete the normal computer sounding voice in atlas and replace it with Daniel".
@@ -46,6 +66,7 @@ pause; free with the laptop's own hearing, a request with a cloud one, so for th
 - The words appear on screen as they're said.
 - Voices say whole sentences, so questions and lists sound right.
 - Windows' computer voice is gone: Daniel is the backup, a free download in Me, Voice.
+- A spoken question no longer waits for a thinking model to think first.
 - Me, Voice shows how long the last reply took to start, part by part.
 
 ## Not done / Next

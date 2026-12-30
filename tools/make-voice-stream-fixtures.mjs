@@ -16,7 +16,7 @@ const long = 'Your first meeting tomorrow is with the design team at nine, and i
 const sentences = [
   'The meeting with the design team has moved to ten; the room is still the one on the third floor.', 'There is one thing you should know before you go in: the budget was cut again last night.',
   'I moved the call with Tunde to four in the afternoon — he was stuck on the road from Abeokuta.', 'The parcel came this morning while you were on the call, and I asked them to leave it with the neighbour.',
-  'Would you like me to move the call with Tunde to four; he is stuck on the road, and he asked for it?', 'If you leave before nine you will miss the worst of it; the road is closed after that, and there is no other way.',
+  'It starts at nine on the third floor of the old building, which gives you time to park and find the room.', 'Would you like me to move the call with Tunde to four; he is stuck on the road, and he asked for it?', 'If you leave before nine you will miss the worst of it; the road is closed after that, and there is no other way.',
   'You could take the early train and sleep on the way, or you could drive; the road is quiet before six.', 'It is not that the price of the flight went up overnight, but the cheap seats are all gone now.',
   'He wrote back and said “I will be there by nine; the others will come later, and we can start”, which is good.', 'For the weekend you still need rice and tomatoes, onions, pepper, and the big pot from the kitchen.',
   'Three things are waiting for you there; the bill for the water; the letter from the school; the car.', 'It rained, and we stayed in.', 'What I would do first is call the bank and ask them; they know, and they are open until five.',
