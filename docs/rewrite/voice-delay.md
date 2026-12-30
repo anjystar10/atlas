@@ -40,7 +40,7 @@ The voice not loaded: 2411 now. It loads while he talks, stays two minutes after
 
 ### Nothing is called done before it is (review R34-R13)
 
-Words before a tool call are heard while the tool runs, so "I've sent it" could come before the thing was tried. Two guards:
+Words before a tool call are heard while the tool runs, so "I've sent it" could come before the thing was tried. Three guards:
 
 - **Wording** (`manner`): call the tool first, with nothing before it or only what Atlas is about to do; never say
   something is done, sent, saved, found or true before the result shows it.
@@ -53,8 +53,31 @@ lines of code and table rows are never claims, and in a list only a whole statem
 searches"); what is spoken early stays strict. It knows English only. When in doubt it holds back ("The
 meeting was moved to ten" waits too).
 
-Money is held to more: a sentence about a payment, a trade or an order with any word of an outcome in it waits, even "was
-not filled", whether or not a trading tool is there. So "Bitcoin closed at $64,000" waits too.
+- **What he asked** (`renderer/asks.js`, review R34-R16): the first two depend on how Atlas words it, and no list of ways to
+  say "done" is ever complete. So if his message asks for something to be done (send, pay, buy, close, book, post, delete,
+  set, change, or "yes" and "do it"), or a tool that can change something has run in this reply, nothing is said or shown
+  before each turn is over. In doubt it counts as an action.
+
+**Held, in a reply to an action:** everything until its turn is over, but for a first line that says nothing yet ("On it.").
+Before a tool call only what Atlas is about to do is said ("I'll send it now."); any other words are dropped.
+
+**Not held:** replies to questions, prices and explanations start early. There only the list and the wording stand guard. So if
+Atlas claims something nobody asked for, in words the list doesn't know, before any tool has run, it can still be heard. A
+request the rule takes for a plain question is in the same place. Sentences about money with a word of an outcome in them
+wait in any reply ("Bitcoin closed at $64,000" too), as far as the list knows the words. Table rows are never said early.
+
+First sound for an action, in ms (simulated; the tool answers at once):
+
+| reply, Fable | 0.12.6 | now |
+|---|---|---|
+| "Done. Your reminder is set for six tomorrow.", quick AI | 1621 | 1621 |
+| the same, slow AI | 3749 | 3749 |
+| 89-character first sentence with a strong pause, quick AI | 2785 | 2785 |
+| 133-character first sentence with nowhere to stop, quick AI | 2879 | 4237 |
+| "I'll set that now." before the tool, quick AI | 1681 | 1081 |
+
+With a cloud voice every one of these starts 0.9 to 3.5 s sooner than in 0.12.6. The one that starts later is the choice made
+above: a long sentence is said whole.
 
 What still shows late (R34-R18): after a sentence like "I found three flights", the rest of a typed answer appears only once
 all of it is written. So does Chinese or Japanese, whose full stop has no space after it, until a new line. And some ways of
@@ -136,7 +159,8 @@ it isn't part of this one.
 
 ## Changelog notes
 
-- Atlas starts talking with the first sentence of the answer, while the rest is still being written.
+- When you ask a question, Atlas starts talking with the first sentence of the answer, while the rest is still being written.
+- When you ask it to do something, it waits until that turn is over before it says how it went.
 - The words appear on screen as they're said.
 - Voices say whole sentences, so questions and lists sound right.
 - Windows' computer voice is gone: Daniel is the backup, a free download in Me, Voice.

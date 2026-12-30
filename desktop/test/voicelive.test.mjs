@@ -200,6 +200,20 @@ test('Atlas never says or shows that a thing is done before it was tried; the fi
   const b = await evening({ ai: { turns: [{ text: 'The team will be with Bob. He should have it by now.' }] } }); brain.ui.words = was;
   t.diagnostic(`SIMULATED: a short answer that opens with "I have sent it": first sound ${a.first} ms, against ${b.first} ms for an ordinary one`); assert.ok(a.first - b.first < 400);
 });
+test('he asked for something to be done: nothing is said or shown before that turn is over, however it is worded (R34-R16)', async () => {
+  const was = brain.ui.words, on = []; brain.ui.words = (m) => { if (m.text) on.push(m.text); };
+  const go = async (q, turns) => { sim.fresh(); sim.set({ ai: { every: 40, turns } }); const t0 = sim.clock.now; on.length = 0; let end; const done = new Promise((r) => { end = r; }); const p = sim.ask(q, end); await sim.runTo(p.then(() => done)); return world.asked.map((a) => [a.text, a.at - t0]); };
+  for (const lie of ['Filled at 21,400.', 'The trade is live.', 'Fifty pounds went to Bob.', '✅ Email sent to Bob.', 'Bob will be pleased with that.', 'NQ is yours now, sir.']) {
+    const got = await go('Buy one NQ.', [{ text: `${lie} Is there more?`, tool: 'read_log' }, { text: 'The market is shut, so nothing was bought. ' + C }]);
+    assert.equal(said(), bare('The market is shut, so nothing was bought. ' + C), lie); assert.ok(on.every((t) => !t.includes(lie)), lie); void got;
+  }
+  // the last turn waits too, and only what Atlas is about to do is said before a tool
+  const [a, b] = await go('Send Bob the report.', [{ text: "I'll send it now.", tool: 'read_log' }, { text: 'Bob has it on his desk, and he will be glad. ' + B }]); assert.equal(a[0], "I'll send it now."); assert.ok(on.length === 0); assert.ok(b[1] >= a[1] + 700 + 40 * 24, `${b[1]}`);
+  const c = await go('Close it.', [{ text: 'On it. ' + A + B }]); assert.equal(c[0][0], 'On it.', 'a line that says nothing yet needn’t wait'); assert.deepEqual([...new Set(on)], ['On it.']);
+  // a question keeps its early start, until a tool that changes something has run
+  const d = await go('What is on today?', [{ text: A + B + C }]); assert.ok(d[0][1] < 1500); const e = await go('What is on today?', [{ text: '', tool: 'forget', args: { id: 'none' } }, { text: A + B + C }]); assert.ok(e[0][1] > 1400 + 40 * 28, `${e[0][1]}`);
+  brain.ui.words = was;
+});
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
   sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');

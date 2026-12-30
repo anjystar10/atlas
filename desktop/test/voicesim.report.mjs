@@ -28,3 +28,10 @@ for (const [kind, list] of Object.entries(FIRST)) for (const s of list) {
   let end; const done = new Promise((r) => { end = r; }); await sim.runTo(sim.ask('?', end).then(() => done)); const h = sim.world.heard; let gap = 0; for (let i = 1; i < h.length; i++) gap = Math.max(gap, h[i].from - h[i - 1].to);
   console.log(`first sentence ${kind}, ${s.length} characters: first sound ${Math.round(h[0].from - t0)}, longest gap ${Math.round(gap)}, first piece ${sim.world.asked[0].text.length} characters`);
 }
+// he asks for something to be done: the reply waits until it's over (review R34-R16), in Fable's voice and in a cloud voice
+const DO = { 'nothing said before the tool': [{ text: '', tool: 'read_log' }, { text: 'Done. Your reminder is set for six tomorrow.' }], 'a longer confirmation': [{ text: '', tool: 'read_log' }, { text: 'Your order for one NQ contract was filled at 21,400, and the stop is in place at 21,350. You have two trades left today. Your balance is on the screen.' }],
+  'a long sentence with nowhere to stop': [{ text: '', tool: 'read_log' }, { text: 'Your first meeting tomorrow is now at ten with Tunde and the two new people from the design team on the third floor of the old building.' }], 'a plan before the tool': [{ text: "I'll set that now.", tool: 'read_log' }, { text: 'Done. Your reminder is set for six tomorrow.' }] };
+for (const engine of ['Fable', 'gemini']) for (const [pace, ai] of [['quick AI', { first: 700, every: 12 }], ['slow AI', { first: 1500, every: 60 }]]) for (const [name, turns] of Object.entries(DO)) {
+  const F = 'kokoro-bm_fable'; sim.fresh(engine === 'Fable' ? { here: [F] } : { engine }); if (engine === 'Fable') sim.store.db.prefs.voiceDevice = F; sim.set({ ai: { ...ai, turns } }); sim.world.warm = 1; const t0 = sim.clock.now;
+  let end; const done = new Promise((r) => { end = r; }); await sim.runTo(sim.ask('Set a reminder for six tomorrow.', end).then(() => done)); console.log(`action, ${engine}, ${pace}, ${name}: first sound ${Math.round(sim.world.heard[0].from - t0)}`);
+}

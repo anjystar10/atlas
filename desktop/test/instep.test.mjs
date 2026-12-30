@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { settled, showable, seenEarly, beforeTool, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
+import { asksAction, changes, neutralStart, planOnly } from '../renderer/asks.js';
 import { claims } from '../renderer/claims.js';
 import { strongPauses } from '../renderer/pauses.js';
 import { sentences, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
@@ -49,6 +50,10 @@ test('a sentence that says something was done or found is told from an ordinary 
   for (const c of F.claims.listed) assert.deepEqual([claims(c.s), claims(c.s, true)], [c.bare, c.listed], c.s);
   for (const c of F.claims.seen) assert.equal(seenEarly(c.raw), c.show, c.raw); for (const c of F.claims.beforeTool) assert.equal(beforeTool(c.t), c.left);
 });
+test('what he asked decides whether anything may be said early: an action or not (R34-R16)', () => {
+  const A = F.asks; for (const s of A.action) assert.ok(asksAction(s), `an action: ${s}`); for (const s of A.none) assert.ok(!asksAction(s), `not an action: ${s}`);
+  for (const c of A.after) assert.equal(asksAction(c.text, c.before), c.action, c.text); for (const c of A.starts) assert.equal(neutralStart(c.t), c.early, c.t); for (const c of A.plans) assert.equal(planOnly(c.t), c.say, c.t); for (const c of A.tools) assert.equal(changes(c.name), c.changes, c.name);
+});
 test('however the words arrive, what is said is the finished answer: nothing twice, nothing dropped', () => {
   let early = 0, whole = 0;
   for (let n = 0; n < 1500; n++) {
@@ -61,7 +66,7 @@ test('however the words arrive, what is said is the finished answer: nothing twi
     if (s.redo) assert.ok(bare(said).endsWith(bare(want)), raw);
     else assert.equal(bare(said), bare(want), JSON.stringify(raw));
   }
-  assert.ok(early > 1000, `${early} started early`); assert.ok(whole < 15, `${whole} had to begin again`);
+  assert.ok(early > 900, `${early} started early`); assert.ok(whole < 15, `${whole} had to begin again`);
 });
 test('nor one that ends as it begins, in any capitals, or one that is the start of another (R34-R1)', () => {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const some = (n) => Array.from({ length: n }, () => abc[rnd(abc.length)]).join('');

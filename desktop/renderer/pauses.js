@@ -14,7 +14,7 @@ export function strongPauses(s) {
   const t = String(s || ''); if (ASKS.test(t.trimStart()) || /\?["')”’*_]*\s*$/.test(t)) return [];
   const semis = (t.match(/;\s/g) || []).length > 1;   // "a; b; and c" is a list
   const at = [...t.matchAll(/[;:]\s+|\s+[—–]\s+|—/g)].filter((m) => !(semis && m[0][0] === ';')).map((m) => m.index + m[0].length);
-  for (const m of t.matchAll(CLAUSE)) if (!t.slice(Math.max(0, m.index - 30), m.index).includes(',')) at.push(m.index + m[0].length);   // another comma just before: a list
+  for (const m of t.matchAll(CLAUSE)) if (!/,(?!\d)/.test(t.slice(Math.max(0, m.index - 30), m.index))) at.push(m.index + m[0].length);   // another comma just before: a list (but not the one in 21,400)
   const even = (x) => (x.match(/["*]/g) || []).length % 2 === 0 && (x.match(/“/g) || []).length === (x.match(/”/g) || []).length && (x.match(/\(/g) || []).length === (x.match(/\)/g) || []).length;
   return at.filter((n) => n >= PAUSE_LEAST && n < t.length && even(t.slice(0, n)) && !LEANS.test(t.slice(0, n)) && !/^(?:if|unless|or)\b/i.test(t.slice(n))
     && !(/,\s*$/.test(t.slice(0, n)) && /\bnot\b/i.test(t.slice(0, n)) && /^but\b/i.test(t.slice(n)))).sort((a, b) => a - b);

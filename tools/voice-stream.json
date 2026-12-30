@@ -34,6 +34,13 @@
    ]
   },
   {
+   "s": "Your order for one NQ contract was filled at 21,400, and the stop is in place at 21,350 for the rest of the day.",
+   "pieces": [
+    "Your order for one NQ contract was filled at 21,400,",
+    "and the stop is in place at 21,350 for the rest of the day."
+   ]
+  },
+  {
    "s": "It starts at nine on the third floor of the old building, which gives you time to park and find the room.",
    "pieces": [
     "It starts at nine on the third floor of the old building,",
@@ -284,7 +291,7 @@
   },
   {
    "raw": "| Name | Age |\n|---|---|\n| Bo | 5 |\n",
-   "say": "Name, Age. Bo, 5."
+   "say": ""
   },
   {
    "raw": "(What I did: a. b",
@@ -337,6 +344,10 @@
   {
    "raw": "Done. Then",
    "say": ""
+  },
+  {
+   "raw": "It is five.\n| Email | Sent |\n|---|---|\n",
+   "say": "It is five."
   },
   {
    "raw": "Your next meeting is at nine. The next",
@@ -503,6 +514,241 @@
    }
   ]
  },
+ "asks": {
+  "action": [
+   "Send Bob the report.",
+   "send Bob \"I'm running late\"",
+   "Buy one NQ.",
+   "buy 1 nq at market",
+   "close it",
+   "Close my position.",
+   "Go long one MNQ.",
+   "short two ES",
+   "flatten everything",
+   "Get me out of NQ.",
+   "Take profit on half.",
+   "Cancel all my orders.",
+   "Pay Tunde fifty pounds.",
+   "Transfer 20k naira to my sister.",
+   "Book a table for two at eight.",
+   "Order me a pizza.",
+   "Post this on my story.",
+   "Delete that file.",
+   "Move the meeting to ten.",
+   "Remind me at six to call Tunde.",
+   "remember that my locker code is on the fridge",
+   "Turn off the lights.",
+   "Turn on speak replies.",
+   "Open Spotify.",
+   "Text my mum happy birthday.",
+   "Tell Bob I'll be late.",
+   "Ask Tunde if he is coming.",
+   "Call my sister.",
+   "Set an alarm for seven.",
+   "Change your voice to Fable.",
+   "Send a bot to find me a laptop.",
+   "Abeg send Bob the money.",
+   "oya close am",
+   "bro just close it",
+   "Atlas, please email the team.",
+   "Can you send Bob the invoice?",
+   "Could you please book it?",
+   "Would you mind cancelling my order?",
+   "Why don't you close it?",
+   "I want you to buy two shares of Apple.",
+   "I need to pay my electricity bill.",
+   "I'd like to order food.",
+   "Help me send this to Bob.",
+   "What's gold at, and buy one if it's under two thousand.",
+   "Check my email and reply to Bob.",
+   "Find the cheapest flight and book it.",
+   "Is it raining? If so text Bob.",
+   "yes",
+   "Yes, send it.",
+   "do it",
+   "go ahead",
+   "Yes please.",
+   "ok",
+   "the second one",
+   "At six.",
+   "Bob Smith.",
+   "no",
+   "Write that down.",
+   "make it louder",
+   "Let's sell half.",
+   "stop everything",
+   "Put it on my calendar.",
+   "Now the other one.",
+   "Two contracts, market.",
+   "Don't forget to cancel the gym.",
+   "Can I get a table booked for eight?",
+   "Run the backup.",
+   "wait delete the last one",
+   "also move it to friday",
+   "Install the update.",
+   "Écris à Bob que je suis en retard."
+  ],
+  "none": [
+   "What's gold at?",
+   "what is bitcoin at right now",
+   "What time is it?",
+   "How much did I make today?",
+   "Did my order fill?",
+   "Is the position still open?",
+   "What did I buy yesterday?",
+   "Who won the match last night?",
+   "When does the shop close?",
+   "How do I send money abroad?",
+   "Why is the market down?",
+   "Explain how options work.",
+   "Tell me about Lagos.",
+   "Tell me a joke.",
+   "What's on my calendar tomorrow?",
+   "What is my week like?",
+   "Can you explain that again?",
+   "Could you tell me the time?",
+   "Do you think it will rain?",
+   "Should I buy NQ here?",
+   "Show me my reminders.",
+   "Read my last email.",
+   "Summarise this page.",
+   "Translate good morning into Yoruba.",
+   "Good morning.",
+   "Thanks.",
+   "I'm tired.",
+   "What do you think of this idea?",
+   "Give me the price of gold.",
+   "Give me a summary of the news.",
+   "Which one is better?",
+   "How are you?",
+   "Is the market open?",
+   "bro what's nq at",
+   "Atlas, who is the president of Ghana?",
+   "What does \"long\" mean in trading?",
+   "Write me a poem about the sea.",
+   "Where is my sister's flight?",
+   "Hey Atlas, what's the weather?",
+   "What happens if I sell too early?",
+   "Any news about Arsenal?",
+   "Quelle heure est-il ?",
+   "And what about tomorrow?"
+  ],
+  "after": [
+   {
+    "before": "Send Bob the report.",
+    "text": "And Tunde?",
+    "action": true
+   },
+   {
+    "before": "What's gold at?",
+    "text": "And silver?",
+    "action": false
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "what about ES?",
+    "action": true
+   }
+  ],
+  "starts": [
+   {
+    "t": "On it. ",
+    "early": "On it."
+   },
+   {
+    "t": "On it, sir. I",
+    "early": "On it, sir."
+   },
+   {
+    "t": "Sure. I sent",
+    "early": "Sure."
+   },
+   {
+    "t": "Filled at 21,400. ",
+    "early": ""
+   },
+   {
+    "t": "✅ Done. ",
+    "early": ""
+   },
+   {
+    "t": "One moment",
+    "early": ""
+   },
+   {
+    "t": "I'll check. It",
+    "early": "I'll check."
+   }
+  ],
+  "plans": [
+   {
+    "t": "I'll send it now.",
+    "say": "I'll send it now."
+   },
+   {
+    "t": "On it. Filled at 21,400.",
+    "say": "On it."
+   },
+   {
+    "t": "✅ Email sent to Bob.",
+    "say": ""
+   },
+   {
+    "t": "Let me look. The trade is live.",
+    "say": "Let me look."
+   },
+   {
+    "t": "Fifty pounds went to Bob.",
+    "say": ""
+   },
+   {
+    "t": "| Email | Sent |",
+    "say": ""
+   },
+   {
+    "t": "I'll send it, shall I?",
+    "say": ""
+   }
+  ],
+  "tools": [
+   {
+    "name": "read_log",
+    "changes": false
+   },
+   {
+    "name": "web_search",
+    "changes": false
+   },
+   {
+    "name": "trade_quote",
+    "changes": false
+   },
+   {
+    "name": "trade_history",
+    "changes": false
+   },
+   {
+    "name": "trade_order",
+    "changes": true
+   },
+   {
+    "name": "trade_close",
+    "changes": true
+   },
+   {
+    "name": "set_reminder",
+    "changes": true
+   },
+   {
+    "name": "run_command",
+    "changes": true
+   },
+   {
+    "name": "some_new_tool",
+    "changes": true
+   }
+  ]
+ },
  "claims": {
   "done": [
    "I've sent it to Bob.",
@@ -585,7 +831,24 @@
    "Change made.",
    "Download complete.",
    "Bob has your message.",
-   "Your request went through."
+   "Your request went through.",
+   "Your order is in.",
+   "Filled at 21,400.",
+   "Both filled.",
+   "The trade is live.",
+   "You're long one NQ.",
+   "You now own two shares of Apple.",
+   "Fifty pounds went to Bob.",
+   "The money is with Bob.",
+   "Transfer's through.",
+   "✅ Email sent to Bob.",
+   "👍 Done.",
+   "→ Saved.",
+   "+ Reminder set for six.",
+   "[x] Email sent.",
+   "- [x] Email sent.",
+   "Status: sent.",
+   "Email to Bob: sent."
   ],
   "fine": [
    "Your next meeting is at nine.",

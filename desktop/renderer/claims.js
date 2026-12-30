@@ -9,7 +9,7 @@ const ODD = 'sent|set|saved|put|found|made|did|done|written|wrote|told|given|gav
 const ED = '(?!(?:need|feed|speed|proceed|succeed|exceed|indeed|bleed|seed|weed|hundred|red|bed|naked|wicked|sacred)\\b)[a-z]{2,}ed';
 const DONE = `(?:${ODD}|${ED})`;
 // of a thing ("it is …"), only what Atlas could have done to it: "it is raining" or "is planned" is just how things are
-const STATE = '(?:done|sent|set|saved|booked|paid|deleted|cancell?ed|created|added|removed|moved|updated|changed|scheduled|ordered|posted|uploaded|downloaded|installed|turned|switched|placed|logged|noted|remembered|renamed|finished|completed|sorted|fixed|found|recorded|submitted|published|filed|shared|copied|started|stopped|forwarded|replied|emailed|texted|bought|transferred|told|blocked|unlocked|locked|muted|snoozed|dismissed|cleared|archived|reset|printed|registered|signed|activated|enabled|disabled|connected|reserved|arranged|handled|settled|opened|closed off|taken care of|executed|delivered|complete|confirmed|approved|refunded|processed)';
+const STATE = '(?:done|sent|set|saved|booked|paid|deleted|cancell?ed|created|added|removed|moved|updated|changed|scheduled|ordered|posted|uploaded|downloaded|installed|turned|switched|placed|logged|noted|remembered|renamed|finished|completed|sorted|fixed|found|recorded|submitted|published|filed|shared|copied|started|stopped|forwarded|replied|emailed|texted|bought|transferred|told|blocked|unlocked|locked|muted|snoozed|dismissed|cleared|archived|reset|printed|registered|signed|activated|enabled|disabled|connected|reserved|arranged|handled|settled|opened|closed off|taken care of|executed|delivered|complete|confirmed|approved|refunded|processed|filled)';
 const BE = "(?:'s|'re| is| are| was| were|'s been|'ve been| has been| have been| had been)", SOFT = '(?:\\s+(?:now|just|already|also|always|all|even|[a-z]+ly))*';
 const I = '(?:^|[\\s,;:(“"])(?:i|we)';
 const ALWAYS = [
@@ -23,6 +23,7 @@ const UNLESS = /\b(?:can|could|will|would|should|may|might|must|shall|to (?:be|h
 const STATED = [
   new RegExp(`(?:^|\\s)(?:it|that|this|they|he|she|you|everything|both|all|your\\b.{0,60}?|the\\b.{0,60}?)${BE}${SOFT}\\s+${STATE}\\b`),   // it's set, your reminder for six is set
   new RegExp(`(?:'s| has|'ve| have)${SOFT}\\s+been${SOFT}\\s+${DONE}\\b`), /(?:'s| has| have) gone\b/, /\b(?:went|gone) through\b/, /\b(?:has|have|got) (?:your|the|my|his|her) (?:message|e-?mail|note|text|file|invit\w+|money|payment)\b/, /\bon (?:its|their|his|her) way\b/,
+  /\byou(?:'re| are)\s+(?:now\s+)?(?:long|short|flat|in|out)\b/, /\byou now (?:own|hold|have)\b/, /^(?:both|all|half) filled\b/,
   /\b(?:it|that|this|everything|all of it)\s+(?:worked|succeeded)\b/, /(?: is| are|'s|'re)\s+(?:now\s+)?(?:on|off)(?:\s+now)?\s*[.!,]/,
   new RegExp(`^(?:all\\s+)?${STATE}\\b`), new RegExp(`^(?!the\\b|a\\b|an\\b|there\\b|he\\b|she\\b|they\\b|you\\b|it\\b)(?:[\\p{L}\\d'-]+\\s+){1,5}${STATE}(?=\\s*(?:[.!,]|$|(?:for|to|at|on|in|from|as)\\b))`, 'u'),   // Done. Reminder set for six. Email sent.
   /^(?:[\p{L}\d'-]+\s+){1,3}(?:closed|made)\s*[.!]*$/u,   // App closed. Change made.
@@ -32,8 +33,8 @@ const BARE = 3;   // the last three are bare words, which a list may be made of
  * Money is held to more: a sentence about a payment, a trade or an order that has any word of an outcome in it waits, whatever
  * else it says ("was not filled" is an outcome too). Waiting costs a moment; a wrong word about money may cost him money.
  */
-const MONEY = /\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?)\b|[$£€₦]\s?\d/;
-const OUTCOME = /\b(?:made|executed|filled|placed|closed|opened|completed?|success\w*|succeeded|failed|rejected|declined|went through|gone through|confirmed|approved|refunded|charged|debited|credited|sent|done|gone|processed|settled|cleared|submitted|accepted|cancell?ed|triggered|bought|sold|paid|transferred|received|withdrawn|deposited|converted|swapped|liquidated|exited)\b/;
+const MONEY = /\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?|nq|mnq|es|mes|gc|mgc)\b|[$£€₦]\s?\d/;
+const OUTCOME = /\b(?:is|are|was|were|now|'s|'re) (?:now )?(?:in|live|long|short|flat|through|with)\b|'s (?:now )?(?:in|live|through)\b|\b(?:went to|now own|now hold|made|executed|filled|placed|closed|opened|completed?|success\w*|succeeded|failed|rejected|declined|went through|gone through|confirmed|approved|refunded|charged|debited|credited|sent|done|gone|processed|settled|cleared|submitted|accepted|cancell?ed|triggered|bought|sold|paid|transferred|received|withdrawn|deposited|converted|swapped|liquidated|exited)\b/;
 const WHOLE = /(?:'s| is| are| was| were| has| have| went|'ve)\s/;
 const OPENER = /^(?:(?:no problem|no worries|no wahala|not to worry|don't worry|ok|okay|sure|right|alright|all right|yes|yep|great|perfect|good|good news|there|there you go|there we go|well|so|now)\b[\s,.!:—–-]*)+/;
 /**
@@ -41,8 +42,8 @@ const OPENER = /^(?:(?:no problem|no worries|no wahala|not to worry|don't worry|
  * "Changed files") are how a list reads; there only a whole statement ("I've saved it", "it's done") counts.
  */
 export function claims(sentence, listed = false) {
-  const t = String(sentence || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[*_~#>]/g, '').replace(/^[\s\-•\d.)("“]+/, '').trim(); if (!t) return false;
+  const t = String(sentence || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[*_~#>]/g, '').replace(/^\s*[-•+]?\s*\[[^\]]?\]/, '').replace(/^\s*\d+[.)]\s+/, '').replace(/^[^\p{L}\p{N}$£€₦]+/u, '').trim();   // (a tick, a box or an arrow in front hides nothing) if (!t) return false;
   if (ALWAYS.some((r) => r.test(t))) return true;
   if (MONEY.test(t) && OUTCOME.test(t) && (!listed || WHOLE.test(t))) return true;
-  return [t, t.replace(OPENER, '')].some((x) => (listed ? STATED.slice(0, -BARE) : STATED).some((r) => { const m = r.exec(x); return !!m && !UNLESS.test(x.slice(0, m.index + m[0].length).split(/[,;:—–]\s*|\s-\s/).pop()); }));
+  return [t, t.replace(OPENER, ''), t.replace(/^.*:\s+/, '')].some((x) => (listed ? STATED.slice(0, -BARE) : STATED).some((r) => { const m = r.exec(x); return !!m && !UNLESS.test(x.slice(0, m.index + m[0].length).split(/[,;:—–]\s*|\s-\s/).pop()); }));
 }

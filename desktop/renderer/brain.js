@@ -5,6 +5,7 @@ import { plainReply, plainMemory } from './plain.js';
 import { mask, maskExact, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { reader } from './streamread.js';   // >>> the answer as it's being written (R34)
 import { seenEarly, beforeTool } from './instep.js';
+import { asksAction, changes, neutralStart, planOnly } from './asks.js';   // was something to be done? Then nothing is said or shown before it is
 import { noThinking, thinkerId, afterThinking, refusesQuick, mustThink, afterMiss, thinker, afterAnswer, wordsReady } from './thinking.js';   // spoken requests don't wait for a model to think
 import { manner, heardNote } from './speech.js';
 import { lastHeard, trustFor } from './voice.js';
@@ -688,10 +689,10 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     const how = { spoken, onThink: () => { if (live && live.thinking) live.thinking(); } };
     let sess = session(p, keyFor(p.id), hist, full, media, tools, how);
     const tried = new Set([p.id]);
-    let final = null, steps = 0, begun = false;
+    let final = null, steps = 0, begun = false, act = asksAction(q, (hist.filter(([u]) => u).pop() || [])[1]);
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
     const hear = (tell) => { if (live) try { tell(); } catch (e) { console.error('[AtlasVoice]', e); } };   // the answer never depends on the voice
-    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = seenEarly(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(t))); };
+    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; const now = act ? neutralStart(t) : t; reply.text = act ? now : seenEarly(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(now && act ? now + ' ' : now))); };
     const over = () => { if (!begun) return; begun = false; reply.text = ''; hear(() => live.again()); };
     while (steps < MAX_STEPS) {
       steps++;
@@ -709,9 +710,11 @@ export async function send(text, { spoken = false, attachments = [], can = null,
       }
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       if (!turn.calls.length) { final = turn.text; break; }
-      if (turn.text && !aware.mayAsk()) hear(() => live.turn(turn.text));
+      if (turn.calls.some((c) => changes(c.name))) act = true;
+      const ahead = act ? planOnly(plainReply(turn.text)) : beforeTool(turn.text);   // before a tool: only what Atlas is about to do; what it says was done isn't known yet
+      if (turn.text && !aware.mayAsk()) hear(() => live.turn(ahead));
       begun = false;
-      if (turn.text) { reply.text = plainReply(beforeTool(turn.text)); changed('chat'); }   // (what it said was done isn't known yet)
+      if (turn.text) { reply.text = plainReply(ahead); changed('chat'); }
       const results = [];
       for (const c of turn.calls) {
         // Stop pressed while an earlier call of this turn ran: the rest (a click, a message, a reminder) doesn't happen

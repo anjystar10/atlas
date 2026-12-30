@@ -22,6 +22,8 @@ export const CLAUSE_AFTER = 75;
 /** An opener shorter than this ("Sure.") waits this long (ms) for the next sentence, so they're said in one breath. */
 export const OPENER = 25, OPENER_WAIT = 400;
 
+/** A row of a table: read out, its cells run together ("Email to Bob, Sent."), so it's never said early. */
+const TABLE = /^\s*\|/;
 /** Something is still open at the end of [t] that may yet swallow or change it: thinking, code, a tool call, a link. */
 function open(t) {
   if ((t.match(/```/g) || []).length % 2) return true;
@@ -46,7 +48,7 @@ export function settled(raw, { clean = plainSpoken, from = [] } = {}) {
   const out = from.slice(); const t = String(raw || ''); const start = out.length ? out[out.length - 1].raw : 0; let was = start;
   for (const end of sentenceEnds(t)) {
     if (end <= start) continue;
-    if (/[?？؟]/.test(t.slice(was, end)) || claims(t.slice(was, end))) return out;   // (nor a word that something was done, before it's known: claims.js)
+    if (/[?？؟]/.test(t.slice(was, end)) || claims(t.slice(was, end)) || TABLE.test(t.slice(t.lastIndexOf('\n', Math.max(0, end - 1)) + 1, end))) return out;   // (nor a word that something was done, before it's known: claims.js)
     was = end;
     const s = steady(t.slice(0, end), t[end] === '\n' ? '\n' : ' ', clean);
     if (s && (!out.length || s.length > out[out.length - 1].say)) out.push({ raw: end, say: s.length, text: s });
@@ -124,7 +126,7 @@ export class Script {
     this.held = true; return false;   // it reads differently now: nothing more until the whole answer is known
   }
   close(raw) {
-    const all = sentences(this.clean(raw)), q = all.findIndex((s) => /[?？؟]/.test(s) || claims(s));
+    const table = String(raw || '').search(/^\s*\|/m), all = sentences(this.clean(table < 0 ? raw : String(raw).slice(0, table))), q = all.findIndex((s) => /[?？؟]/.test(s) || claims(s));
     if (!this.held) this.#put((q < 0 ? all : all.slice(0, q)).join(' '), true);
     const said = this.line.slice(this.done.length).trim();
     this.before = said; this.done = this.line; this.redo = false; this.marks = []; this.held = false;
