@@ -1,0 +1,1 @@
+cd "$(dirname "$0")"; timeout 170 /c/Users/MSI/atlas-ui/desktop/node_modules/electron/dist/electron.exe "$(cygpath -w "$PWD/shot.js")" "$(cygpath -w "$PWD/$1")" 2>&1 | grep -viE "^$|DevTools" | head -20
