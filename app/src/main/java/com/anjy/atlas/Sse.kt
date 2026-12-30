@@ -65,13 +65,11 @@ object Sse {
         }
     }
 
-    /** [bare]: see [Thinking.answer]. */
-    class OpenAi(private val bare: Boolean = false) : Answer() {
-        private val raw = StringBuilder(); private var tags = false
-        /** The AI's thinking has come, in a field of its own or in the text. */
+    /** [ready]: may the words so far count, given all of them and whether thinking came in a field of its own ([Thinking.wordsReady])? */
+    class OpenAi(private val ready: (String, Boolean) -> Boolean = { _, _ -> true }) : Answer() {
+        private val raw = StringBuilder(); private var tags = false; private var open = false; private var apart = false
+        /** The AI is thinking, in a field of its own or in the text. */
         var thinking = false; private set
-        /** Its words with everything in them, for [Thinking.isBare]. */
-        val all get() = raw.toString()
         private val calls = ArrayList<JSONObject>(); private var finish = ""; private var refusal: JSONObject? = null
         override fun add(e: JSONObject) {
             if (e.has("error") && !e.isNull("error")) { refusal = e; over = true; return }
@@ -79,14 +77,15 @@ object Sse {
             if (c.optJSONObject("error") != null) { refusal = e; over = true; return }
             if (!c.isNull("finish_reason") && c.optString("finish_reason").isNotEmpty()) { finish = c.optString("finish_reason"); over = true }
             val d = c.optJSONObject("delta") ?: return
-            if (THOUGHTS.any { k -> !d.isNull(k) && d.optString(k).let { it.isNotEmpty() && it != "[]" } }) thinking = true   // OpenRouter, NVIDIA; never the answer
+            if (THOUGHTS.any { k -> !d.isNull(k) && d.optString(k).let { it.isNotEmpty() && it != "[]" } }) { thinking = true; apart = true }   // OpenRouter, NVIDIA; never the answer
             if (!d.isNull("content") && d.optString("content").isNotEmpty()) {
-                raw.append(d.optString("content")); val new = d.optString("content")
-                // (only an answer with a tag in it is gone over again: a long one comes in thousands of pieces)
-                if (!tags && !bare && '<' !in raw.substring(maxOf(0, raw.length - new.length - 12))) { if (words.length + new.length == raw.length) words.append(new) else { words.setLength(0); words.append(raw) } }
+                val new = d.optString("content"); raw.append(new); val end = raw.substring(maxOf(0, raw.length - new.length - 12))
+                if (!open) open = ready(raw.toString(), apart)
+                // (only an answer with a tag in it is gone over again: a long one comes in thousands of pieces, R34-R10)
+                if (open && !tags && '<' !in end) { if (words.length + new.length == raw.length) words.append(new) else { words.setLength(0); words.append(raw) } }
                 else {
-                    if (raw.indexOf("think", maxOf(0, raw.length - new.length - 12)) >= 0) tags = true
-                    val t = Thinking.answer(raw.toString(), bare, over = false)
+                    if ("think" in end) { tags = true; if (!open) open = ready(raw.toString(), apart) }
+                    val t = if (open) Thinking.answer(raw.toString(), over = false) else ""
                     if (t.isEmpty()) thinking = true
                     words.setLength(0); words.append(t)
                 }

@@ -1,7 +1,7 @@
 {
  "about": "Speaking while the answer is being written. settled: raw (so far) -> what may already be said. shown: raw -> what may already be on screen. scripts: Script ops; each take gives the next piece (or null), each end says whether it continued what was said. keys: a key split over chunks -> the text after each chunk.",
  "again": "Let me start again.",
- "clauseAfter": 200,
+ "clauseAfter": 100,
  "opener": 25,
  "openerWaitMs": 400,
  "pauses": [
@@ -172,202 +172,158 @@
  "settled": [
   {
    "raw": "Hello the",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "It is five.",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "It is five. ",
-   "clause": false,
    "say": "It is five."
   },
   {
    "raw": "It is five. The next",
-   "clause": false,
    "say": "It is five."
   },
   {
    "raw": "It costs $3.5",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "It costs $3. ",
-   "clause": false,
    "say": "It costs $3."
   },
   {
    "raw": "Dr. Obi called. He",
-   "clause": false,
    "say": "Dr. Obi called."
   },
   {
    "raw": "Ask J. Cole. Then",
-   "clause": false,
    "say": "Ask J. Cole."
   },
   {
    "raw": "Done!) Next",
-   "clause": false,
    "say": "Done!)"
   },
   {
    "raw": "“It works.” She",
-   "clause": false,
    "say": "“It works.”"
   },
   {
    "raw": "**Done.** Next",
-   "clause": false,
    "say": "Done."
   },
   {
    "raw": "First line\nSecond",
-   "clause": false,
    "say": "First line."
   },
   {
    "raw": "# Plan\n- One thing\n- Two",
-   "clause": false,
    "say": "Plan. One thing."
   },
   {
    "raw": "1. Wake up. 2",
-   "clause": false,
    "say": "Wake up."
   },
   {
    "raw": "1. Wake up\n2. Eat",
-   "clause": false,
    "say": "Wake up."
   },
   {
    "raw": "Wait... what is it",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "Shall I send it? It is",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "It is ready. Shall I send it? I can",
-   "clause": false,
    "say": "It is ready."
   },
   {
    "raw": "See https://a.com/x. Then",
-   "clause": false,
    "say": "See a link"
   },
   {
    "raw": "See [the page. Now](https://a.com) for",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "See [this](https://a.com). Then",
-   "clause": false,
    "say": "See this."
   },
   {
    "raw": "Here: ```js\nlet a = 1. \n",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "Here you go.\n```js\nlet a = 1;\n```\nThat is all. And",
-   "clause": false,
    "say": "Here you go. There's some code on screen. That is all."
   },
   {
    "raw": "<think>He wants. The",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "<think>He wants.</think>It is five. And",
-   "clause": false,
    "say": "It is five."
   },
   {
    "raw": "remember(text=\"x. y",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "wait(just a sec). Then",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "Up 5% today. More",
-   "clause": false,
    "say": "Up 5 percent today."
   },
   {
    "raw": "| Name | Age |\n|---|---|\n| Bo | 5 |\n",
-   "clause": false,
    "say": "Name, Age. Bo, 5."
   },
   {
    "raw": "(What I did: a. b",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "Yes, it is. No",
-   "clause": false,
    "say": "Yes, it is."
   },
   {
    "raw": "Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist",
-   "clause": false,
    "say": ""
   },
   {
-   "raw": "Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist",
-   "clause": true,
-   "say": "Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure,"
-  },
-  {
-   "raw": "Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the n",
-   "clause": true,
+   "raw": "Shall I send it?! It is",
    "say": ""
   },
   {
-   "raw": "Shall I tell you that Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist",
-   "clause": true,
+   "raw": "Shall I send it? 🙂 It is",
    "say": ""
   },
   {
-   "raw": "If you like, Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist",
-   "clause": true,
-   "say": ""
+   "raw": "It is ready. 送りますか？ Then",
+   "say": "It is ready."
   },
   {
    "raw": "Well... maybe. Then",
-   "clause": false,
    "say": "Well… maybe."
   },
   {
    "raw": "Well... ",
-   "clause": false,
    "say": ""
   },
   {
    "raw": "Well... Then",
-   "clause": false,
    "say": "Well…"
   },
   {
    "raw": "Stop! Now",
-   "clause": false,
    "say": "Stop!"
   }
  ],
@@ -515,7 +471,7 @@
     "why": "english",
     "problem": "",
     "some": false,
-    "line": "The answer is on your screen: it isn't in English, the only language Daniel speaks."
+    "line": "The answer is on your screen: it isn't in English, the only language the voices here speak."
    },
    {
     "why": "failed",
@@ -527,7 +483,7 @@
     "why": "english",
     "problem": "",
     "some": true,
-    "line": "The rest is on your screen: it isn't in English, the only language Daniel speaks."
+    "line": "The rest is on your screen: it isn't in English, the only language the voices here speak."
    }
   ]
  },
@@ -767,8 +723,234 @@
     "t": "Hm.</think>",
     "answer": ""
    }
+  ],
+  "refuses": [
+   {
+    "message": "Reasoning is mandatory for this endpoint and cannot be disabled.",
+    "named": true
+   },
+   {
+    "message": "Unsupported parameter: chat_template_kwargs",
+    "named": true
+   },
+   {
+    "message": "Provider returned error",
+    "named": false
+   },
+   {
+    "message": "",
+    "named": false
+   }
+  ],
+  "misses": [
+   {
+    "list": [
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 1
+    },
+    "mustThink": false,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     false,
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 2
+    },
+    "mustThink": false,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     false,
+     false,
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 0,
+     "until": 86401000
+    },
+    "mustThink": true,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     true
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 0,
+     "until": 86401000
+    },
+    "mustThink": true,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     true,
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 1
+    },
+    "mustThink": false,
+    "aDayLater": false
+   }
+  ],
+  "thinkers": [
+   {
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "thinks": true
+   },
+   {
+    "model": "deepseek-r1",
+    "thinks": true
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "thinks": false
+   },
+   {
+    "model": "gpt-6-sol",
+    "thinks": false
+   }
+  ],
+  "forms": [
+   {
+    "marks": [
+     false
+    ],
+    "is": {
+     "apart": true
+    }
+   },
+   {
+    "marks": [
+     true
+    ],
+    "is": {
+     "text": true,
+     "clean": 0
+    }
+   },
+   {
+    "marks": [
+     true,
+     false
+    ],
+    "is": {
+     "text": true,
+     "clean": 1
+    }
+   },
+   {
+    "marks": [
+     true,
+     false,
+     false,
+     false,
+     false
+    ],
+    "is": {
+     "text": true,
+     "clean": 4
+    }
+   },
+   {
+    "marks": [
+     true,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "is": {
+     "apart": true
+    }
+   }
+  ],
+  "ready": [
+   {
+    "was": null,
+    "model": "nemotron",
+    "text": "hm",
+    "apart": false,
+    "ready": false
+   },
+   {
+    "was": null,
+    "model": "nemotron",
+    "text": "hm",
+    "apart": true,
+    "ready": true
+   },
+   {
+    "was": null,
+    "model": "gpt-6",
+    "text": "hm",
+    "apart": false,
+    "ready": true
+   },
+   {
+    "was": {
+     "apart": true
+    },
+    "model": "nemotron",
+    "text": "hm",
+    "apart": false,
+    "ready": true
+   },
+   {
+    "was": {
+     "text": true,
+     "clean": 0
+    },
+    "model": "x",
+    "text": "hm",
+    "apart": false,
+    "ready": false
+   },
+   {
+    "was": {
+     "text": true,
+     "clean": 0
+    },
+    "model": "x",
+    "text": "hm</think>It",
+    "apart": false,
+    "ready": true
+   }
   ]
  },
+ "manner": "- This message came by voice and your answer will be read aloud. Reply in the language the user spoke (if they mixed languages, the main one). Keep it short: usually one or two sentences, three at most, the key fact first. Make the first sentence short (under about twelve words) and complete, and let it already tell them something they asked for: it is read aloud while you write the rest. Never open with a filler such as “Sure” or “Let me see”. No lists, no formatting, no links, no emoji; say numbers, times and units the way a person says them. Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. Confirm what you did in a few words (\"Done.\" \"Reminder set for six.\") rather than describing it. The words were written down from speech, so a word may be misheard (accents, names, a stammer): read it sensibly in context, and if it still could mean two different things that matter, ask one short question (\"Tunde or Tunji?\") instead of guessing.",
+ "chunks": [
+  {
+   "t": "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?",
+   "limit": 220,
+   "rest": 320,
+   "out": [
+    "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?"
+   ]
+  },
+  {
+   "t": "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja.",
+   "limit": 220,
+   "rest": 320,
+   "out": [
+    "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next,",
+    "when she is back from Abuja."
+   ]
+  }
+ ],
  "scripts": [
   {
    "about": "a plain answer",
@@ -1091,6 +1273,19 @@
    ],
    "shown": [
     "no key here. "
+   ]
+  },
+  {
+   "key": "q9Wk3Lm8Pt5Rv2Xy7AbQ",
+   "chunks": [
+    "Your key is q9Wk3Lm8Pt5Rv2Xy7Ab",
+    "Q",
+    ", keep it. "
+   ],
+   "shown": [
+    "Your key is ",
+    "Your key is [key]",
+    "Your key is [key], keep it. "
    ]
   }
  ]

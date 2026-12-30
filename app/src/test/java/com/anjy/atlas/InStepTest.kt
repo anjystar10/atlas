@@ -18,7 +18,7 @@ class InStepTest {
     @Test fun whatMayBeSaid() {
         assertEquals(cases.getString("again"), InStep.AGAIN); assertEquals(cases.getInt("clauseAfter"), InStep.CLAUSE_AFTER); assertEquals(cases.getInt("opener"), InStep.OPENER); assertEquals(cases.getLong("openerWaitMs"), InStep.OPENER_WAIT_MS)
         val list = cases.getJSONArray("settled").items(); assertTrue(list.size > 30)
-        val wrong = list.mapNotNull { c -> val got = InStep.settled(c.getString("raw"), c.getBoolean("clause")).lastOrNull()?.text ?: ""; if (got == c.getString("say")) null else "${c.getString("raw")} -> $got" }
+        val wrong = list.mapNotNull { c -> val got = InStep.settled(c.getString("raw")).lastOrNull()?.text ?: ""; if (got == c.getString("say")) null else "${c.getString("raw")} -> $got" }
         assertEquals(emptyList<String>(), wrong)
     }
     @Test fun whatMayBeShown() {
@@ -28,6 +28,8 @@ class InStepTest {
     @Test fun whereASentenceMayBeCut() {
         fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
         for (c in cases.getJSONArray("pauses").items()) { val s = c.getString("s"); val at = listOf(0) + Pauses.strong(s) + s.length; assertEquals(strings(c.getJSONArray("pieces")), at.zipWithNext { a, b -> s.substring(a, b).trim() }) }
+        for (c in cases.getJSONArray("chunks").items()) assertEquals(strings(c.getJSONArray("out")), Speech.chunks(c.getString("t"), c.getInt("limit"), c.getInt("rest")))
+        assertEquals(cases.getString("manner"), Speech.manner(false))
         for (c in cases.getJSONArray("split").items()) assertEquals(strings(c.getJSONArray("out")), Speech.sentences(c.getString("s")))
     }
     /** What a voice makes its tune from gets through, all the way to the sounds of a voice on the phone. */
@@ -83,7 +85,7 @@ class InStepTest {
             "See [the page](https://a.com/x_(y)). It's 3.5% up… Really? Yes.", "Here:\n```kotlin\nval a = 1. toInt()\n```\nThat's it. Bye.", "Costs 5–10 dollars. | A | B |\n|---|---|\n| 1. | 2 |\nEnd.")
         for (a in answers) for (clean in listOf<(String) -> String>(Plain::spoken, { t -> Plain.spoken(VoiceNumbers.keepSigns(t)) })) {
             val whole = clean(a)
-            for (n in 1..a.length) InStep.settled(a.take(n), clause = true, clean = clean).lastOrNull()?.let { assertTrue("${a.take(n)} -> ${it.text}\nwhole: $whole", whole.startsWith(it.text)) }
+            for (n in 1..a.length) InStep.settled(a.take(n), clean = clean).lastOrNull()?.let { assertTrue("${a.take(n)} -> ${it.text}\nwhole: $whole", whole.startsWith(it.text)) }
         }
     }
     @Test fun withFewRequestsLaterWordsBeforeAToolAreOnlyShown() {
@@ -91,6 +93,6 @@ class InStepTest {
         assertEquals("", s.left); s.end("It is five."); assertEquals("It is five.", s.take(900)?.text)
         // but never half a sentence
         val t = InStep.Script(); val long = "I am going to look at your calendar for tomorrow and at the weather in the town where the first of the meetings is; the second one is here, so the road will be the same as always and there is nothing to look up for it"
-        t.feed("$long "); assertTrue(t.take(900)!!.text.endsWith("is here,")); t.close("$long. Another one.", keep = false)
+        t.feed("$long. Another one. "); assertTrue(t.take(220, 900, whole = true)!!.text.endsWith("meetings is;")); t.close("$long. Another one.", keep = false)
         assertTrue(t.left, t.left.endsWith("look up for it.")); }
 }

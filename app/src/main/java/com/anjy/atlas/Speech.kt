@@ -272,7 +272,7 @@ object Speech {
      * pieces of a few sentences each (never mid-sentence unless a single sentence is very long).
      */
     fun chunks(text: String, first: Int = 140, rest: Int = 320, /** The longest one sentence may be before it's cut. */ most: Int = rest): List<String> {
-        val parts = sentences(text).flatMap { s -> if (s.length <= most) listOf(s) else splitLong(s, most) }
+        val parts = sentences(text).flatMap { s -> if (s.length <= (if (InStep.QUESTION.containsMatchIn(s)) maxOf(most, NATURAL_REST) else most)) listOf(s) else splitLong(s, most)   // a question stays whole well past the limit: neither half of one sounds like one (R34-R6) }
         val out = mutableListOf<String>()
         val sb = StringBuilder()
         for (p in parts) {
@@ -335,7 +335,10 @@ object Speech {
      */
     fun manner(sir: Boolean): String = "- This message came by voice and your answer will be read aloud. " +
         "Reply in the language the user spoke (if they mixed languages, the main one). " +
-        "Keep it short: usually one or two sentences, three at most, the key fact first. No lists, no formatting, no links, no emoji; " +
+        "Keep it short: usually one or two sentences, three at most, the key fact first. " +
+        "Make the first sentence short (under about twelve words) and complete, and let it already tell them something they asked for: " +
+        "it is read aloud while you write the rest. Never open with a filler such as “Sure” or “Let me see”. " +
+        "No lists, no formatting, no links, no emoji; " +
         "say numbers, times and units the way a person says them. " +
         "Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, " +
         "with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. " +

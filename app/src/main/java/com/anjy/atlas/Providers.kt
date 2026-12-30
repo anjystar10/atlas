@@ -440,8 +440,9 @@ object Providers {
                 add(JSONObject().put("role", "user").put("content", parts))
             }
         }
-        /** Fields that ask for the least thinking ([Thinking.least]), and what this model turned out to be like ("no": it refuses them; "bare": [Thinking.answer]). */
-        internal var less: JSONObject? = null; internal var bare = false; internal var learned: ((String) -> Unit)? = null
+        /** What is known of how this model thinks, and whether to ask for the least of it ([Thinking.prepare]). */
+        internal var memory = Thinking.Memory(); internal var quick = false
+        internal var least: () -> JSONObject? = { Thinking.least(base, model) }
         override fun call(system: String): Gemini.Turn {
             if (base.isEmpty()) throw Gemini.Failure("Set the address of your service in Me.")
             if (model.isBlank()) throw Gemini.Failure("Choose a model for ${p.name} in Me.")
@@ -452,18 +453,23 @@ object Providers {
             if (p.id == "openai" && model.startsWith("gpt-6")) body.put("reasoning_effort", "none")
             val headers = mutableMapOf("Authorization" to "Bearer $key")
             if (p.id == "openrouter") { headers["HTTP-Referer"] = "https://github.com/anjystar10/atlas"; headers["X-Title"] = "Atlas" }
-            fun ask(b: JSONObject) = written("$base/chat/completions", headers, b, p.name, Sse.OpenAi(bare)).also { r -> bodyError(p.name, r, listOf(key))?.let { throw it } }
-            val want = less
-            val r = if (want == null) ask(body) else try { ask(JSONObject(body.toString()).also { b -> want.keys().forEach { b.put(it, want.get(it)) } }) } catch (f: Gemini.Failure) {
-                // it may not do without thinking: once more as it likes (remembered only when it said that was why, R34-R4)
-                if ((f.code != 400 && f.code != 422) || KeyRouter.keyProblem(f.message)) throw f
-                ask(body).also { less = null; if (Thinking.refused(f.message)) learned?.invoke("no") }
+            val id = Thinking.name(base, model); val now = System.currentTimeMillis(); var more = if (quick && !Thinking.mustThink(memory.miss(id), now)) least() else null
+            fun form() = if (more == null) id else "$id|quick"
+            fun ask(): JSONObject { val was = memory.form(form()); val b = JSONObject(body.toString()); more?.let { m -> m.keys().forEach { b.put(it, m.get(it)) } }
+                return written("$base/chat/completions", headers, b, p.name, Sse.OpenAi { text, apart -> Thinking.wordsReady(was, model, text, apart) }).also { r -> bodyError(p.name, r, listOf(key))?.let { throw it } } }
+            fun empty(r: JSONObject) = r.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message").let { m -> m == null || ((m.optJSONArray("tool_calls")?.length() ?: 0) == 0 && (m.isNull("content") || Thinking.answer(m.optString("content")).isBlank())) }
+            var r: JSONObject? = null; var miss: Boolean? = null   // it didn't answer without thinking: did it say that was why?
+            if (more != null) {
+                try { val x = ask(); if (empty(x)) miss = false else { r = x; memory.miss(id, null) } }
+                catch (f: Gemini.Failure) { if ((f.code != 400 && f.code != 422) || KeyRouter.keyProblem(f.message)) throw f; miss = Thinking.refuses(f.message) }
+                if (r == null) more = null   // once more, thinking as it likes
             }
+            if (r == null) r = ask().also { x -> if (miss != null && !empty(x)) memory.miss(id, Thinking.afterMiss(memory.miss(id), miss == true, now)) }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val said = if (m.isNull("content")) "" else m.optString("content", "")
-            if (!bare && Thinking.isBare(said)) { bare = true; learned?.invoke("bare") }
-            val text = Thinking.answer(said)
+            val text = Thinking.answer(said); val marked = "</think>" in said || "<think>" in said
+            if (said.isNotBlank() && (marked || Thinking.thinker(model))) memory.form(form(), Thinking.afterAnswer(memory.form(form()), marked))
             val calls = mutableListOf<Gemini.Call>()
             m.optJSONArray("tool_calls")?.let { a ->
                 for (i in 0 until a.length()) {

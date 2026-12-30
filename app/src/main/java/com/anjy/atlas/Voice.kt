@@ -207,7 +207,7 @@ object Voice {
             if (dead) return
             times?.words(); written = raw
             (speaker ?: run {
-                val m = InStep.settled(raw, clause = true).lastOrNull() ?: return
+                val m = InStep.settled(raw).lastOrNull() ?: return
                 start(voiceFor(m.text) ?: run { mute = true; return })   // no voice at all: that is said once, when the reply is whole
             }).feed(raw)
         }

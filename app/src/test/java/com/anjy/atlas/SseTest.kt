@@ -86,17 +86,20 @@ class SseTest {
         val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.onText = {}; assertEquals("Hi.", o.call("sys").text); assertFalse(s.asked[1].second.has("stream"))
     }
     @Test fun thinkingIsNeverTheAnswer() {
-        fun run(bare: Boolean, vararg ev: String): Triple<List<String>, Int, Pair<String, List<String>>> = Server(5, SSE to ev.toList() + oa("{}", "\"stop\"")).use { s ->
-            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val seen = mutableListOf<String>(); var thought = 0; val learned = mutableListOf<String>()
-            o.bare = bare; o.learned = { learned.add(it) }; o.onText = { seen.add(it) }; o.onThinking = { thought++ }; val said = o.call("sys").text; Triple(seen, thought, said to learned) }
+        val mem = Thinking.Memory()
+        fun run(model: String, vararg ev: String): Triple<List<String>, Int, String> = Server(5, SSE to ev.toList() + oa("{}", "\"stop\"")).use { s ->
+            val o = Providers.OpenAiSession("k", model, s.at, custom, emptyList(), "hi", tools = tools); val seen = mutableListOf<String>(); var thought = 0
+            o.memory = mem; o.onText = { seen.add(it) }; o.onThinking = { thought++ }; val said = o.call("sys").text; Triple(seen, thought, said) }
         // in a field of its own (NVIDIA; OpenRouter)
-        run(false, oa("""{"reasoning_content":"He wants the time."}"""), oa("""{"reasoning":"Hm.","reasoning_details":[{"type":"reasoning.text","text":"Hm."}]}"""), oa("""{"content":"It is five."}""")).let { assertEquals(listOf("It is five."), it.first); assertEquals(2, it.second); assertEquals("It is five.", it.third.first) }
+        run("m", oa("""{"reasoning_content":"He wants the time."}"""), oa("""{"reasoning":"Hm.","reasoning_details":[{"type":"reasoning.text","text":"Hm."}]}"""), oa("""{"content":"It is five."}""")).let { assertEquals(listOf("It is five."), it.first); assertEquals(2, it.second); assertEquals("It is five.", it.third) }
         // in the text, the tags cut anywhere
-        run(false, oa("""{"content":"<thi"}"""), oa("""{"content":"nk>He wants. The time</th"}"""), oa("""{"content":"ink>\n\nIt is"}"""), oa("""{"content":" five."}""")).let { assertEquals(listOf("It is", "It is five."), it.first); assertEquals("It is five.", it.third.first) }
-        // only the closing tag: seen once, and from then on nothing counts before it
-        assertEquals(listOf("bare"), run(false, oa("""{"content":"He wants. "}"""), oa("""{"content":"</think>It is five."}""")).also { assertEquals("It is five.", it.third.first) }.third.second)
-        run(true, oa("""{"content":"He wants. "}"""), oa("""{"content":"</think>It is five."}""")).let { assertEquals(listOf("It is five."), it.first); assertEquals(1, it.second) }
-        run(true, oa("""{"content":"It is five."}""")).let { assertEquals("this time it didn't think", "It is five.", it.third.first) }
+        run("m2", oa("""{"content":"<thi"}"""), oa("""{"content":"nk>He wants. The time</th"}"""), oa("""{"content":"ink>\n\nIt is"}"""), oa("""{"content":" five."}""")).let { assertEquals(listOf("It is", "It is five."), it.first); assertEquals("It is five.", it.third) }
+        // only the closing tag: a model known to think has its words held back until it's known how they come, the very first time too (R34-R5)
+        val bare = arrayOf(oa("""{"content":"He wants. "}"""), oa("""{"content":"The time.</think>It is five."}"""))
+        repeat(2) { run("nemotron-x", *bare).let { assertEquals(listOf("It is five."), it.first); assertEquals("It is five.", it.third) } }
+        // one that doesn't leave it there: whole the first time, as it's written from then on
+        val clean = arrayOf(oa("""{"content":"It is "}"""), oa("""{"content":"five."}"""))
+        run("nemotron-y", *clean).let { assertEquals(emptyList<String>(), it.first); assertEquals("It is five.", it.third) }; assertEquals(listOf("It is ", "It is five."), run("nemotron-y", *clean).first)
         assertEquals("a < b", Thinking.answer("a < b", over = false)); assertEquals("a ", Thinking.answer("a <th", over = false)); assertEquals("a <b", Thinking.answer("a <b", over = false))
     }
     private val shared by lazy {
@@ -110,24 +113,31 @@ class SseTest {
         for (c in shared.getJSONArray("streams").items()) Server(1, SSE to c.getJSONArray("chunks").items().map { ev(it.toString()) }).use { s ->
             val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val seen = JSONArray(); var thought = false; o.onText = { seen.put(it) }; o.onThinking = { thought = true }
             assertEquals(c.getString("about"), c.getString("answer"), o.call("sys").text); assertEquals(c.getJSONArray("text").toString(), seen.toString()); assertEquals(c.getBoolean("thought"), thought) }
+        fun form(o: JSONObject?) = o?.let { Thinking.Form(it.optBoolean("text"), it.optInt("clean")) }
+        fun JSONArray.flags() = (0 until length()).map { getBoolean(it) }
+        for (c in shared.getJSONArray("refuses").items()) assertEquals(c.getBoolean("named"), Thinking.refuses(c.getString("message")))
+        for (c in shared.getJSONArray("misses").items()) { var was: Thinking.Miss? = null; for (n in c.getJSONArray("list").flags()) was = Thinking.afterMiss(was, n, c.getLong("now"))
+            val want = c.getJSONObject("is"); assertEquals(want.getInt("misses") to want.optLong("until"), was!!.misses to was.until); assertEquals(c.getBoolean("mustThink"), Thinking.mustThink(was, 2000)); assertEquals(c.getBoolean("aDayLater"), Thinking.mustThink(was, 1000 + 24 * 3_600_000L)) }
+        for (c in shared.getJSONArray("thinkers").items()) assertEquals(c.getBoolean("thinks"), Thinking.thinker(c.getString("model")))
+        for (c in shared.getJSONArray("forms").items()) { val f = c.getJSONArray("marks").flags().fold(null as Thinking.Form?) { was, m -> Thinking.afterAnswer(was, m) }!!; val want = form(c.getJSONObject("is"))!!; assertEquals(want.text to want.clean, f.text to f.clean) }
+        for (c in shared.getJSONArray("ready").items()) assertEquals(c.toString(), c.getBoolean("ready"), Thinking.wordsReady(form(c.optJSONObject("was")), c.getString("model"), c.getString("text"), c.getBoolean("apart")))
         for (c in shared.getJSONArray("inText").items()) assertEquals(Plain.reply(c.getString("answer")), Plain.reply(Thinking.answer(c.getString("t"))))
     }
     @Test fun leastThinkingOnlyWhereItIsDocumented() {
         assertEquals("""{"reasoning":{"effort":"none"}}""", Thinking.least("https://openrouter.ai/api/v1", "nvidia/nemotron-3-ultra-550b-a55b").toString())
         assertEquals("""{"chat_template_kwargs":{"enable_thinking":false}}""", Thinking.least("https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-ultra-550b-a55b").toString())
         for (b in listOf("https://integrate.api.nvidia.com/v1" to "meta/llama", "https://my.host/v1" to "nvidia/nemotron-3-ultra", "https://openrouter.ai.evil.com/v1" to "x", "" to "x")) assertNull(Thinking.least(b.first, b.second))
-        // refused: once more without it, and it's remembered; the reply never fails over it
-        Server(5, "application/json|400" to listOf("""{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}"""), SSE to listOf(oa("""{"content":"Hi."}""", "\"stop\"")), SSE to listOf(oa("""{"content":"Yes."}""", "\"stop\""))).use { s ->
-            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val learned = mutableListOf<String>(); o.learned = { learned.add(it) }; o.less = Thinking.least("https://openrouter.ai/api/v1", "m"); o.onText = {}
-            assertEquals("Hi.", o.call("sys").text); assertEquals("Yes.", o.call("sys").text); assertEquals(listOf("no"), learned)
-            assertEquals(listOf(true, false, false), s.asked.map { it.second.has("reasoning") })
+        // refused: once more without it, and it's remembered; the reply never fails over it. An error that has nothing to do with it isn't (R34-R4)
+        for ((error, remembered) in listOf("Reasoning is mandatory for this endpoint and cannot be disabled." to true, "Provider returned error" to false))
+            Server(5, "application/json|400" to listOf(JSONObject().put("error", JSONObject().put("message", error)).toString()), SSE to listOf(oa("""{"content":"Hi."}""", "\"stop\"")), SSE to listOf(oa("""{"content":"Yes."}""", "\"stop\""))).use { s ->
+                val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.quick = true; o.least = { JSONObject("""{"reasoning":{"effort":"none"}}""") }; o.onText = {}
+                assertEquals("Hi.", o.call("sys").text); assertEquals("Yes.", o.call("sys").text); assertEquals(listOf(true, false, !remembered), s.asked.map { it.second.has("reasoning") })
+            }
+        // an empty answer: once more, thinking as it likes; and typed chat never asks
+        Server(5, SSE to listOf(oa("{}", "\"stop\"")), SSE to listOf(oa("""{"content":"Hi."}""", "\"stop\"")), SSE to listOf(oa("""{"content":"Yes."}""", "\"stop\""))).use { s ->
+            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.quick = true; o.least = { JSONObject("""{"reasoning":{"effort":"none"}}""") }; o.onText = {}
+            assertEquals("Hi.", o.call("sys").text); o.quick = false; assertEquals("Yes.", o.call("sys").text); assertEquals(listOf(true, false, false), s.asked.map { it.second.has("reasoning") })
         }
-        // R34-R4: a passing error that has nothing to do with it isn't remembered, and nothing is for longer than a day
-        Server(5, "application/json|400" to listOf("""{"error":{"message":"Provider returned error"}}"""), SSE to listOf(oa("""{"content":"Hi."}""", "\"stop\""))).use { s ->
-            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val learned = mutableListOf<String>(); o.learned = { learned.add(it) }; o.less = Thinking.least("https://openrouter.ai/api/v1", "m"); o.onText = {}
-            assertEquals("Hi.", o.call("sys").text); assertEquals(emptyList<String>(), learned)
-        }
-        assertTrue(Thinking.fresh("1000 no x", 2000)); assertFalse(Thinking.fresh("1000 no x", 1000 + 25 * 3_600_000L)); assertFalse(Thinking.fresh("no x"))
     }
     private fun cl(j: String) = "event: x\n" + ev(j)
     @Test fun claude() = Server(5, SSE to listOf(cl("""{"type":"message_start","message":{"content":[]}}"""), cl("""{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"""), cl("""{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SG"}}"""),

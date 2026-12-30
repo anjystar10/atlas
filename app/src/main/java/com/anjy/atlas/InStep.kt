@@ -13,8 +13,11 @@ package com.anjy.atlas
 object InStep {
     /** Said before an answer that replaces one he has already heard part of. */
     const val AGAIN = "Let me start again."
-    /** A first sentence longer than this may be cut where a speaker would stop ([Pauses]); any shorter one is said whole. */
-    const val CLAUSE_AFTER = 200
+    /**
+     * A first sentence longer than this may be cut where a speaker would stop ([Pauses]), for a voice that sends nothing until all of a piece is
+     * made; any shorter one is said whole. Only a finished sentence is ever cut: before its end it may still turn out to be a question.
+     */
+    const val CLAUSE_AFTER = 100
     /** An opener shorter than this ("Sure.") waits this long for the next sentence, so they're said in one breath. */
     const val OPENER = 25
     const val OPENER_WAIT_MS = 400L
@@ -28,7 +31,7 @@ object InStep {
     private val TOKEN = Regex("""<\|[^|>]{0,40}$""")
     private val DID = Regex("""\(What I did:[^)]*$""")
     private val LINK = Regex("""\]\([^)]*$""")
-    private val QUESTION = Regex("""\?["')”’*_]*\s*$""")
+    internal val QUESTION = Regex("""[?？؟]""")
     private const val NOTE = "(What I did:"
 
     /** Something is still open at the end of [t] that may yet swallow or change it: thinking, code, a tool call, a link. */
@@ -45,19 +48,16 @@ object InStep {
     /**
      * Where [raw], an answer still being written, can be said up to: a mark for each sentence that is finished. It stops
      * before the first question: a question may be one his "yes" would answer, so it is only said once the whole answer is
-     * known. [clause]: with no whole sentence yet, a very long opening may be cut at a strong pause. [from]: the marks found before.
+     * known. [from]: the marks found before.
      */
-    fun settled(raw: String, clause: Boolean = false, from: List<Mark> = emptyList(), clean: (String) -> String = Plain::spoken): List<Mark> {
-        val out = from.toMutableList(); val start = out.lastOrNull()?.raw ?: 0
+    fun settled(raw: String, from: List<Mark> = emptyList(), clean: (String) -> String = Plain::spoken): List<Mark> {
+        val out = from.toMutableList(); val start = out.lastOrNull()?.raw ?: 0; var was = start
         for (end in Speech.sentenceEnds(raw)) {
             if (end <= start) continue
-            if (QUESTION.containsMatchIn(raw.substring(0, end))) return out
+            if (QUESTION.containsMatchIn(raw.substring(was, end))) return out
+            was = end
             val s = steady(raw.substring(0, end), if (raw.getOrNull(end) == '\n') "\n" else " ", clean) ?: continue
             if (s.isNotEmpty() && s.length > (out.lastOrNull()?.say ?: 0)) out.add(Mark(end, s.length, s))
-        }
-        if (clause && out.isEmpty() && raw.length > CLAUSE_AFTER && '?' !in raw) for (n in Pauses.strong(raw).asReversed()) {
-            val cut = raw.substring(0, n).trimEnd(); val s = steady(cut, " ", clean)
-            if (!s.isNullOrEmpty()) { out.add(Mark(cut.length, s.length, s)); break }
         }
         return out
     }
@@ -118,7 +118,7 @@ object InStep {
         }
         fun feed(raw: String): Boolean {
             if (ended || held) return true
-            marks = settled(raw, clause = line.isEmpty(), from = marks, clean = clean)
+            marks = settled(raw, from = marks, clean = clean)
             if (put(marks.lastOrNull()?.text ?: return true, false)) return true
             held = true; return false   // it reads differently now: nothing more until the whole answer is known
         }
@@ -161,7 +161,7 @@ object InStep {
             while (taken < line.length && (line[taken].isWhitespace() || line[taken] in ".,;:!?")) taken++   // a full stop a line's end added after what was already said
             val lead = line.substring(taken); val full = opening?.invoke(lead) ?: Speech.chunks(lead, limit, rest).first()
             // a voice that sends nothing until all of it is made: a very long first sentence is cut here too
-            val cut = if (whole && opening == null && taken == 0 && full.length > CLAUSE_AFTER && Speech.sentences(full).size == 1) Pauses.strong(full).firstOrNull { it <= CLAUSE_AFTER } else null
+            val cut = if (whole && opening == null && taken == 0 && full.length > CLAUSE_AFTER && Speech.sentences(full).size == 1) Pauses.strong(full).firstOrNull() else null
             val text = if (cut != null) full.substring(0, cut).trim() else full
             val from = taken + maxOf(0, lead.indexOf(text)); taken = from + text.length
             return Take(text, from, taken)

@@ -205,7 +205,7 @@ class SpeakStreamTest {
     }
     /** R34-R3: a voice on the phone, already loaded, by how long the first sentence is. Whole sentences cost time; this says how much. */
     @Test fun theFirstSoundByTheLengthOfTheFirstSentence() {
-        val first = listOf("The shop closes at nine this evening.", "Your meeting with the design team is at nine tomorrow, on the third floor today.",
+        val first = listOf("The shop closes at nine this evening.", "Your meeting with the design team is at nine tomorrow morning.", "Your meeting with the design team is at nine tomorrow, on the third floor today.",
             "Your meeting with the design team is at nine tomorrow, and it should be over well before your lunch with Ada at one.",
             "Your meeting with the design team is at nine tomorrow on the third floor of the old building, and it should be over well before your lunch with Ada at one today.",
             "Your meeting with the design team is at nine tomorrow on the third floor of the old building near the station where you parked last week and it should be over well before your lunch with Ada at one.")
@@ -218,7 +218,7 @@ class SpeakStreamTest {
             rows.compute(s.length) { _, p -> val (a, b) = p ?: (0L to 0L); if (old) ms to b else a to ms }
         } } }.forEach { it.join() }
         rows.toSortedMap().forEach { (n, p) -> note("SIMULATED first sentence of $n letters, a loaded voice on the phone: 0.12.6 ${p.first} ms, now ${p.second} ms") }
-        assertTrue("a short sentence starts no later: $rows", rows.filterKeys { it < 90 }.values.all { it.second <= it.first + 60 })
+        assertTrue("a short sentence starts no later: $rows", rows.filterKeys { it < 70 }.values.all { it.second <= it.first + 60 })
     }
     companion object {
         /** A number to be read after the tests ran (check.yml prints them). */

@@ -27,7 +27,7 @@ object VoiceRules {
         val where = if (some) "The rest is on your screen" else "The answer is on your screen"
         val own = if (problem.isNullOrBlank()) "Atlas has no voice to say it with" else "Atlas's voice didn't work ($problem)"
         return when (why) {
-            Quiet.ENGLISH -> "$where: it isn't in English, the only language Daniel speaks."
+            Quiet.ENGLISH -> "$where: it isn't in English, the only language the voices here speak."
             Quiet.MISSING -> if (unfit != null) "$where: $own. Daniel, the backup voice, can't help here. $unfit" else "$where: $own, and the backup voice, Daniel, isn't downloaded (Me → Voice)."
             Quiet.FAILED -> "$where: no voice could say it. Me → Voice → Test Each Voice shows why."
         }
@@ -80,7 +80,7 @@ object VoiceRules {
         val t = text.trim(); if (t.isEmpty()) return emptyList()
         val all = Speech.sentences(t); var first = all[0]; var used = 1
         if (first.length < InStep.OPENER && all.size > 1 && first.length + 1 + all[1].length <= FIRST) { first += " " + all[1]; used = 2 }
-        val cut = if (first.length > LONG_SENTENCE) Pauses.strong(first).firstOrNull { it <= LONG_SENTENCE && VoiceNumbers.safeCut(first, it) } else null
+        val cut = if (first.length > LONG_SENTENCE) Pauses.strong(first).firstOrNull { VoiceNumbers.safeCut(first, it) } else null
         val rest = all.drop(used).joinToString(" ")
         if (cut != null) return listOf(first.substring(0, cut).trim()) + later((first.substring(cut) + " " + rest).trim())
         val opening = Speech.chunks(first, MOST, MOST)
