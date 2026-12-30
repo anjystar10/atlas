@@ -5337,3 +5337,38 @@ Verdict: **ship.**
 
 REVIEWED fix-voice-delay 7971ce0a: 3 open (R34-R19, R20, R21 low)
 Verdict: **ship.**
+
+### R34 at `ca70a709`, 2026-12-31: a quick look (`7971ce0a..ca70a709` only)
+
+"Run" as before: the real modules with stand-ins and made-up text, nothing heard.
+
+- **R34-R19 closed.** My 185 requests: 21 taken for questions, 36 before; none of the 21 is about a trade, a payment or an order. My 124 everyday questions: 21 held, 26 before ("is it a good time to buy" is newly held).
+- **R34-R20 closed.** A plan stops at the first comma, dash or "and". It isn't cut at a semicolon or colon: rare, and fine to leave, though it is one more character in the same pattern.
+- **R34-R21:** the line for the AI (`TOOL_LINE`) is good and does the job. The new line under the reply, "Before I did this: …", brings three medium findings.
+
+### R34-R22 (medium): the AI's thinking can be shown, said and synced
+- `brain.js` gives `lostWarning` the turn as the AI wrote it, `<think>…</think>` included; it picks single sentences out of that, and `plainReply` can only remove a whole block. Run, typed and said: under "The folder is empty now." came "Before I did this: This will delete all forty files, he may lose his tax papers. I should not tell him that.</think>I will empty it now.", and it went to the voice too.
+- Only for a model that leaves both marks in its text, which some hosts and local models do. Whether his does isn't known.
+- Status: open.
+
+### R34-R23 (medium): the line repeats a claim that isn't true, now as the last word
+- A claim passes when its sentence also has "will", "can't" and the like. Run: "The bank said no. **Before I did this:** I've sent Bob fifty pounds, he will have it soon.", and "It could not be emptied… Before I did this: I've deleted the files and it can't be undone." Both are spoken. This is what R34-R13 was about, but worse: it stays in the chat.
+- "Before I did this" also says it was done when it was refused or still waits for his OK.
+- It is common, too: a typed question about money gets it for any plan. "How are my orders?" ends with "Before I did this: I'll check your open orders."
+- Status: open.
+
+### R34-R24 (medium): his yes can answer the wrong question
+- Run on this PC: "Shall I pay the gym? **Waiting for your OK:** Pay the gym £20. **Before I did this:** You will be charged fifty pounds by the phone company, is that fine?" He says "yes" to the last question, and the gym is paid. Adding it after the approval step keeps it out of what a yes may answer, but not out of what he thinks he is answering: it now stands last, below the real question. Rare, as it needs both in one reply.
+- On the phone, by reading, 0.12.6 included: a yes there answers only what the phone's own last reply put to him, so a synced line approves nothing.
+- Status: open.
+
+A key can't come back this way, by reading: the words were cleaned before they get here.
+
+**Fix for all three: take the line out** (`lostWarning`, `unsaid` and their tests) and keep `TOOL_LINE`. What needs his OK is still asked by Atlas itself, in full. If it must stay: give it `plainReply`'s text, no sentence with a claim or a question in it, no "I'll …" plans, never when something waits for his OK, above the reply instead of below, and a label that doesn't say it was done.
+
+- **Otherwise nothing broken:** the four test files pass, and 300 random evenings lost, doubled or overran nothing.
+
+**Not verified:** as in the earlier passes.
+
+REVIEWED fix-voice-delay ca70a709: 3 open (R34-R22, R23, R24 medium)
+Verdict: **don't ship this commit.** `7971ce0a` may still ship as it is; this one after the line is taken out.
