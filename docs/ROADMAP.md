@@ -576,6 +576,8 @@ built.
     voice, the chat, the buttons and both devices.
 - [ ] **The floating orb can be put away from the orb itself** (King Anjy, 2026-12-30: it "won't go away"): right-click on the PC, a long press on the phone,
   then Hide. On the PC today only Me → Atlas On Screen, or asking Atlas, does it.
+- [ ] **A floating orb that feels more 3D** (King Anjy, 2026-12-30): real depth, light and movement, like the Mind, on both devices. It must stay as light on
+  the processor and battery as today's. Pictures first, then his pick.
 - [ ] **Search settings, and Atlas changes its own settings when asked** (King Anjy, 2026-12-30: "very important"). The first part of "Inside Atlas" above, on both devices.
   - **Search:** a box at the top of Me. Everyday words find a setting ("dark" finds Theme) and open it at its place.
   - **By asking:** "turn on Hey Atlas", "open my trading settings", "which settings are off?". Atlas changes it, says what it changed, and offers Undo.
