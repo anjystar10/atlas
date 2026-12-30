@@ -1245,8 +1245,8 @@ ${Tools.logContext(ctx)}
     /** A notification's button. It carries the request it was shown with, and is an intent of its own, so a newer request can't change an old button. */
     fun actionIntent(ctx: Context, j: BotJob, action: String): PendingIntent =
         (j.approval?.let { ApprovalId.token(it) } ?: "").let { shown ->
-            Notices.button(ctx, Notices.TapEach.BOT_ANSWER, j.id + " " + shown, Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id)
-                .apply { if (shown.isNotEmpty()) putExtra(BotReceiver.EXTRA_SHOWN, shown) })
+            val i = Intent(ctx, BotReceiver::class.java).setAction(action).putExtra(BotActivity.EXTRA_ID, j.id).apply { if (shown.isNotEmpty()) putExtra(BotReceiver.EXTRA_SHOWN, shown) }
+            AnswerActivity.orNow(ctx, j.id + " " + shown, i) { Notices.button(ctx, Notices.TapEach.BOT_ANSWER, j.id + " " + shown, i) }
         }
 
     internal fun notifyAlert(j: BotJob, title: String, text: String, approval: Boolean = false, browser: Boolean = false) {

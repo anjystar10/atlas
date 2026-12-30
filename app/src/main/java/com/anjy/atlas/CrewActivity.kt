@@ -472,11 +472,11 @@ class CrewActivity : Activity() {
         bar.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(P.blue, if (pct >= 1.0) WARN else P.accent)).apply { cornerRadius = dp(3).toFloat() } },
             FrameLayout.LayoutParams(((resources.displayMetrics.widthPixels - dp(68)) * pct).toInt(), dp(6)))
         bc.addView(bar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(10) })
-        if (!Crew.budgetCheck(bu, u).optBoolean("ok", true)) bc.addView(button("Give It More Today") { Bots.giveMore(botId, (cpd / 2).toInt(), (mpd / 2).toInt()); render() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        if (!Crew.budgetCheck(bu, u).optBoolean("ok", true)) bc.addView(RealHand.guard(button("Give It More Today") {}) { Bots.giveMore(botId, (cpd / 2).toInt(), (mpd / 2).toInt()); render() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         if (!atlas) {
+            fun budget(m: Int, c: Int) = BotExtras.saveSpecialist(JSONObject(b!!.toString()).put("budget", JSONObject(bu.toString()).put("minutesPerDay", m).put("callsPerDay", c)))
             val presets = listOf(Triple("Light", 30, 80), Triple("Moderate", 120, 300), Triple("Generous", 480, 1200))
-            bc.addView(wrapRow(presets.map { (n, m, c) -> chip("$n · ${if (m >= 60) "${m / 60} h" else "$m min"}", mpd.toInt() == m && cpd.toInt() == c) {
-                BotExtras.saveSpecialist(JSONObject(b!!.toString()).put("budget", JSONObject(bu.toString()).put("minutesPerDay", m).put("callsPerDay", c))) } }))
+            bc.addView(wrapRow(presets.map { (n, m, c) -> chip("$n · ${if (m >= 60) "${m / 60} h" else "$m min"}", mpd.toInt() == m && cpd.toInt() == c) { budget(m, c) }.also { if (m > mpd || c > cpd) RealHand.guard(it) { budget(m, c) } } }))
         }
         bc.addView(text("Budgets are the only brakes: when today's is used, it stops and asks you. Money is separate: every payment and every live trade still asks.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         add(bc, 8)

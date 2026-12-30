@@ -198,7 +198,8 @@ Small fixes that make every later number trustworthy.
 
 - [x] Pushes that only change docs no longer rebuild the app (with this roadmap, 2026-12-08).
 - [x] Pin cargo-ndk to NDK 29 (0.12.1, 2026-12-21). The build log's "Atlas NDK:" line names the NDK used.
-- [ ] A **Health** page in Me → About on both devices. It shows:
+- [ ] A **Health** page in Me → About on both devices. A first part comes with 0.13.0 on the phone (prepared): which parts run on Rust, and how often
+  the old code stepped in. The whole page shows:
   - whether the Rust core is on;
   - calls and fallbacks since start;
   - crashes;
@@ -240,10 +241,12 @@ milestone sits on the store: memory search, the bots' work logs and the shared f
 - [x] **Atlas's own files are out of its AI's reach** (0.12.4, 2026-12-23). Its file tools can't change, delete or open anything in
   Atlas's own folders, and on the phone it can't press Uninstall or Clear Data for Atlas (R18; report: `docs/process/R18-REPORT.md`).
   Commands can still reach those folders: that is the R16-R4 decision. Two low findings, R18-R2 and R18-R3, are for a later version.
-- [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search).
+- [ ] **`atlas-core`**, a SQLite store in Rust (WAL mode, full-text search). In 0.13.0 (prepared; it waits for 0.12.6, a review and his yes). The search has no
+  screen yet, and chats still have a file of their own.
   - Today's JSON files are imported without touching the originals.
   - A JSON mirror is kept for one release, so rolling back is just a reinstall.
-- [ ] **Sync and Device Link move into Rust on the phone**, byte-compatible with the 0.12 PC.
+- [ ] **Sync and Device Link move into Rust on the phone**, byte-compatible with the 0.12 PC. In 0.13.0 (prepared, as above), with a switch back to the
+  old code in Me → About.
 - [ ] **A two-device test in CI.** The 0.12 PC code and the Rust phone sync against a local stand-in for the Supabase
   functions, never the live database. Edits happen on both sides while disconnected (AT-08).
 - [ ] **Lost-device protection.** From one device you can revoke the other and rotate the shared key, so a lost device

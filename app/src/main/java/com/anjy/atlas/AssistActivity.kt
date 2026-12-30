@@ -151,7 +151,7 @@ class AssistActivity : Activity() {
             elevation = dp(6).toFloat(); outlineSpotShadowColor = Palette.NIGHT.accent; outlineAmbientShadowColor = Palette.NIGHT.accent
             contentDescription = "Send"; isClickable = true
             addView(LineIcon(this@AssistActivity, "arrow").apply { color = Palette.NIGHT.onPrimary; rotation = -90f }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            setOnClickListener { if (Conversation.busy) Conversation.stop() else submit() }
+            setOnClickListener { if (Conversation.busy) Conversation.stop() else submit(it) }
         }
         bar.addView(micBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
         bar.addView(field, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -220,7 +220,8 @@ class AssistActivity : Activity() {
         else greet.text = "Atlas needs the microphone to hear you."
     }
 
-    private fun submit() {
+    private fun submit(sent: View? = null) {
+        byHand = RealHand.typed(field, sent)
         val q = field.text.toString().trim()
         if (q.isEmpty()) return
         field.setText("")
@@ -228,9 +229,10 @@ class AssistActivity : Activity() {
         ask(q, spoken = false)
     }
 
+    private var byHand = false
     private fun ask(q: String, spoken: Boolean) {
         asked = true
-        Conversation.send(this, q, spoken)
+        Conversation.send(this, q, spoken, byHand = byHand)
     }
 
     /** Shows the latest exchange; steps aside when Atlas starts working in another app. */

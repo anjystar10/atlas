@@ -32,6 +32,7 @@ object TapsOnDevice {
         for (i in 1..10) { Runtime.getRuntime().gc(); System.runFinalization(); SystemClock.sleep(200); if (screens.all { it.get() == null }) break }
         check("closed screens leave memory", screens.count { it.get() != null } <= 1, "${screens.count { it.get() != null }} of 20 still there")
 
+        RealHand.standIn = { RealHand.By.HAND }   // these touches stand for his finger; that only his finger counts is HandOnDevice's
         main { Bots.init(ctx) }
         put(ask("tap-a", "Say yes to the first"), ask("tap-b", "Say yes to the second"))
         val home = ins.startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
@@ -70,6 +71,6 @@ object TapsOnDevice {
             put(ask("tap-e", "Say yes to the fifth").apply { approval!!.detail = "All of it: " + "words ".repeat(20) }); main { home.refreshPage() }
             val r = settle()!!; tap(r); SystemClock.sleep(120); tap(r); SystemClock.sleep(900)
             check("two quick taps on a long one show it whole and allow nothing", state("tap-e") == "waits" && words().any { it == "Allow This?" }, "${state("tap-e")} ${words().takeLast(6)}")
-        } finally { put(); main { home.finish() } }
+        } finally { RealHand.standIn = null; put(); main { home.finish() } }
     }
 }

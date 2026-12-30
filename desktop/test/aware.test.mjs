@@ -176,16 +176,16 @@ test('the chat loop: the model sees the brief and the right tool runs for each r
   for (const a of aware.listAsks()) await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: false } });
   calls.length = 0; requests.length = 0;
 
-  const r1 = await brain.send('what are my bots doing?');
+  const r1 = await brain.send('what are my bots doing?', { hand: true });
   assert.match(r1.text, /Done:/);
   const sys = requests[0].messages[0].content;
   assert.match(sys, /What's going on right now/); assert.match(sys, /needs OK from the bot “Order the blue socks/);
   assert.ok(requests[0].tools.some((t) => t.function.name === 'bots') && requests[0].tools.some((t) => t.function.name === 'web'));
   assert.match(requests[1].messages.at(-1).content, /Compare three budget laptops/);
 
-  await brain.send('is anything waiting?'); await brain.send('approve it');
+  await brain.send('is anything waiting?', { hand: true }); await brain.send('approve it', { hand: true });
   assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
 
-  await brain.send('on my phone open the camera');
+  await brain.send('on my phone open the camera', { hand: true });
   assert.equal(phoneTask, 'open the camera');
 });

@@ -21,8 +21,8 @@ android {
         applicationId = "com.anjy.atlas"
         minSdk = 33
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.12.6"
+        versionCode = 37   // (0.12.7 is 36)
+        versionName = "0.13.0"
         // the emulator's checks (src/androidTest, their own APK: nothing of them is in Atlas). Android's build keeps one
         // runner per test APK: this one runs the bots' file tools and taps, or, with "-e set https" and "-e set touch",
         // Rust's HTTPS and the two-finger swipe

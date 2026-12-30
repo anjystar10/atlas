@@ -15,6 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cloud = { sync_time: () => Date.now(), sync_pull: () => [], sync_push2: () => ({ now: Date.now(), rejected: [], rev: 1 }) };
 globalThis.fetch = async (url) => { const f = cloud[String(url).split('/rpc/')[1]]; if (!how.online || !f) throw new TypeError('offline'); return new Response(JSON.stringify(f()), { status: 200, headers: { 'content-type': 'application/json' } }); };
 const names = fs.readdirSync(data);   // before anything of Atlas's runs in this start
+require('../realhand').standIn = { all: true };   // CI has no hand: these presses stand for it (never in the installed app)
 require('../main.js');
 if (second) names.after = fs.readdirSync(data);
 app.whenReady().then(async () => {

@@ -1,0 +1,64 @@
+# Only his own finger says yes (R32, the phone)
+
+The PC's half is [real-hand.md](real-hand.md) (R31). Branch `duet-real-hand-phone`, from `fix-real-hand-phone` `b0cbbf39`, from `f3d575c9`.
+
+## The idea, in simple words
+
+Android lets two kinds of helper apps press things for you: one with **accessibility access** can press buttons on the screen, and one
+that may **read notifications** can press the buttons on them. Atlas's Allow couldn't tell such a press from his finger. Android does
+mark the difference on each touch: which screen or keyboard it came from, whether an accessibility service made it, and whether
+another app's window was over it. So Atlas now reads those marks before a yes counts (`RealHand.kt`).
+
+| The press | What happens |
+|---|---|
+| His finger, a pen, a real keyboard | Counts at once, as before |
+| With another app's window over the button | Doesn't count; Atlas says why |
+| Made by an app that says it's an assistive tool (TalkBack, Voice Access) | Android's own fingerprint or PIN page asks who is there. No app can answer that page |
+| Made by any other app | Nothing in Atlas's windows takes it, and Atlas says so |
+| A yes on a notification | Opens the question in Atlas (`AnswerActivity`); its Allow needs his finger |
+
+Deny, Stop and Undo work from anywhere, on notifications too.
+
+## What needs his finger
+
+- **Every Allow** (`AllowTap.guard`), and the yes of every pop-up that also has a no.
+- **Whatever lets Atlas, or another device, do more from now on** (`RealHand.guard`, `wider = true`): a freer level, "Let … Control This
+  Phone", sharing keys, linking a device, a new connection or AI service, "Never Ask", trading accounts and limits, a sign-in that's allowed
+  without asking, more budget for a bot. Turning any of them down or off needs nothing.
+- **A yes typed in the chat**: if another app put the words in, or pressed Send, the message still goes but approves nothing.
+
+## What changed on 2026-12-30
+
+1. **A message written while Atlas was busy lost whose hand wrote it.** It is read when Atlas has finished, and was then treated like
+   spoken words, so it always counted as his. It now carries the answer along (`Conversation.Said.hand`).
+2. **Settings that let Atlas do more weren't covered**, only single requests were. The list above is.
+3. **A finger that slips a little off a button**, which Android allows, was taken for a made press, and Atlas would have asked for his PIN.
+4. A pop-up's yes checked touches but not keys.
+5. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
+   looked for the words from before it.
+
+## What is still possible
+
+- An app can lie and say it's an assistive tool. It then gets as far as the PIN page, not past it. It can still read Atlas's screen on Android 13.
+- A keyboard app sees and writes everything typed with it. Only install one you trust.
+- An app could show something misleading and get him to tap Allow with his own finger. The covered check stops only what is over the button.
+- Without a screen lock there is no PIN page: then a made press never says yes.
+
+## Checks for his own hand (an emulator has none)
+
+On the installed test build, with something harmless waiting for an OK:
+
+1. Tap Allow on Home. Then in the floating panel.
+2. Tap Approve on a notification: the question opens, and Allow there works.
+3. Type `yes` in the chat after Atlas asks, and send it.
+4. Me → Permissions: choose a freer level, then go back to the one you had.
+5. If the phone has a floating window or split screen he uses, tap Allow there too.
+
+If one of them asks for the PIN, or says it couldn't tell it was his finger, don't release: say which one. OPPO's own touch features
+have never been tried with this.
+
+## Tests
+
+`RealHandTest.kt` (the rules, and every place that says yes) runs on each push. `HandOnDevice.kt` with `tools/hand-device.sh` (workflow "Real
+hand on device") runs the real app on Android 13 and 14 emulators, with another app that has each kind of access, as an ordinary app and
+as an assistive tool, and a touch on the emulator's own screen that must still work.

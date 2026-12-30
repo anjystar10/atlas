@@ -314,7 +314,7 @@ function cardHtml(c) {
     <div class="hud-segs" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((c.frac || 0) * 100)}">${segs}</div>
     <div class="hud-card-foot">${c.counts.map((x) => `<span>${esc(x)}</span>`).join('')}</div>
     ${c.approval ? `<div class="hud-card-acts"><button class="hud-btn" data-k="deny" data-safe>Deny</button><button class="hud-btn hud-alert" data-k="allow" data-token="${esc(c.approval.token)}" data-yes="hud:${esc(c.id)}:${esc(c.approval.token)}">Allow</button></div>` : ''}
-    ${c.question ? `<div class="hud-card-ask"><div>${esc(c.question)}</div><div class="hud-card-acts"><input class="hud-input" aria-label="Your answer" placeholder="Your answer"><button class="hud-btn hud-alert" data-k="answer">Send</button></div></div>` : ''}
+    ${c.question ? `<div class="hud-card-ask"><div>${esc(c.question)}</div><div class="hud-card-acts"><input class="hud-input" aria-label="Your answer" placeholder="Your answer"><button class="hud-btn hud-alert" data-k="answer" data-yes="answer:${esc(c.id)}">Send</button></div></div>` : ''}
   </article>`;
 }
 
@@ -478,7 +478,7 @@ function term(open) {
   if (!root) return;
   termOpen = !!open; const t = $('#hudterm'); t.hidden = !termOpen;
   root.querySelector('[data-k=text]')?.classList.toggle('lit', termOpen);
-  if (termOpen) { setTimeout(() => $('#termin')?.focus(), 30); const o = $('#termout'); o.scrollTop = o.scrollHeight; }
+  if (termOpen) { setTimeout(() => host.hand.own(() => $('#termin')?.focus()), 30); const o = $('#termout'); o.scrollTop = o.scrollHeight; }
   else $('#hudcore')?.focus();
 }
 function termPrint(kind, text, html) {
@@ -549,6 +549,7 @@ const COMMANDS_RUN = {
 };
 /** Allow on a card (allow.js): the yes is for what was shown. */
 const allow = (id, token) => allowShown(id, token, deps.toast);
+const NOT_HAND = "Atlas couldn't tell that you typed this yourself, so nothing was allowed. Type it with this PC's own keyboard, or answer on your phone or by voice.";
 const told = new Set();   // requests the terminal has shown in full: only those can be answered with /approve
 /** /approve and /deny: the user's own command, so it counts like tapping Allow or Deny. Bots' asks are answered here; others are named. */
 function decide(arg, yes) {
@@ -556,6 +557,7 @@ function decide(arg, yes) {
   const p = aware.pick(list, arg);
   if (!p) return termPrint('err', list.length ? `More than one thing is waiting; say which:\n${list.map((x) => `  ${x.ref}  ${x.what} (${x.from})`).join('\n')}` : 'Nothing is waiting for you.');
   if (yes && !p.token) return termPrint('err', UPDATE_BOTH);
+  if (yes && !(host.hand && host.hand.typed(true) === true)) return termPrint('err', NOT_HAND);
   if (yes && !told.has(p.token)) { told.add(p.token); return termPrint('sys', `It wants to: ${p.what}${p.detail ? '\n' + p.detail : ''}\nType /approve${arg ? ' ' + arg : ''} again to allow exactly this.`); }
   const [kind, id] = p.ref.includes(':') ? p.ref.split(':') : [p.ref, ''];
   if (kind === 'bot') { if (!bots.approve(id, yes, false, null, p.token)) return termPrint('err', CHANGED); return termPrint('sys', `${yes ? 'Allowed' : 'Denied'}: ${p.what}`); }

@@ -1,0 +1,71 @@
+name: Real hand
+
+# Only King Anjy's own hand may say yes on the PC (desktop/realhand.js): input that isn't from real hardware, tried on the
+# real app on a real Windows desktop. It never publishes anything.
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/real-hand.yml']
+    branches-ignore: [main, v08]
+
+jobs:
+  pc:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run test:hand
+      # and the app as it is installed (built here, published nowhere): the native part is in it and runs, and nobody else's script does
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: The packed app
+        shell: pwsh
+        env:
+          ATLAS_SHOT: ${{ github.workspace }}\desktop\shots\shot.png
+          ATLAS_DATA: ${{ runner.temp }}\atlas-packed
+          ATLAS_STEPS: '["document.querySelector(\"[data-tab=log]\").click()","console.error(\"a script ran\")"]'
+        run: |
+          New-Item -ItemType Directory -Force shots, $env:ATLAS_DATA | Out-Null
+          if (-not (Test-Path dist\win-unpacked\resources\app.asar.unpacked\hand\build\atlas_hand.node)) { throw 'the native part is not in the app' }
+          $p = Start-Process dist\win-unpacked\Atlas.exe -PassThru -RedirectStandardOutput shots\out.txt -RedirectStandardError shots\err.txt
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'it did not finish' }
+          $said = (Get-ChildItem shots\*.txt | Get-Content) -join "`n"; $said
+          if (-not (Test-Path shots\shot-1.png)) { throw 'the page never opened' }
+          if ($said -match '\[hand\]') { throw 'the check does not run in the packed app' }
+          if ($said -match 'a script ran') { throw 'a script of someone else ran in the page' }
+          Remove-Item env:ATLAS_SHOT
+          $p = Start-Process dist\win-unpacked\Atlas.exe '--remote-debugging-port=9333' -PassThru
+          if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force; throw 'it runs with a way in for scripts' }
+          'ok: the packed app'
+      - name: Without the native part, or with one that can't be loaded, the app still opens
+        shell: pwsh
+        env:
+          ATLAS_SHOT: ${{ github.workspace }}\desktop\shots2\shot.png
+        run: |
+          $f = 'dist\win-unpacked\resources\app.asar.unpacked\hand\build\atlas_hand.node'; Copy-Item $f keep.node
+          foreach ($how in 'missing', 'broken') {
+            if ($how -eq 'missing') { Remove-Item $f } else { Set-Content $f 'not a program' }
+            Remove-Item -Recurse -Force shots2 -ErrorAction SilentlyContinue; New-Item -ItemType Directory shots2 | Out-Null
+            $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-$how"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null
+            $p = Start-Process dist\win-unpacked\Atlas.exe -PassThru -RedirectStandardOutput shots2\out.txt -RedirectStandardError shots2\err.txt
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "$how`: it did not finish" }
+            if (-not (Test-Path shots2\shot-0.png)) { throw "$how`: the page never opened" }
+            if ((Get-Content shots2\out.txt -Raw) -notmatch 'no yes counts on this PC') { throw "$how`: it doesn't say so" }
+            "ok: $how"
+          }
+          Copy-Item keep.node $f -Force
+      - name: The installer, over the version he has now
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download desktop --pattern Atlas-Setup.exe --dir old
+          Start-Process old\Atlas-Setup.exe '/S' -Wait; $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Atlas.exe | Select-Object -First 1
+          $was = $exe.VersionInfo.ProductVersion; $part = Join-Path $exe.DirectoryName 'resources\app.asar.unpacked\hand\build\atlas_hand.node'
+          if (Test-Path $part) { 'the published version has the part already' }
+          Start-Process dist\Atlas-Setup.exe '/S' -Wait
+          $now = (Get-Item $exe.FullName).VersionInfo.ProductVersion; "from $was to $now"
+          if (-not (Test-Path $part)) { throw 'the native part was not installed' }
+          if ((Get-FileHash $part).Hash -ne (Get-FileHash dist\win-unpacked\resources\app.asar.unpacked\hand\build\atlas_hand.node).Hash) { throw 'another part was installed' }
+          'ok: updated'

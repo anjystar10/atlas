@@ -98,14 +98,9 @@ class BotReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getStringExtra(BotActivity.EXTRA_ID) ?: return
         Bots.init(ctx)
-        val again = AllowTap.again()
-        if (intent.action in setOf(ACTION_APPROVE, ACTION_APPROVE_PLAN, ACTION_APPROVE_TODAY) && (again || OwnScreen.buttonsShut())) return   // only the user's own tap approves
-        val shown = intent.getStringExtra(EXTRA_SHOWN)
+        if (AnswerActivity.refused(intent)) return   // a yes is only ever given on Atlas's own screen (R32)
         when (intent.action) {
-            ACTION_APPROVE -> Bots.approve(id, true, shown = shown)
             ACTION_DENY -> Bots.approve(id, false)
-            ACTION_APPROVE_PLAN -> Bots.approve(id, true, scope = "plan", shown = shown)
-            ACTION_APPROVE_TODAY -> Bots.approve(id, true, scope = "today", shown = shown)
             ACTION_PAUSE -> Bots.pause(id)
             ACTION_STOP -> Bots.stop(id)
         }

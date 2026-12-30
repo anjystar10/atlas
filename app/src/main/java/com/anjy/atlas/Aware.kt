@@ -106,11 +106,14 @@ object Situation {
      * [trust]: how far the words can be trusted ([HearSure]); by default a button's or typed words fully, and spoken
      * ones as surely as they were just heard ([Hear.trustFor]).
      */
-    fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null): List<String> {
+    fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
+        heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
         heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: told; atListen = null; naming = null
         return answerable
     }
+    @Volatile private var heardHand = true
+    private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
     @Volatile private var atListen: List<String>? = null
     /** The microphone just opened. */
@@ -147,6 +150,7 @@ object Situation {
     fun consent(): Crew.Consent {
         val c = Crew.consent(heardText)
         if (!c.yes) return c
+        if (!heardHand) return Crew.Consent(false, false, NOT_HAND)
         if (!HearSure.mayApprove(heardTrust, heardText)) return Crew.Consent(false, false, HearSure.whyNot(heardTrust))
         return Crew.Consent(true, c.always && HearSure.mayAlways(heardTrust), c.why)
     }
@@ -158,8 +162,10 @@ object Situation {
         return "Error: not allowed: ${HearSure.whyNot(heardTrust)}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
     }
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-    fun unsureAnswer(t: String): Boolean = heardTrust == HearSure.Trust.UNSURE && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
-    const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
+    fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
+    /** Why not, for Atlas to say. */
+    fun notPassedOn(): String = if (heardHand) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
+    private const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
 
     /** The user's standing bots (Atlas Bot v2): what each is, today's budget use, missions running and what they need. */
     fun standingLines(max: Int = 6): List<String> = try {
@@ -388,7 +394,7 @@ object AwareTools {
             "pause" -> { Bots.pause(j.id); Tools.Result("Paused.", "Paused $name") }
             "resume" -> { Bots.resume(j.id); Tools.Result("Resumed.", "Resumed $name") }
             "stop" -> { Bots.stop(j.id); Tools.Result("Stopped.", "Stopped $name") }
-            "answer" -> { val t = a.optString("text").trim(); if (j.state != BotRules.AWAITING_ANSWER || t.isEmpty()) Tools.Result("Error: that bot isn't waiting for an answer.") else if (Situation.unsureAnswer(t)) Tools.Result(Situation.UNSURE_ANSWER) else { Bots.answer(j.id, t); Tools.Result("Answered the bot.", "Answered $name") } }
+            "answer" -> { val t = a.optString("text").trim(); if (j.state != BotRules.AWAITING_ANSWER || t.isEmpty()) Tools.Result("Error: that bot isn't waiting for an answer.") else if (Situation.unsureAnswer(t)) Tools.Result(Situation.notPassedOn()) else { Bots.answer(j.id, t); Tools.Result("Answered the bot.", "Answered $name") } }
             else -> Tools.Result("Error: unknown action $action.")
         }
     }
@@ -456,7 +462,7 @@ object AwareTools {
             always = c.always && a.optBoolean("always", false)
         }
         return when {
-            kind == "bot" && p.question -> { val t = a.optString("answer").trim(); if (t.isEmpty()) Tools.Result("Error: the bot asked “${p.what}”; give the user's answer in answer.") else if (!moreBudget && Situation.unsureAnswer(t)) Tools.Result(Situation.UNSURE_ANSWER) else { Bots.answer(id, t); Tools.Result("Gave the bot the answer.", "Answered the bot") } }
+            kind == "bot" && p.question -> { val t = a.optString("answer").trim(); if (t.isEmpty()) Tools.Result("Error: the bot asked “${p.what}”; give the user's answer in answer.") else if (!moreBudget && Situation.unsureAnswer(t)) Tools.Result(Situation.notPassedOn()) else { Bots.answer(id, t); Tools.Result("Gave the bot the answer.", "Answered the bot") } }
             kind == "bot" -> if (!Bots.approve(id, yes, shown = p.token, always = yes && always, scope = if (yes) a.optString("scope").takeIf { it in listOf("today", "bot", "plan") } else null)) Tools.Result("Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.") else { Tools.Result(if (yes) "Allowed; the bot carries on." else "Denied; the bot will find another way or stop.", if (yes) "Allowed: ${p.what.take(60)}" else "Denied: ${p.what.take(60)}") }
             kind == "laptop" -> if (!withContext(Dispatchers.IO) { LinkTasks.answer(id, yes, p.token) }) Tools.Result("It was already answered on the laptop, or it asks something else now. Look at what is waiting.") else { Tools.Result(if (yes) "Allowed on the laptop." else "Denied on the laptop.", if (yes) "Allowed on your laptop: ${p.what.take(50)}" else "Denied on your laptop") }
             else -> { val ask = ChatAsk.take(p.ref) ?: return Tools.Result("Error: that request has expired; do it again.")

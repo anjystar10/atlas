@@ -69,7 +69,7 @@ class HearingTest {
         assertTrue(gate in 0 until approve.indexOf("Bots.approve(id, yes")); assertTrue(gate < approve.indexOf("LinkTasks.answer(id, yes")); assertTrue(gate < approve.indexOf("ask.run(ctx)"))
         assertTrue("more budget goes through the same checks", a.contains("if (budget != null) approve(ctx,"))
         assertTrue(src("Conversation.kt").contains("trust = HearSure.worst(late.map { it.trust })"))
-        assertTrue(src("AvatarService.kt").contains("onSpoken = {}, typed = true)"))
+        assertTrue(src("AvatarService.kt").contains("onSpoken = {}, typed = true, byHand = his)"))
         assertTrue(src("VoiceInput.kt").contains("Hear.note(t, Hear.lastLanguage, trust == HearSure.Trust.UNSURE, trust)"))
         assertTrue(src("Hear.kt").contains("field(\"include[]\", \"logprobs\")"))
     }

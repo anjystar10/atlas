@@ -36,7 +36,7 @@ class MiniPanel(
     private val ctx: Context,
     private val wm: WindowManager,
     private val onMic: () -> Unit,
-    private val onSend: (String) -> Unit,
+    private val onSend: (String, Boolean) -> Unit,   // (and: typed by his own hand? RealHand.typed)
     private val onAnswer: (allow: Boolean) -> Unit,
     private val onOpenApp: () -> Unit,
     private val onDismiss: () -> Unit,
@@ -72,6 +72,7 @@ class MiniPanel(
     private val mic = FrameLayout(ctx)
     private val root = object : FrameLayout(ctx) {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            RealHand.heard(event)
             if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) { onDismiss(); return true }
             return super.dispatchKeyEvent(event)
         }
@@ -100,7 +101,7 @@ class MiniPanel(
     var shown = false; private set
     private var aside = false
 
-    init { build() }
+    init { build(); RealHand.watchWindow(root) }
 
     private fun build() {
         card.orientation = LinearLayout.VERTICAL
@@ -166,7 +167,7 @@ class MiniPanel(
         val send = FrameLayout(ctx).apply {
             contentDescription = "Send"; isClickable = true
             addView(LineIcon(ctx, "arrow").apply { color = pal.fg; rotation = -90f }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            setOnClickListener { submit() }
+            setOnClickListener { submit(it) }
         }
         bar.addView(mic, LinearLayout.LayoutParams(dp(42), dp(42)))
         bar.addView(field, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -212,12 +213,13 @@ class MiniPanel(
         }
     }
 
-    private fun submit() {
+    private fun submit(sent: View? = null) {
+        val his = RealHand.typed(field, sent)
         val q = field.text.toString().trim()
         if (q.isEmpty()) return
         field.setText("")
         try { ctx.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0) } catch (_: Exception) {}
-        onSend(q)
+        onSend(q, his)
     }
 
     private fun wantKeyboard() {

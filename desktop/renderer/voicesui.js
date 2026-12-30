@@ -102,6 +102,6 @@ export function renderVoices(col, ui) {
     // the keyboard keeps its place, and an open list of credits stays open
     const at = card.contains(document.activeElement) ? document.activeElement : null, spot = at && at.closest('[data-voice]')?.dataset.voice, label = at && at.textContent, open = !!card.querySelector('details[open]');
     const n = names(); n.className = 'names'; card.replaceChildren(head, l, foot, n); if (open) lic.open = true;
-    if (spot) { const bs = [...card.querySelectorAll(`[data-voice="${spot}"] button`)]; (bs.find((b) => b.textContent === label) || bs.at(-1))?.focus({ preventScroll: true }); }
+    if (spot) { const bs = [...card.querySelectorAll(`[data-voice="${spot}"] button`)]; window.atlasHost.hand.own(() => (bs.find((b) => b.textContent === label) || bs.at(-1))?.focus({ preventScroll: true }), true); }
   }
 }

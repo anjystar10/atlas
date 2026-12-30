@@ -636,7 +636,9 @@ class MainActivity : Activity() {
                       /** The request the first button says yes to, if it does: a tap must then count as one on Allow (AllowTap). */
                       asks: String? = null,
                       /** What the second button would delete, if it does: its tap must count as one on Allow too. */
-                      secondaryAsks: String? = null): () -> Unit {
+                      secondaryAsks: String? = null,
+                      /** The first button lets Atlas, or another device, do more from now on: only his own hand presses it (RealHand). */
+                      wider: Boolean = false): () -> Unit {
         val root = confetti.parent as ViewGroup
         val scrim = FrameLayout(this).apply { background = Shade(root, Color.argb(if (dark) 170 else 110, 0, 0, 0)); isClickable = true; alpha = 0f }
         val d = resources.displayMetrics.density
@@ -679,7 +681,7 @@ class MainActivity : Activity() {
         // a second tap while the card is going away does nothing (a quick double tap on Add made two reminders)
         val yes = asks ?: title.takeIf { primaryColor == MISS }   // (deleting something, too)
         val go: () -> Unit = { if (!closed) { keepSheet = false; onPrimary(); if (!keepSheet) close() } }
-        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (yes != null) AllowTap.guard(it, { yes }, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        if (primaryLabel != null) panel.addView(primary(primaryLabel, primaryColor, go).also { if (yes != null) AllowTap.guard(it, { yes }, go) else if (wider) RealHand.guard(it, go) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
         if (secondaryLabel != null) panel.addView(OwnScreen.always(text(secondaryLabel, 15f, MUTED, MED)) { secondaryLess }.apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(2)); setOnClickListener { if (!closed) { close(); onSecondary() } }
             if (secondaryAsks != null) AllowTap.guard(this, { secondaryAsks }) { if (!closed) { close(); onSecondary() } }
@@ -1745,7 +1747,7 @@ class MainActivity : Activity() {
             elevation = dp(8).toFloat(); outlineSpotShadowColor = Palette.DARK.accent; outlineAmbientShadowColor = Palette.DARK.accent
             isClickable = true; contentDescription = "Speak"
             addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            setOnClickListener { when (sendIcon?.tag) { "stop" -> Conversation.stop(); "arrow" -> submit(); else -> voice() } }
+            setOnClickListener { when (sendIcon?.tag) { "stop" -> Conversation.stop(); "arrow" -> submit(it); else -> voice() } }
             pressFx()
         }
         bar.addView(attach, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -1942,22 +1944,23 @@ class MainActivity : Activity() {
         if (::body.isInitialized && body.paddingLeft != dp(gutterDp())) body.setPadding(dp(gutterDp()), body.paddingTop, dp(gutterDp()), body.paddingBottom)
     }
 
-    private fun submit() {
+    private fun submit(sent: View? = null) {
         val q = composerField.text.toString().trim()
         if (q.isEmpty() && pending.isEmpty()) return
+        val his = RealHand.typed(composerField, sent)   // typed and sent by his own hand? Without it the message goes, but no yes in it counts
         val media = pending.toList(); pending.clear(); showTray()
         composerField.setText("")
-        sendMessage(q, media = media)
+        sendMessage(q, media = media, byHand = his)
     }
 
-    private fun sendMessage(q: String, spoken: Boolean = false, media: List<Attach.Item> = emptyList()) {
+    private fun sendMessage(q: String, spoken: Boolean = false, media: List<Attach.Item> = emptyList(), byHand: Boolean = false) {
         if (tab != 0 && talkScreen == null) { tab = 0; render() }
         // a spoken question keeps the conversation going: once Atlas has finished answering aloud, it listens again
         // (not if you cut the answer off, left the app, or switched Keep Listening off)
         val again: (() -> Unit)? = if (spoken && Hear.handsFree(this)) ({
             body.postDelayed({ if (resumedNow && talkScreen != null && voiceInput == null && !Conversation.busy && !Voice.busy && talkTurns < 30) voice(followUp = true) }, 450)
         }) else null
-        Conversation.send(this, q, spoken, onSpoken = again, media = media)
+        Conversation.send(this, q, spoken, onSpoken = again, media = media, byHand = byHand)
         if (tab == 0) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -2466,7 +2469,7 @@ class MainActivity : Activity() {
         box.addView(field("Name (e.g. My Server)", name) { name = it })
         box.add(field("Address ending in /v1", base) { base = it }, 8)
         box.add(field("Model name", model) { model = it }, 8)
-        sheet(null, if (editing == null) "Add a Service" else editing.name, "Any service that speaks the OpenAI chat format, with tool calling. Its keys work like the others: Atlas switches between them when one runs out.",
+        sheet(null, if (editing == null) "Add a Service" else editing.name, "Any service that speaks the OpenAI chat format, with tool calling. Its keys work like the others: Atlas switches between them when one runs out.", wider = true,
             content = box, primaryLabel = "Save", onPrimary = {
                 val b = base.trim()
                 // Android lets Atlas use plain http:// only for 127.0.0.1 (network_security_config.xml): any other http://
@@ -2831,7 +2834,7 @@ class MainActivity : Activity() {
                 var typed = ""
                 val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 col.addView(field("ATLS-XXXX-XXXX-XXXX-XXXX-XXXX", "") { typed = it })
-                sheet(null, "Enter Your Link Code", "From Atlas on your other device: Me → Your Devices.", content = col, primaryLabel = "Link", onPrimary = {
+                sheet(null, "Enter Your Link Code", "From Atlas on your other device: Me → Your Devices.", content = col, wider = true, primaryLabel = "Link", onPrimary = {
                     if (Sync.link(this, typed)) { showBanner("Linked. Syncing…", DONE); render(keepScroll = true) }
                     else { keepSheet = true; showBanner("That code doesn't look right. Check it and try again.", MISS) }
                 }, secondaryLabel = "Cancel")
@@ -2867,7 +2870,7 @@ class MainActivity : Activity() {
                 background = rounded(if (dark) SURFACE2 else Color.parseColor(LIGHT_FIELD), 14, LINE); setPadding(dp(14), dp(12), dp(14), dp(12)); gravity = Gravity.CENTER
                 setTextIsSelectable(true)
             }, 6)
-            dv.add(switchRow(null, "Share My AI Keys", KeyShare.on(this)) { on -> KeyShare.set(applicationContext, on) }, 12)
+            dv.add(switchRow(null, "Share My AI Keys", KeyShare.on(this), wider = true) { on -> KeyShare.set(applicationContext, on) }, 12)
             dv.add(text("Your AI keys go to your PC too, inside the encrypted sync (scrambled with your link code; the cloud can't read them). Turn it on on both devices.", 13f, MUTED), 4)
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(secondary("Copy Code") { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Atlas link code", code)); showBanner("Copied") }, LinearLayout.LayoutParams(0, WRAP, 1f))
