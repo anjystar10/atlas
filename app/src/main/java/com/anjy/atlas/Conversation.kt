@@ -296,6 +296,7 @@ object Conversation {
         val mine = ++gen
         val say = if (spoken || Store.read(app) { it.settings.speakReplies }) Voice.Reply(app, times = VoiceTimes.reply(spoken)) else null
         saying = say; reply.voice = say
+        if (say != null) LocalVoice.getReady(app)   // a voice on the phone loads while the AI writes, also for a question that was typed
         changed()
         job = scope.launch {
             try {
@@ -472,7 +473,7 @@ ${Tools.logContext(ctx)}
             val system = withContext(Dispatchers.IO) { systemPrompt(ctx, spoken, brief) } + saidMeanwhile(heard, newFrom)
             newFrom = heard.size
             asks = Situation.mayAsk()
-            val turn = try { callWithKeys(ctx, p, session) { writing.begin(); session.onText = writing::more; session.call(system) } } catch (sw: KeyRouter.SwitchService) {
+            val turn = try { callWithKeys(ctx, p, session) { writing.begin(); session.onText = writing::more; session.onThinking = { say?.thinking() }; Thinking.prepare(ctx, session, spoken); session.call(system) } } catch (sw: KeyRouter.SwitchService) {
                 // carry on with the next service; it hears what was already done so nothing is repeated
                 if (!tried.add(sw.to.id)) throw Gemini.Failure(sw.message ?: "All your keys have run out for now.")
                 p = sw.to; reply.source = p.name

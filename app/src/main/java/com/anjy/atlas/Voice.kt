@@ -197,6 +197,8 @@ object Voice {
         }
         private fun letGo() { if (link.getAndSet(false)) Link.setActive(false) }
 
+        /** The AI is thinking. */
+        fun thinking() { times?.thinking() }
         /** The answer as far as it's written. */
         @Synchronized fun feed(raw: String) {
             if (dead) return

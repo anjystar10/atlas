@@ -69,6 +69,31 @@ class SseTest {
     @Test fun aServiceThatCantStreamIsAskedAgainWithoutIt() = Server(5, "application/json|400" to listOf("""{"error":{"message":"stream is not supported with tools"}}"""), "application/json" to listOf("""{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}""")).use { s ->
         val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.onText = {}; assertEquals("Hi.", o.call("sys").text); assertFalse(s.asked[1].second.has("stream"))
     }
+    @Test fun thinkingIsNeverTheAnswer() {
+        fun run(bare: Boolean, vararg ev: String): Triple<List<String>, Int, Pair<String, List<String>>> = Server(5, SSE to ev.toList() + oa("{}", "\"stop\"")).use { s ->
+            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val seen = mutableListOf<String>(); var thought = 0; val learned = mutableListOf<String>()
+            o.bare = bare; o.learned = { learned.add(it) }; o.onText = { seen.add(it) }; o.onThinking = { thought++ }; Triple(seen, thought, o.call("sys").text to learned) }
+        // in a field of its own (NVIDIA; OpenRouter)
+        run(false, oa("""{"reasoning_content":"He wants the time."}"""), oa("""{"reasoning":"Hm.","reasoning_details":[{"type":"reasoning.text","text":"Hm."}]}"""), oa("""{"content":"It is five."}""")).let { assertEquals(listOf("It is five."), it.first); assertEquals(2, it.second); assertEquals("It is five.", it.third.first) }
+        // in the text, the tags cut anywhere
+        run(false, oa("""{"content":"<thi"}"""), oa("""{"content":"nk>He wants. The time</th"}"""), oa("""{"content":"ink>\n\nIt is"}"""), oa("""{"content":" five."}""")).let { assertEquals(listOf("It is", "It is five."), it.first); assertEquals("It is five.", it.third.first) }
+        // only the closing tag: seen once, and from then on nothing counts before it
+        assertEquals(listOf("bare"), run(false, oa("""{"content":"He wants. "}"""), oa("""{"content":"</think>It is five."}""")).also { assertEquals("It is five.", it.third.first) }.third.second)
+        run(true, oa("""{"content":"He wants. "}"""), oa("""{"content":"</think>It is five."}""")).let { assertEquals(listOf("It is five."), it.first); assertEquals(1, it.second) }
+        run(true, oa("""{"content":"It is five."}""")).let { assertEquals("this time it didn't think", "It is five.", it.third.first) }
+        assertEquals("a < b", Thinking.answer("a < b", over = false)); assertEquals("a ", Thinking.answer("a <th", over = false)); assertEquals("a <b", Thinking.answer("a <b", over = false))
+    }
+    @Test fun leastThinkingOnlyWhereItIsDocumented() {
+        assertEquals("""{"reasoning":{"effort":"none"}}""", Thinking.least("https://openrouter.ai/api/v1", "nvidia/nemotron-3-ultra-550b-a55b").toString())
+        assertEquals("""{"chat_template_kwargs":{"enable_thinking":false}}""", Thinking.least("https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-ultra-550b-a55b").toString())
+        for (b in listOf("https://integrate.api.nvidia.com/v1" to "meta/llama", "https://my.host/v1" to "nvidia/nemotron-3-ultra", "https://openrouter.ai.evil.com/v1" to "x", "" to "x")) assertNull(Thinking.least(b.first, b.second))
+        // refused: once more without it, and it's remembered; the reply never fails over it
+        Server(5, "application/json|400" to listOf("""{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}"""), SSE to listOf(oa("""{"content":"Hi."}""", "\"stop\"")), SSE to listOf(oa("""{"content":"Yes."}""", "\"stop\""))).use { s ->
+            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val learned = mutableListOf<String>(); o.learned = { learned.add(it) }; o.less = Thinking.least("https://openrouter.ai/api/v1", "m"); o.onText = {}
+            assertEquals("Hi.", o.call("sys").text); assertEquals("Yes.", o.call("sys").text); assertEquals(listOf("no"), learned)
+            assertEquals(listOf(true, false, false), s.asked.map { it.second.has("reasoning") })
+        }
+    }
     private fun cl(j: String) = "event: x\n" + ev(j)
     @Test fun claude() = Server(5, SSE to listOf(cl("""{"type":"message_start","message":{"content":[]}}"""), cl("""{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"""), cl("""{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SG"}}"""),
         cl("""{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"""), cl("""{"type":"ping"}"""), cl("""{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"One "}}"""), cl("""{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"moment."}}"""),

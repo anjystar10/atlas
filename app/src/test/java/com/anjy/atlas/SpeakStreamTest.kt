@@ -145,8 +145,10 @@ class SpeakStreamTest {
     @Test fun timesOfAReply() {
         var t = 1000L; val r = VoiceTimes.Round(1300, 600, 1000) { t }; assertNull(r.numbers())
         t = 1900; r.words(); t = 2100; r.sentence(); r.asked(); t = 2800; r.audio(); t = 2900; r.sound(); t = 9000; r.sound(); r.asked(); r.gap(120)
-        assertEquals("1300,600,900,200,700,100,120,2", r.numbers())
+        assertEquals("1300,600,900,200,700,100,120,2,0", r.numbers())
         assertTrue(VoiceTimes.line(r.numbers())!!.startsWith("Last spoken reply: Atlas began 3.8 s after you stopped talking (making sure you'd finished 1.3 s, writing it down 0.6 s,"))
+        t = 1000; val th = VoiceTimes.Round(-1, -1, 1000) { t }; t = 1500; th.thinking(); t = 2000; th.thinking(); t = 5500; th.words(); th.sentence(); th.asked(); th.thinking(); t = 6000; th.audio(); th.sound()
+        assertEquals("-1,-1,4500,0,500,0,0,1,4000", th.numbers()); assertTrue(VoiceTimes.line(th.numbers())!!.endsWith(" 4.0 s of the AI's part was thinking."))
         assertNull(VoiceTimes.line("")); assertNull(VoiceTimes.line("x,1"))
     }
 
@@ -165,8 +167,14 @@ class SpeakStreamTest {
         var audio = 0L; parts.forEach { _ -> val b = got.take(); if (audio == 0L) audio = now(); out.drain(); Thread.sleep(PLAYER); out.play(rate, 1f, b) }
         return Times(words - t0, whole - t0, audio - t0, out.firstAt - t0, out.gap, v.asked.size)
     }
-    private fun after(answer: String, kind: SpeakKind, whole: Boolean = false): Times {
-        val t0 = now(); val r = Run(kind, Voice1(66, FIRST, FASTER, whole)); var words = 0L
+    /** A voice on the phone (Fable, Daniel…), 0.12.6: the whole answer, then the same, but its first piece was short. [load]: ms to load it first. */
+    private fun beforeOnPhone(answer: String, load: Long): Times {
+        val t0 = now(); val v = Voice1(66, 20 + load, ON_PHONE, whole = true); val out = Loud(); var words = 0L
+        write(answer) { if (words == 0L) words = now() }; val whole = now(); v.make(OLD_FIRST) { out.play(rate, 1f, it) }
+        return Times(words - t0, whole - t0, out.firstAt - t0, out.firstAt - t0, 0, 1)
+    }
+    private fun after(answer: String, kind: SpeakKind, whole: Boolean = false, first: Long = FIRST, faster: Int = FASTER): Times {
+        val t0 = now(); val r = Run(kind, Voice1(66, first, faster, whole)); var words = 0L
         write(answer) { if (words == 0L) words = now(); r.s.feed(it) }; r.s.end(answer); r.tell.finished(120)
         assertEquals(bare(answer), bare(r.heard)); assertEquals(1, r.tell.dones.get())
         return Times(words - t0, r.tell.words - t0, r.tell.audio - t0, r.out.firstAt - t0, maxOf(r.out.gap, r.tell.gap), r.voice.asked.size)
@@ -176,12 +184,15 @@ class SpeakStreamTest {
         val long = "It's five past six. " + (1..14).joinToString(" ") { "Here is one more thing that is worth knowing about today, number $it." }
         val list = java.util.concurrent.ConcurrentHashMap<String, Times>()
         listOf<Pair<String, () -> Times>>("short, 0.12.6" to { before(short) }, "short, Gemini now" to { after(short, SpeakKind.GEMINI) }, "short, laptop now" to { after(short, SpeakKind.LAPTOP, true) },
+            "short, on this phone, warm, 0.12.6" to { beforeOnPhone(short, 0) }, "short, on this phone, warm now" to { after(short, SpeakKind.PHONE, true, 20, ON_PHONE) },
+            "short, on this phone, cold, 0.12.6" to { beforeOnPhone(short, LOAD) }, "short, on this phone, loaded while the AI writes now" to { after(short, SpeakKind.PHONE, true, 20, ON_PHONE) },
             "long, 0.12.6" to { before(long) }, "long, Gemini now" to { after(long, SpeakKind.GEMINI) }, "long, laptop now" to { after(long, SpeakKind.LAPTOP, true) })
             .map { (n, f) -> thread { try { list[n] = f() } catch (e: Throwable) { e.printStackTrace() } } }.forEach { it.join() }
         list.toSortedMap().forEach { (n, t) -> SpeakStreamTest.note("SIMULATED $n: first AI words ${t.words} ms, can start speaking ${t.sentence} ms, first audio ${t.audio} ms, FIRST SOUND ${t.sound} ms, longest gap ${t.gap} ms, ${t.requests} speech requests") }
         val was = list["short, 0.12.6"]!!; val g = list["short, Gemini now"]!!; val l = list["short, laptop now"]!!
         assertTrue("first sound ${g.sound}", g.sound < THINK + 1300); assertTrue("was ${was.sound}", g.sound < was.sound / 2); assertTrue("laptop ${l.sound}", l.sound < was.sound * 0.7)
         assertTrue("requests ${g.requests}", g.requests <= was.requests + 1)
+        val f = list["short, on this phone, warm now"]!!; assertTrue("on the phone ${f.sound}", f.sound < list["short, on this phone, warm, 0.12.6"]!!.sound); assertTrue("gap ${f.gap}", f.gap < 150)
         val longWas = list["long, 0.12.6"]!!; val longNow = list["long, Gemini now"]!!
         assertTrue("it had gaps: ${longWas.gap}", longWas.gap > 1000); assertTrue("gap ${longNow.gap}", longNow.gap < 150); assertTrue("laptop gap ${list["long, laptop now"]!!.gap}", list["long, laptop now"]!!.gap < 150)
         assertTrue("requests ${longNow.requests}", longNow.requests <= longWas.requests + 1)
@@ -191,5 +202,7 @@ class SpeakStreamTest {
         fun note(s: String) = synchronized(this) { java.io.File("build").mkdirs(); java.io.File("build/measured.txt").appendText(s + "\n") }
         /** Made-up but ordinary speeds: they're the same for both. */
         private const val THINK = 900L; private const val PER_S = 400L; private const val FIRST = 500L; private const val FASTER = 4; private const val PLAYER = 60L
+        /** A voice on the phone, by R21's measurements on a phone-class processor: speech made 6 times faster than it plays, loaded in 0.6 s. */
+        private const val ON_PHONE = 6; private const val LOAD = 600L; private const val OLD_FIRST = "Your first meeting is at nine with the design team."
     }
 }

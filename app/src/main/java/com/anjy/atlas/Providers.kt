@@ -356,6 +356,8 @@ object Providers {
         abstract fun results(results: List<Pair<Gemini.Call, String>>)
         /** The words of this round so far, each time there are more (on the network's thread). Null: the answer comes in one go. */
         var onText: ((String) -> Unit)? = null
+        /** It is thinking, not answering yet. */
+        var onThinking: (() -> Unit)? = null
         /** [body] sent so that its words come as they're written ([onText]), put together in [into]. */
         protected fun written(url: String, headers: Map<String, String>, body: JSONObject, service: String, into: Sse.Answer): JSONObject {
             val tell = onText ?: return post(url, headers, body, service)
@@ -363,7 +365,8 @@ object Providers {
                 ask(url, headers, JSONObject(body.toString()).put("stream", true), service, 120_000) { d ->
                     if (d.trim() == "[DONE]") { (into as? Sse.OpenAi)?.done(); return@ask }
                     val e = try { JSONObject(d) } catch (_: Exception) { return@ask }
-                    val had = into.text.length; into.add(e); if (into.text.length > had) tell(into.text)
+                    val had = into.text; into.add(e)
+                    if (into.text != had && into.text.isNotEmpty()) tell(into.text) else if (into.text.isEmpty() && (into as? Sse.OpenAi)?.thinking == true) onThinking?.invoke()
                 }
             } catch (f: Gemini.Failure) {
                 // a service that can't send it bit by bit
@@ -422,7 +425,7 @@ object Providers {
         override fun results(results: List<Pair<Gemini.Call, String>>) { contents.add(Gemini.toolResults(results)) }
     }
 
-    class OpenAiSession(override var key: String, private val model: String, private val base: String, private val p: Provider,
+    class OpenAiSession(override var key: String, internal val model: String, internal val base: String, private val p: Provider,
                         history: List<Pair<Boolean, String>>, user: String, media: List<Media> = emptyList(),
                         private val tools: JSONArray = Tools.declarations) : Session() {
         private val messages = ArrayList<JSONObject>().apply {
@@ -436,6 +439,8 @@ object Providers {
                 add(JSONObject().put("role", "user").put("content", parts))
             }
         }
+        /** Fields that ask for the least thinking ([Thinking.least]), and what this model turned out to be like ("no": it refuses them; "bare": [Thinking.answer]). */
+        internal var less: JSONObject? = null; internal var bare = false; internal var learned: ((String) -> Unit)? = null
         override fun call(system: String): Gemini.Turn {
             if (base.isEmpty()) throw Gemini.Failure("Set the address of your service in Me.")
             if (model.isBlank()) throw Gemini.Failure("Choose a model for ${p.name} in Me.")
@@ -446,11 +451,18 @@ object Providers {
             if (p.id == "openai" && model.startsWith("gpt-6")) body.put("reasoning_effort", "none")
             val headers = mutableMapOf("Authorization" to "Bearer $key")
             if (p.id == "openrouter") { headers["HTTP-Referer"] = "https://github.com/anjystar10/atlas"; headers["X-Title"] = "Atlas" }
-            val r = written("$base/chat/completions", headers, body, p.name, Sse.OpenAi())
-            bodyError(p.name, r, listOf(key))?.let { throw it }
+            fun ask(b: JSONObject) = written("$base/chat/completions", headers, b, p.name, Sse.OpenAi(bare)).also { r -> bodyError(p.name, r, listOf(key))?.let { throw it } }
+            val want = less
+            val r = if (want == null) ask(body) else try { ask(JSONObject(body.toString()).also { b -> want.keys().forEach { b.put(it, want.get(it)) } }) } catch (f: Gemini.Failure) {
+                // it may not do without thinking: once more as it likes, and from then on
+                if ((f.code != 400 && f.code != 422) || KeyRouter.keyProblem(f.message)) throw f
+                ask(body).also { less = null; learned?.invoke("no") }
+            }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
-            val text = if (m.isNull("content")) "" else m.optString("content", "")
+            val said = if (m.isNull("content")) "" else m.optString("content", "")
+            if (!bare && Thinking.isBare(said)) { bare = true; learned?.invoke("bare") }
+            val text = Thinking.answer(said)
             val calls = mutableListOf<Gemini.Call>()
             m.optJSONArray("tool_calls")?.let { a ->
                 for (i in 0 until a.length()) {

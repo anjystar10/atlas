@@ -60,7 +60,13 @@ object Sse {
         }
     }
 
-    class OpenAi : Answer() {
+    /** [bare]: see [Thinking.answer]. */
+    class OpenAi(private val bare: Boolean = false) : Answer() {
+        private val raw = StringBuilder()
+        /** The AI's thinking has come, in a field of its own or in the text. */
+        var thinking = false; private set
+        /** Its words with everything in them, for [Thinking.isBare]. */
+        val all get() = raw.toString()
         private val calls = ArrayList<JSONObject>(); private var finish = ""; private var refusal: JSONObject? = null
         override fun add(e: JSONObject) {
             if (e.has("error") && !e.isNull("error")) { refusal = e; over = true; return }
@@ -68,7 +74,12 @@ object Sse {
             if (c.optJSONObject("error") != null) { refusal = e; over = true; return }
             if (!c.isNull("finish_reason") && c.optString("finish_reason").isNotEmpty()) { finish = c.optString("finish_reason"); over = true }
             val d = c.optJSONObject("delta") ?: return
-            if (!d.isNull("content")) words.append(d.optString("content"))
+            if (THOUGHTS.any { k -> !d.isNull(k) && d.optString(k).let { it.isNotEmpty() && it != "[]" } }) thinking = true   // OpenRouter, NVIDIA; never the answer
+            if (!d.isNull("content") && d.optString("content").isNotEmpty()) {
+                raw.append(d.optString("content")); val t = Thinking.answer(raw.toString(), bare, over = false)
+                if (t.isEmpty()) thinking = true
+                words.setLength(0); words.append(t)
+            }
             val tc = d.optJSONArray("tool_calls") ?: return
             for (i in 0 until tc.length()) {
                 val t = tc.optJSONObject(i) ?: continue; val id = if (t.isNull("id")) "" else t.optString("id")
@@ -85,8 +96,10 @@ object Sse {
         }
         fun done() { over = true }
         override fun whole(): JSONObject = refusal ?: JSONObject().put("choices", JSONArray().put(JSONObject().put("finish_reason", finish)
-            .put("message", JSONObject().put("role", "assistant").put("content", text).apply { if (calls.isNotEmpty()) put("tool_calls", JSONArray(calls)) })))
+            .put("message", JSONObject().put("role", "assistant").put("content", raw.toString()).apply { if (calls.isNotEmpty()) put("tool_calls", JSONArray(calls)) })))
     }
+
+    private val THOUGHTS = listOf("reasoning_content", "reasoning", "reasoning_details")
 
     class Claude : Answer() {
         private val blocks = java.util.TreeMap<Int, JSONObject>(); private val inputs = HashMap<Int, StringBuilder>(); private var stop = ""

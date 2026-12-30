@@ -29,6 +29,9 @@ object VoiceTimes {
     class Round(private val quiet: Long, private val writing: Long, private val from: Long, private val clock: () -> Long) {
         private val at = LongArray(5) { -1 }; private var gap = 0L; private var asks = 0
         @Synchronized private fun mark(i: Int) { if (at[i] < 0) at[i] = clock() }
+        /** The AI began to think instead of answering. */
+        fun thinking() { synchronized(this) { if (thought < 0 && at[0] < 0) thought = clock() } }
+        private var thought = -1L
         /** The AI's first words; the first sentence is whole; the voice's first sound arrived; it could be heard. */
         fun words() = mark(0)
         fun sentence() = mark(1)
@@ -37,23 +40,23 @@ object VoiceTimes {
         fun sound() = mark(4)
         @Synchronized fun gap(ms: Long) { gap = maxOf(gap, ms) }
 
-        /** quiet, writing, AI, sentence, voice (asked for and made), start, longest gap, requests; -1: not known. Null when nothing was heard. */
+        /** quiet, writing, AI, sentence, voice (asked for and made), start, longest gap, requests, and how much of the AI's part it was seen thinking; -1: not known. Null when nothing was heard. */
         @Synchronized fun numbers(): String? {
             if (at[4] < 0) return null
             var last = from; val parts = LongArray(5)
             for (i in 0 until 5) { val t = if (at[i] < 0) last else maxOf(last, at[i]); parts[i] = t - last; last = t }
-            return listOf(quiet, writing, parts[0], parts[1], parts[2] + parts[3], parts[4], gap, asks.toLong()).joinToString(",")
+            return listOf(quiet, writing, parts[0], parts[1], parts[2] + parts[3], parts[4], gap, asks.toLong(), if (thought < 0) 0L else maxOf(0L, maxOf(from, at[0]) - maxOf(from, thought))).joinToString(",")
         }
     }
     fun keep(ctx: Context, r: Round) { r.numbers()?.let { Store.putString(ctx, KEY, it) } }
 
     /** The last reply's times as one plain line, or null. The same words as the PC's timesLine (tools/voice-stream.json). */
     fun line(saved: String?): String? {
-        val n = saved?.split(",")?.map { it.toLongOrNull() ?: return null }?.takeIf { it.size == 8 } ?: return null
-        return line(n[0], n[1], n[2], n[3], n[4] + n[5], n[6])
+        val n = saved?.split(",")?.map { it.toLongOrNull() ?: return null }?.takeIf { it.size >= 8 } ?: return null
+        return line(n[0], n[1], n[2], n[3], n[4] + n[5], n[6]) + (n.getOrNull(8)?.takeIf { it >= 100 }?.let { " ${s(it)} of the AI's part was thinking." } ?: "")
     }
+    private fun s(ms: Long) = java.math.BigDecimal(maxOf(0, ms) / 1000.0).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString() + " s"
     fun line(quiet: Long, writing: Long, ai: Long, sentence: Long, voice: Long, gap: Long): String {
-        fun s(ms: Long) = java.math.BigDecimal(maxOf(0, ms) / 1000.0).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString() + " s"
         val spoke = quiet >= 0 && writing >= 0
         return "Last spoken reply: Atlas began ${s((if (spoke) quiet + writing else 0) + ai + sentence + voice)} after you ${if (spoke) "stopped talking" else "sent it"} (" +
             (if (spoke) "making sure you'd finished ${s(quiet)}, writing it down ${s(writing)}, " else "") + "the AI's first words ${s(ai)}, its first sentence ${s(sentence)}, the voice ${s(voice)}). Longest gap while talking: ${s(gap)}."
