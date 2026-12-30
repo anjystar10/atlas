@@ -2528,7 +2528,7 @@ class MainActivity : Activity() {
         brain.add(kr, 10)
         if (shown.id == "custom") brain.add(settingRow("Address", Providers.baseUrl(this, shown).ifEmpty { "Not set" }) {
             var v = Providers.baseUrl(this, shown)
-            sheet(null, "Service Address", "The OpenAI-compatible address, ending in /v1 (for example https://api.example.com/v1).", content = field("https://…/v1", v) { v = it }, primaryLabel = "Save", onPrimary = {
+            sheet(null, "Service Address", "The OpenAI-compatible address, ending in /v1 (for example https://api.example.com/v1).", content = field("https://…/v1", v) { v = it }, wider = true, primaryLabel = "Save", onPrimary = {
                 Store.putString(this, "base_custom", v.trim()); render(keepScroll = true)
             }, secondaryLabel = "Cancel")
         }, 10)
@@ -2826,7 +2826,7 @@ class MainActivity : Activity() {
             dv.add(text("Link Atlas on your PC and they share everything: reminders, memories, the Log and your conversation. It's encrypted with a private code before it leaves either device.", 14f, MUTED), 6)
             // the saved link code is there but couldn't be unlocked (Secrets.kt): it's kept until a code is entered again
             if (Secrets.codeUnreadable(this)) dv.add(text("Atlas couldn't unlock the saved link code. Enter it again with I Have a Code (Atlas on your other device shows it under Me → Your Devices).", 13f, WARM), 6)
-            dv.add(primary("Link a New Device") {
+            dv.add(RealHand.guard(primary("Link a New Device") {}) {
                 val c = Sync.newCode(); Sync.link(this, c)
                 showBanner("Linked. Enter this code on your PC.", DONE); render(keepScroll = true)
             }, 14)

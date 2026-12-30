@@ -51,7 +51,7 @@ class HandOnDevice : Instrumentation() {
         val home = startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         SystemClock.sleep(5000)
         fun views(a: Activity): List<TextView> { val l = mutableListOf<TextView>(); fun go(v: View) { if (v is TextView && v.isShown) l.add(v); if (v is ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(a.window.decorView); return l }
-        fun allow(): Pair<Float, Float>? { fun at() = main { views(home).firstOrNull { it.text.toString() == "Allow" }?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, -v.height, v.width, v.height * 5), true); val p = IntArray(2); v.getLocationOnScreen(p); p[0] + v.width / 2f to p[1] + v.height / 2f } }
+        fun allow(on: Activity = home): Pair<Float, Float>? { fun at() = main { views(on).firstOrNull { it.text.toString() == "Allow" }?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, -v.height, v.width, v.height * 5), true); val p = IntArray(2); v.getLocationOnScreen(p); p[0] + v.width / 2f to p[1] + v.height / 2f } }
             at(); SystemClock.sleep(2000); return at() }
         fun fresh(id: String): Pair<Float, Float> { put(ask(id, "Say yes to $id")); main { home.refreshPage() }; return allow() ?: throw AssertionError("no Allow on Home") }
         val who = if (tool) "a tool" else "another app"
@@ -79,11 +79,14 @@ class HandOnDevice : Instrumentation() {
         // his own finger: the emulator's real touch screen, from tools/hand-device.sh
         val again = startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "home").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity; SystemClock.sleep(4000)
         put(ask("hand-f", "Say yes to the finger")); main { again.refreshPage() }; SystemClock.sleep(2500)
-        val f = main { views(again).firstOrNull { it.text.toString() == "Allow" }?.let { v -> val p = IntArray(2); v.getLocationOnScreen(p); p[0] + v.width / 2 to p[1] + v.height / 2 } } ?: throw AssertionError("no Allow for the finger")
-        Log.i("HandOnDevice", "TOUCH ${f.first} ${f.second}"); for (i in 1..40) { if (state("hand-f") != "waits") break; SystemClock.sleep(500) }
-        check("his own finger allows it", state("hand-f") == "allowed", state("hand-f"))
+        val f = allow(again) ?: throw AssertionError("no Allow for the finger"); val (w0, h0) = main { again.window.decorView.let { it.width to it.height } }
+        // whose touch Atlas takes it for is noted, and still judged by the real rule (null)
+        var came = "no touch came"; RealHand.standIn = { e -> came = "touch at ${e.rawX.toInt()} ${e.rawY.toInt()}, flags ${e.flags}, device ${e.deviceId} ${e.device?.name} virtual ${e.device?.isVirtual}"; null }
+        fun wait(n: Int) { for (i in 1..n) { if (state("hand-f") != "waits") break; SystemClock.sleep(500) } }
+        Log.i("HandOnDevice", "TOUCH ${f.first.toInt()} ${f.second.toInt()}"); wait(40)
+        check("his own finger allows it", state("hand-f") == "allowed", "${state("hand-f")}; Allow at $f of $w0 x $h0; $came; keyboard focus ${main { again.hasWindowFocus() }}"); RealHand.standIn = null
         if (tool) {   // a screen reader's press, and then his PIN
-            put(ask("hand-g", "Say yes with the PIN")); main { again.refreshPage() }; SystemClock.sleep(2500); val p = outside(HANDS, "click", "Allow"); SystemClock.sleep(1500)
+            put(ask("hand-g", "Say yes with the PIN")); main { again.refreshPage() }; allow(again); val p = outside(HANDS, "click", "Allow"); SystemClock.sleep(1500)
             check("before the PIN nothing is allowed", state("hand-g") == "waits", state("hand-g")); Log.i("HandOnDevice", "PIN"); for (i in 1..40) { if (state("hand-g") != "waits") break; SystemClock.sleep(500) }
             check("with a screen reader, his PIN allows it", state("hand-g") == "allowed", "$p ${state("hand-g")}")
         }
