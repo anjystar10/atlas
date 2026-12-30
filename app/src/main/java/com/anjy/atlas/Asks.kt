@@ -28,6 +28,18 @@ object Asks {
     private val FOLLOWS = Regex("""^(?:and|also|what about|how about|same|now|then|the|this|that|him|her|them|it)\b""")
     private val ENDS_ASKING = Regex("""[?？؟]\s*$""")
 
+    /** Behind a question, spoken without its comma ("why is it still open close it"): money, trade and sending words count anywhere … */
+    private val RISKY = Regex("""\b(?:send|text|email|forward|wire|pay|transfer|buy|sell|cancel|flatten|withdraw|deposit|refund|sending|paying|buying|selling|cancell?ing|closing|closed|cancell?ed|(?:close|order|book|message|trade|post|dm|call) (?:it|that|this|them|him|her|me|my|the|all|both|everything|one|two|\d+))\b""")
+    /** … unless it asks how, whether he should, or what was; and "the last email" is a thing, not a request (R34-R19). */
+    private val WONDERS = Regex("""\b(?:how (?:do|does|did|can|could|would|should|to)|did (?:i|we|you|he|she|it|they|my|the|\w+)|should (?:i|we)|what happens (?:if|when)|what does)\b""")
+    private val THING = Regex("""\b(?:the|my|a|an|any|no|your|his|her|their|this|that|last|latest|next|new|first|which|what) (?:(?:last|latest|next|new|first|other|same) )?(?:email|text|transfer|refund|deposit|pay|order|trade|message|post|call)\b""")
+    /** "Say yes to Bob", "write a message to Bob": words for someone else. */
+    private val FOR_OTHERS = Regex("""\bsay\b.*\bto (?!me\b|us\b)\p{L}|\b(?:write|draft|compose)\b.*\b(?:message|text|email|reply|note|dm|letter)\b.*\bto (?!me\b|us\b)\p{L}""")
+    /** A price, the news, a sum, the best of something: a question without a question word. */
+    private val LOOKUP = Regex("""\bprices?(?: (?:now|today|right now|please))?[?.!]*$|^(?:the |any )?(?:(?:latest|today's|todays) )?news(?: today| please)?[?.!]*$|^(?:the |what's the )?best\b.*\b(?:in|for|near|around)\b""")
+    private val SUM = Regex("""^\s*(?:what'?s |what is )?[$£€₦(]?\s*\d[\d.,%)]*(?:\s*(?:of|plus|minus|times|divided by|x|[-+*×/÷^])\s*[$£€₦(]?\s*\d[\d.,%)]*)+\s*[=?]*\s*$""", RegexOption.IGNORE_CASE)
+    private val TRADES = Regex("""\b(?:trades?|positions?|orders?)\b""")
+
     /** Does [text] ask for something to be done? [before]: his message before it, for one that only follows it up. */
     fun action(text: String, before: String = ""): Boolean {
         val t = text.lowercase().replace(QUOTE, "'").replace(OTHER, " ").replace(SPACE, " ").trim(); if (t.isEmpty()) return true
@@ -38,9 +50,14 @@ object Asks {
         val first = parts.firstOrNull() ?: t; val bare = first.replace(LEAD, "").ifEmpty { first }
         if (parts.withIndex().any { (i, p) -> (i > 0 || !ASKS.containsMatchIn(p) || LEAD.containsMatchIn(p)) && acts(p) }) return true
         if (ASKED.containsMatchIn(first) && ANYWHERE.containsMatchIn(t) && !TELLS.containsMatchIn(bare)) return true
+        if ((!WONDERS.containsMatchIn(t) && RISKY.containsMatchIn(t.replace(THING, " "))) || FOR_OTHERS.containsMatchIn(t)) return true
+        // "one more?", "es?", "Tunde?"
+        if (before.isNotEmpty() && t.split(' ').size <= 3 && !ASKS.containsMatchIn(bare) && !TELLS.containsMatchIn(bare) && !CHAT.containsMatchIn(t) && action(before)) return true
         if (before.isNotEmpty() && t.split(' ').size <= 5 && FOLLOWS.containsMatchIn(t) && action(before)) return true
         if (listOf(first, bare).any { ASKS.containsMatchIn(it) || TELLS.containsMatchIn(it) } || ASKED.containsMatchIn(first)) return false
         if (ANYWHERE.containsMatchIn(t)) return true
+        if (LOOKUP.containsMatchIn(t) || SUM.containsMatchIn(text)) return false
+        if (CHAT.containsMatchIn(t) && TRADES.containsMatchIn(t)) return true   // "I'm done with this trade"
         return !(CHAT.containsMatchIn(t) || ENDS_ASKING.containsMatchIn(t))
     }
 
@@ -48,12 +65,42 @@ object Asks {
     private val LOOKS = Regex("""^(?:read_\w+|list_\w+|web_search|look_at_screen|whats_around|wait|trade_(?:accounts?|quote|history)|about_atlas|self_status|check_updates|calendar_events|find_contact|get_location|messages_recent|email_(?:list|read|search)|file_(?:read|search)|workspace_(?:list|read)|say)$""")
     fun changes(tool: String) = !LOOKS.containsMatchIn(tool)
 
+    /** For the AI, with every request: what it writes before a tool call may never reach him (R34-R21). */
+    const val TOOL_LINE = "What you write before a tool call in the same turn may not reach the user. Put every warning, question or result they need to know into your finished reply."
+    private val RISK = Regex("""\b(?:delet|eras|remov|wip|overwrit|uninstall|trash|empt)\w*""")
+    private val AHEAD = Regex("""\b(?:will|would|going to|can'?t be undone|cannot be undone|careful|warning|beware|permanent\w*|irreversible|risks?|lose|costs?|fees?|charged?)\b|'ll\b""")
+    private val COMING = Regex("""\b(?:will|would|going to|can'?t|cannot)\b|'ll\b""")
+    /**
+     * A warning about deleting or money among the words before a tool call that he was not given ([wrote], of which [said] was), to be put under the
+     * finished [reply]; "" when there is none, or the reply says it itself. Never a claim that something was done.
+     */
+    fun lostWarning(wrote: String, said: String, reply: String): String {
+        fun has(where: String, s: String) = plain(s) in plain(where)
+        val lost = Speech.sentences(wrote).filter { s -> val p = plain(s)
+            (RISK.containsMatchIn(p) || Claims.MONEY.containsMatchIn(p)) && AHEAD.containsMatchIn(p) && (!Claims.claims(s) || COMING.containsMatchIn(p)) && !has(said, s) && !has(reply, s) }
+        return if (lost.isEmpty()) "" else "**Before I did this:** " + lost.take(2).joinToString(" ").take(300)
+    }
+
     private val NEUTRAL = Regex("""^(?:on it|right away|at once|one moment|just a moment|a moment|one second|just a second|give me a (?:moment|second|minute)|working on it|let me (?:check|look|see)|i'll (?:check|look|see to it|get on it|do (?:it|that)(?: now)?|have a look)|very good|certainly|of course|understood|sure|okay|ok|will do)(?:[, ]+(?:sir|please|now|for you|right away))*[.!…]+$""")
     private val PLANS = Regex("""^(?:let me|i'll|i will|i'm going to|i am going to|going to|i need to|first,? (?:let me|i'll))\b""")
     private val OPENING = Regex("""^\s*[^.!…\n]{1,40}[.!…]+(?=\s)"""); private val SIGNS = Regex("""[?？؟\n|]""")
     private fun plain(s: String) = s.lowercase().replace(QUOTE, "'").replace(Regex("[*_]"), "").trim()
     /** Of the words so far in a reply to an action: a first line that says nothing yet ("On it."), or "". */
     fun neutralStart(text: String): String = OPENING.find(text)?.value?.trim()?.takeIf { NEUTRAL.containsMatchIn(plain(it)) } ?: ""
-    /** The words before a tool call in such a reply that may be said while it runs: only what Atlas is about to do. */
-    fun planOnly(text: String): String = Speech.sentences(text).takeWhile { s -> val p = plain(s); !SIGNS.containsMatchIn(s) && !Claims.claims(s) && (NEUTRAL.containsMatchIn(p) || PLANS.containsMatchIn(p)) }.joinToString(" ")
+    private val CUT = Regex(""",|\s-+\s|\s*[–—]|\s+and\b""", RegexOption.IGNORE_CASE)
+    /**
+     * The words before a tool call in such a reply that may be said while it runs: only what Atlas is about to do, up to the first comma, dash or "and",
+     * since a result may stand behind it ("I'll send it now — Bob has it.": R34-R20).
+     */
+    fun planOnly(text: String): String {
+        val out = mutableListOf<String>()
+        for (s in Speech.sentences(text)) {
+            if (SIGNS.containsMatchIn(s)) break
+            if (NEUTRAL.containsMatchIn(plain(s))) { out.add(s); continue }
+            val cut = CUT.find(s)?.range?.first; val part = if (cut == null) s else s.substring(0, cut).trimEnd() + "."
+            if (!PLANS.containsMatchIn(plain(part)) || part.split(SPACE).size < 3 || Claims.claims(part)) break
+            out.add(part); if (cut != null) break
+        }
+        return out.joinToString(" ")
+    }
 }
