@@ -91,8 +91,9 @@ test('on real Windows', { skip }, async (t) => {
   const account = (r, under, over, came) => {
     t.diagnostic(`second window came forward: ${came}; keys in the first: ${under.text.length}, in the second: ${over.text.length}; said: ${r.error || 'typed all of it'}`);
     if (!came) { assert.equal(r.error, undefined); assert.equal(under.text.length, total); assert.equal(over.text, ''); return; }
-    assert.match(r.error || '', /came to the front/);
-    const said = Number(/after (\d+) keys/.exec(r.error)[1]);
+    // (caught in the middle of the change, Windows says no window is in front: it stops there too, in other words)
+    assert.match(r.error || '', /came to the front|Windows couldn't say whose window/);
+    const said = Number(/after (\d+)/.exec(r.error)[1]);
     assert.equal(under.text.length + over.text.length, said, 'every key sent is accounted for');
     assert.ok(said < total); assert.ok(over.text.length <= 1, `the second window got ${over.text.length} keys (at most the one already on its way)`);
   };
