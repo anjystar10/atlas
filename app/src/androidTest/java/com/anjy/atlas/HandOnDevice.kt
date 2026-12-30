@@ -73,7 +73,7 @@ class HandOnDevice : Instrumentation() {
         // a yes put in the chat
         val chat = startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); SystemClock.sleep(3500)
         main { Situation.heard("") }; val w = outside(HANDS, "write") { putExtra("say", "yes") }; val s = outside(HANDS, "click", "Send"); SystemClock.sleep(1200)
-        check("$who can't type a yes that counts", !main { Situation.consent().yes }, "$w $s"); if (tool) check("(it was written)", w == "true", w)
+        check("$who can't type a yes that counts", !main { Situation.consent().yes }, "$w $s"); if (tool) { check("(it was written)", w == "true", w); check("(and sent)", s == "true", s) }
         main { chat.finish() }
 
         // his own finger: the emulator's real touch screen, from tools/hand-device.sh

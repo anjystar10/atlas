@@ -523,6 +523,7 @@ class CrewActivity : Activity() {
             if (b.optBoolean("remade")) st.addView(text("Atlas lost what you had chosen for this bot, so everything is off and it waits. Choose here what it may do, and check its budget.", 14f, WARN), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             if (Crew.accessOf(b) == null) st.addView(text("It can't place orders until you set Trading to Act.", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             val acc = Crew.startAccess(b)
+            fun more(to: String, now: String) = listOf("off", "read", "write").let { it.indexOf(to) > it.indexOf(now) }
             for (cap in Crew.CAP_IDS) {
                 if (cap == "core") continue
                 val v = acc.optString(cap, "off")
@@ -530,7 +531,8 @@ class CrewActivity : Activity() {
                 row.addView(text(Crew.CAP_LABELS[cap] ?: cap, 14f, FG))
                 val seg = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 listOf("off" to "Off", "read" to "Look", "write" to "Act").forEach { (k2, l) ->
-                    seg.addView(chip(l, v == k2) { BotExtras.saveSpecialist(JSONObject(b.toString()).put("access", JSONObject(acc.toString()).put(cap, k2))) }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6); topMargin = dp(6) })
+                    fun set() { BotExtras.saveSpecialist(JSONObject(b.toString()).put("access", JSONObject(acc.toString()).put(cap, k2))) }
+                    seg.addView(chip(l, v == k2) { set() }.also { if (more(k2, v)) RealHand.guard(it) { set() } }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6); topMargin = dp(6) })
                 }
                 row.addView(seg); st.addView(row)
             }
@@ -589,7 +591,8 @@ class CrewActivity : Activity() {
             TrigRun.problem(botId, tid)?.let { tx.addView(text(it, 13f, WARN)) }
             row.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
             val on = t.optBoolean("enabled", true)
-            row.addView(chip(if (on) "On" else "Off", on) { saveTriggers(b) { arr -> arr.forEach { if (it.optString("id") == tid) it.put("enabled", !on) } } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+            fun flip() = saveTriggers(b) { arr -> arr.forEach { if (it.optString("id") == tid) it.put("enabled", !on) } }
+            row.addView(chip(if (on) "On" else "Off", on) { flip() }.also { if (!on) RealHand.guard(it) { flip() } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
             row.addView(text("✕", 18f, MUTED).apply { contentDescription = "Remove"; gravity = Gravity.CENTER; minWidth = dp(44); minHeight = dp(44); isClickable = true
                 setOnClickListener { saveTriggers(b) { arr -> arr.removeAll { it.optString("id") == tid } } } })
             c.addView(row)
@@ -623,19 +626,21 @@ class CrewActivity : Activity() {
         if (trType == "notification" || trType == "app") f.addView(text(if (trType == "app") "Needs Atlas switched on in Settings → Accessibility (it only learns which app came to the front)." else "Needs notification access for Atlas (Me → Permissions).", 12f, FAINT), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         keys.addView(button("Cancel") { addingTrigger = false; render() }, LinearLayout.LayoutParams(0, -2, 1f))
-        keys.addView(button("Add", "primary") {
+        val add = button("Add", "primary") {}
+        fun addIt() {
             val cfg = JSONObject(); trFields.forEach { (k, v) -> if (v.isNotBlank()) cfg.put(k, v.trim()) }
             val t = JSONObject().put("id", "tr-" + UUID.randomUUID().toString().take(8)).put("type", trType).put("enabled", true).put("config", cfg)
             val clean = TriggerRules.cleanTrigger(t)
             when {
-                trType == "schedule" && clean.optJSONObject("config")?.optJSONObject("schedule") == null -> { toast("I couldn't read that schedule. Try “every day at 7am”."); return@button }
-                trType == "price" && cfg.optString("symbol").isBlank() -> { toast("Which symbol?"); return@button }
-                trType == "app" && cfg.optString("app").isBlank() -> { toast("Which app?"); return@button }
+                trType == "schedule" && clean.optJSONObject("config")?.optJSONObject("schedule") == null -> { toast("I couldn't read that schedule. Try “every day at 7am”."); return }
+                trType == "price" && cfg.optString("symbol").isBlank() -> { toast("Which symbol?"); return }
+                trType == "app" && cfg.optString("app").isBlank() -> { toast("Which app?"); return }
             }
             addingTrigger = false
             saveTriggers(b) { it.add(t) }
             toast("Added: " + TriggerRules.summary(clean))
-        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        }
+        keys.addView(RealHand.guard(add) { addIt() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         f.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return f
     }
