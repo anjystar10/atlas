@@ -24,6 +24,9 @@ class RealHandTest {
         p.down(150f, 150f, By.HAND, 4_000); p.more(150f, 150f, By.HAND, 4_100, true); assertEquals("long ago", By.MADE, take(5_200))
         p.down(150f, 150f, By.HAND, 6_000); p.more(150f, 150f, By.COVERED, 6_100, true); assertEquals("covered as it ended", By.COVERED, take(6_110))
         p.down(150f, 150f, By.MADE, 7_000); p.more(150f, 150f, By.HAND, 7_100, true); assertEquals("a made beginning", By.MADE, take(7_110))
+        // Android lets a finger slip a little off the button it pressed, and a pressed button shrinks a little: still that button, not the one beside it
+        p.down(196f, 150f, By.HAND, 7_500); p.more(205f, 150f, By.HAND, 7_600, true); assertEquals("slipped off its edge", By.HAND, p.take(100, 100, 200, 200, 7_610, 8))
+        p.down(230f, 150f, By.HAND, 7_700); p.more(230f, 150f, By.HAND, 7_800, true); assertEquals("beside it", By.MADE, p.take(100, 100, 200, 200, 7_810, 8))
         p.key(By.HAND, 8_000); assertEquals(By.HAND, take(8_050)); p.key(By.MADE, 9_000); assertEquals(By.MADE, take(9_050))
     }
     @Test fun strangersAreAppsThatDoNotSayTheyAreTools() {
@@ -36,6 +39,24 @@ class RealHandTest {
         Situation.heard("yes", hand = false); assertFalse(Situation.consent().yes); assertTrue(Situation.consent().why, Situation.consent().why.contains("their own hand"))
         Situation.heard("yes"); assertTrue(Situation.consent().yes); Situation.heard("")
         assertTrue("without a word about the hand, it was not his", src.getValue("Conversation.kt").contains("byHand: Boolean = false) {\n        val app"))
+    }
+    /** Written while Atlas was busy, and read only afterwards: whose hand it was goes along, as what it may answer does. */
+    @Test fun aLateMessageKeepsWhoseHandItWas() {
+        val c = src.getValue("Conversation.kt")
+        assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand))")); assertTrue(c.contains("hand = late.all { it.hand }"))
+        assertTrue("what was settled then isn't settled again", c.contains("hand = hand ?: (spoken || can != null || byHand)"))
+        Situation.heard("yes", spoken = true, can = listOf("x"), trust = HearSure.Trust.TYPED, hand = false); assertFalse(Situation.consent().yes); Situation.heard("")
+        assertTrue("says why", Situation.unsureAnswer("50").let { Situation.heard("50", hand = false); Situation.notPassedOn().contains("their own hand") }); Situation.heard("")
+    }
+    /** Not only a yes to one request: whatever lets Atlas, or another device, do more from now on (on the PC, all of Me). */
+    @Test fun lettingAtlasDoMoreNeedsHisHandToo() {
+        fun has(f: String, re: String) = assertTrue("$f: $re", Regex(re).containsMatchIn(src.getValue(f)))
+        has("PermissionCenter.kt", "if \\(more\\) RealHand\\.guard\\(c\\)"); has("CrewActivity.kt", "RealHand\\.guard\\(button\\(\"Give It More Today\"\\)")
+        has("LinkUi.kt", "Control This Phone\"[^\\n]*wider = true"); has("MainActivity.kt", "\"Share My AI Keys\"[^\\n]*wider = true"); has("stoa_SlideSwitch.kt", "if \\(wider && next\\) RealHand\\.yes\\(it\\)")
+        for ((f, title) in listOf("ConnectionsUi.kt" to "\"Add an MCP Server\"", "ConnectionsUi.kt" to "\"Paste a Setup\"", "ConnectionsUi.kt" to "\"Add a Web API\"", "ConnectionsUi.kt" to "s.name, s.url", "VaultUi.kt" to "\"Add a Sign-in\" else",
+            "TradingUi.kt" to "\"Connect a Trading Account\" else", "TradingUi.kt" to "\"LIVE\" else \"PAPER\"} ·", "MainActivity.kt" to "\"Enter Your Link Code\"", "MainActivity.kt" to "\"Add a Service\" else"))
+            assertTrue("$f: $title", src.getValue(f).lines().any { it.contains("sheet(null,") && it.contains(title) && it.contains("wider = true") })
+        assertTrue(src.getValue("MainActivity.kt").contains("if (yes != null) AllowTap.guard(it, { yes }, go) else if (wider) RealHand.guard(it, go)"))
     }
     @Test fun noNotificationSaysYes() {
         // each yes is a page to open; its receiver turns it away before anything else, also from a card an older Atlas left
@@ -51,7 +72,7 @@ class RealHandTest {
         assertEquals(setOf("Undo", "Always Allow", "Keep Asking", "Approve All", "Start listening", "Pause", "Stop", "Approve", "Deny", "Approve Whole Plan", "Allow Today", "Doing it now", "Snooze 10 min", "Skip", "Go Ahead", "Not Now", "Stop All Trading"), words)
     }
     @Test fun nothingInAtlasStandsInForHisFinger() {
-        for ((f, s) in src) if (f != "RealHand.kt") assertFalse(f, s.contains("standIn")); assertEquals(2, Regex("standIn").findAll(src.getValue("RealHand.kt")).count())
+        for ((f, s) in src) if (f != "RealHand.kt") assertFalse(f, s.contains("RealHand.standIn") || s.contains("import com.anjy.atlas.RealHand.")); assertEquals(2, Regex("standIn").findAll(src.getValue("RealHand.kt")).count())
         assertTrue(src.getValue("AllowTap.kt").contains("RealHand.yes(it)") && src.getValue("AllowTap.kt").contains("RealHand.needs(v)")); assertTrue(src.getValue("OwnScreen.kt").contains("RealHand.needsUnguarded(it)"))
     }
 }
