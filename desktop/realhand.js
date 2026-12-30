@@ -24,7 +24,7 @@ const DOWN = 1, UP = 2, KEYDOWN = 3, KEYUP = 4;  // hand.c's kinds
 const TAB = 9, ENTER = 13, SPACE = 32;
 const FRESH = 1000;    // ms: how old the press behind a yes may be
 const HOLD = 4000;     // a button or Space may be held this long before it's let go
-const REACH = 250;     // the press that brought the keyboard to a control came this shortly before
+const REACH = 1000;    // the press that brought the keyboard to a control came this shortly before (the PC can be slow for a moment; the page itself takes only what came within 200)
 const QUIET = 1000;    // nothing made up may have been pressed this shortly before
 const STILL = 700;     // the window has been where it is this long (steady.js does the same for a button in the page)
 const NEAR = 4, NEAR_TOUCH = 48;   // px at 100 %: a finger's click lands a little beside where it touched
@@ -42,6 +42,7 @@ const made = (n) => n.origin !== HARDWARE && n.origin !== SYSTEM;
 /**
  * Was [press] his own hand? Pure. [notes]: hand.c's, oldest first. [press]:
  *   { kind: 'click', x, y (px in the window), scale, touch } | { kind: 'key', key, held, reached } | { kind: 'any' }
+ *   | { kind: 'pick' } (he chose from a list, which Windows shows in a window of its own)
  *   | { kind: 'focus' } (the keyboard has just come to a control: by his Tab, or with x, y by his press there?), and quiet (ms in which
  *   nothing made up may have been pressed). [reached]: what the answer to 'focus' was for the control this key works.
  * [at]: { root: Atlas's window, movedAgo, far }. Returns { ok, why, seq }: which press it was.
@@ -49,7 +50,7 @@ const made = (n) => n.origin !== HARDWARE && n.origin !== SYSTEM;
 function judge(notes, press, at) {
   const no = (why) => ({ ok: false, why });
   if (at.far) return no('far');
-  if (!press || !['click', 'key', 'any', 'focus'].includes(press.kind)) return no('hand');
+  if (!press || !['click', 'key', 'any', 'pick', 'focus'].includes(press.kind)) return no('hand');
   const mine = notes.filter((n) => !n.box), last = (f) => { for (let i = mine.length - 1; i >= 0; i--) if (f(mine[i])) return mine[i]; return null; };
   const quiet = Math.max(QUIET, Number(press.quiet) || 0);
   if (at.strangeAgo <= quiet || mine.some((n) => made(n) && n.ago <= quiet)) return no('hand');
@@ -66,7 +67,7 @@ function judge(notes, press, at) {
     if (!real(hit, press.held ? HOLD : FRESH)) return no('hand');
     if (mine.some((n) => made(n) && n.seq > hit.seq)) return no('hand');
     if (press.reached !== true) return no('focus');
-  } else { hit = last(() => true); if (!real(hit, 2 * FRESH)) return no('hand'); }
+  } else { hit = last(() => true); if (!(press.kind === 'pick' ? hit && real({ ...hit, root: at.root }, 2 * FRESH) : real(hit, 2 * FRESH))) return no('hand'); }
   if (at.movedAgo < STILL) return no('moved');
   return { ok: true, seq: hit.seq };
 }
@@ -93,7 +94,7 @@ function createHand({ native = load(), packaged = true, now = Date.now, log = ()
   const notes = () => { const l = n.notes(); return pretend() && pretend().map ? l.map(pretend().map) : l; };
   const strange = () => (pretend() ? Infinity : n.strange());
   const far = () => !pretend() && n.far() !== false;
-  let root = 0, movedAt = -Infinity, used = { seq: 0, at: 0 }, wasBox = 0;
+  let root = 0, movedAt = -Infinity, used = { seq: 0, at: 0, held: false }, wasBox = 0;
   const say = (r) => (r.ok ? { ok: true } : { ok: false, why: WHY[r.why] || WHY.hand });
   return {
     running,
@@ -109,8 +110,10 @@ function createHand({ native = load(), packaged = true, now = Date.now, log = ()
       try {
         const r = judge(notes(), p, { root, movedAgo: now() - movedAt, far: far(), strangeAgo: strange() });
         if (p && p.kind === 'focus') return say(r);   // it answers nothing by itself
-        if (r.ok && r.seq === used.seq && now() - used.at > 250) return { ok: false, why: WHY.hand };
-        if (r.ok && r.seq !== used.seq) used = { seq: r.seq, at: now() };
+        // a key is asked about as it goes down and, for Space, again as it's let go, which can be a while later: once
+        const letGo = r.ok && p.kind === 'key' && p.held === true && r.seq === used.seq && !used.held;
+        if (r.ok && r.seq === used.seq && !letGo && now() - used.at > 250) return { ok: false, why: WHY.hand };
+        if (r.ok && (letGo || r.seq !== used.seq)) used = { seq: r.seq, at: now(), held: letGo };
         return say(r);
       } catch (e) { log('the check failed: ' + e.message); return { ok: false, why: WHY.off }; }
     },
@@ -212,7 +215,7 @@ function filter(target, now, ask, say = () => {}) {
     last = { press: k ? { kind: 'key', key: k, reached: reached(t) } : { kind: 'any' }, el: t, at: now() };
     if (k && needsHand(t) && !(k === SPACE && TEXT(t)) && !e.isComposing) { const r = check(); if (!r.ok) drop(e, r); }
   });
-  on('change', (e) => { if (e.isTrusted && e.target.tagName === 'SELECT' && needsHand(e.target)) { const r = ask({ kind: 'any' }); if (!r.ok) drop(e, r); } });
+  on('change', (e) => { if (e.isTrusted && e.target.tagName === 'SELECT' && needsHand(e.target)) { const r = ask({ kind: 'pick' }); if (!r.ok) drop(e, r); } });
   // What's being written: each change is tied to the key that makes such a change, pressed in that very field just before
   // it. One key, one change. A change with no key of its own came from somewhere else, and the text stays marked until
   // the field is empty again.
