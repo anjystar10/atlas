@@ -73,7 +73,7 @@ object Remote {
             asking[sid] = m
             Link.sendAsync(from, "screen_reply", JSONObject().put("sid", sid).put("ok", false).put("why", "asking"))
             val who = Link.peers.firstOrNull { it.device == from }?.name ?: "Your laptop"
-            fun act(a: String) = Notices.button(app, Notices.TapEach.CONTROL_ANSWER, "$sid $from", Intent(app, LinkReceiver::class.java).setAction(a).putExtra("sid", sid).putExtra("from", from))
+            fun act(a: String) = Intent(app, LinkReceiver::class.java).setAction(a).putExtra("sid", sid).putExtra("from", from).let { i -> AnswerActivity.orNow(app, "$sid $from", i) { Notices.button(app, Notices.TapEach.CONTROL_ANSWER, "$sid $from", i) } }
             LinkTasks.notify(Notices.Each.CONTROL, sid, "$who wants to control this phone", "It will see your screen and can tap and type. A notification shows while it does, with Stop.",
                 listOf("Allow" to act(LinkReceiver.CTRL_ALLOW), "Don't Allow" to act(LinkReceiver.CTRL_DENY)))
             return
@@ -81,6 +81,8 @@ object Remote {
         begin(m)
     }
 
+    /** Who waits for that answer under [sid], if it's still the device the card named. */
+    fun asks(sid: String, from: String?): String? = asking[sid]?.takeIf { it.optString("from") == from }?.let { Link.peers.firstOrNull { p -> p.device == from }?.name ?: "Your laptop" }
     /** Your answer to "wants to control this phone". [from]: the device the card named; an answer about another one doesn't count. */
     fun consent(sid: String, yes: Boolean, from: String?) {
         val m = asking[sid]?.takeIf { it.optString("from") == from } ?: return

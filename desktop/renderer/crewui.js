@@ -177,7 +177,7 @@ function conversation(col, id, k) {
   const ta = box.querySelector('#tmsg'); draftBox(key, ta);
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(220, ta.scrollHeight) + 'px'; };
   ta.addEventListener('input', grow); setTimeout(grow, 0);
-  box.querySelectorAll('[data-n]').forEach((c) => (c.onclick = () => { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + '@' + c.dataset.n + ' '; drafts[key] = ta.value; ta.focus(); }));
+  box.querySelectorAll('[data-n]').forEach((c) => (c.onclick = () => { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + '@' + c.dataset.n + ' '; drafts[key] = ta.value; window.atlasHost.hand.own(() => ta.focus()); }));
   const send = () => {
     const text = ta.value.trim(); if (!text) return;
     drafts[key] = '';

@@ -63,7 +63,7 @@ private fun MainActivity.addServer() {
     col.addView(field("Name, e.g. notion", name) { name = it })
     col.add(field("Address, e.g. https://example.com/mcp", url) { url = it }.apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }, 8)
     col.add(field("Token (optional; sent as Authorization: Bearer …)", token) { token = it }.apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }, 8)
-    sheet(null, "Add an MCP Server", "An MCP server on the internet: its address, and its token if it needs one.", content = col, primaryLabel = "Add", onPrimary = {
+    sheet(null, "Add an MCP Server", "An MCP server on the internet: its address, and its token if it needs one.", content = col, wider = true, primaryLabel = "Add", onPrimary = {
         val n = name.trim(); val u = url.trim(); val t = token.trim()
         bg({ Connections.saveServer(applicationContext, n, u, if (t.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $t")); Connections.connect(applicationContext, n) },
             { showBanner("Added $n", DONE) })
@@ -74,7 +74,7 @@ private fun MainActivity.pasteSetup() {
     var json = ""
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(field("{ \"mcpServers\": { \"name\": { \"url\": \"https://…\" } } }", json, multi = true) { json = it })
-    sheet(null, "Paste a Setup", "The JSON block a service gives you for apps like this one (\"mcpServers\").", content = col, primaryLabel = "Add", onPrimary = {
+    sheet(null, "Paste a Setup", "The JSON block a service gives you for apps like this one (\"mcpServers\").", content = col, wider = true, primaryLabel = "Add", onPrimary = {
         val cfgs = try { McpWire.parseConfig(json) } catch (e: IllegalArgumentException) { showBanner(e.message ?: "Couldn't read that.", MISS); return@sheet }
         val programs = cfgs.filter { it.url == null }.map { it.name }
         val web = cfgs.filter { it.url != null }
@@ -93,7 +93,7 @@ private fun MainActivity.addApi() {
     col.add(field("Address, e.g. https://api.example.com/v1", base) { base = it }.apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }, 8)
     col.add(field("Authorization header (optional), e.g. Bearer abc123", auth) { auth = it }.apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }, 8)
     col.add(field("What it is and its main paths, so Atlas knows how to use it", desc, multi = true) { desc = it }, 8)
-    sheet(null, "Add a Web API", "Atlas can then call it. Reading (GET) goes ahead; anything that changes things asks you first.", content = col, primaryLabel = "Add", onPrimary = {
+    sheet(null, "Add a Web API", "Atlas can then call it. Reading (GET) goes ahead; anything that changes things asks you first.", content = col, wider = true, primaryLabel = "Add", onPrimary = {
         val n = name.trim(); val b = base.trim(); val h = auth.trim(); val d = desc.trim()
         bg({ Connections.saveApi(applicationContext, n, b, d, if (h.isEmpty()) emptyMap() else mapOf("Authorization" to h)) }, { showBanner("Added $n", DONE) })
     }, secondaryLabel = "Cancel")
@@ -119,7 +119,7 @@ private fun MainActivity.serverOptions(s: Connections.Server) {
     row.addView(secondary("Remove") { keepSheet = false; bg({ Connections.remove(applicationContext, s.name) }, { showBanner("Removed ${s.name}") }) },
         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
     col.add(row, 14)
-    sheet(null, s.name, s.url, content = col, primaryLabel = "Save", onPrimary = {
+    sheet(null, s.name, s.url, content = col, wider = true, primaryLabel = "Save", onPrimary = {
         val t = trust; val c = chat; val b = bots
         bg({ Connections.setServer(applicationContext, s.name, t, c, b) })
     }, secondaryLabel = "Close")

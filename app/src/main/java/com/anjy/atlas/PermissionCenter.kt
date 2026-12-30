@@ -232,7 +232,8 @@ object AutonomyUi {
                 textSize = 17f; setTextColor(if (on) P.accentInk else P.fg); typeface = Type.semi(a) })
             c.addView(TextView(a).apply { text = AutonomyRules.LEVEL_LABELS[lv]?.substringAfter(": ") ?: ""; textSize = 14f; setTextColor(P.muted); setPadding(0, dp(4), 0, 0) })
             c.minimumHeight = dp(44)
-            c.setOnClickListener { Autonomy.setLevel(a, lv, byTap = true); again() }
+            val go = { Autonomy.setLevel(a, lv, byTap = true); again() }; val more = AutonomyRules.LEVELS.indexOf(lv) > AutonomyRules.LEVELS.indexOf(now)
+            if (more) RealHand.guard(c) { go() } else c.setOnClickListener { go() }   // asking less needs his own hand; asking more never does
             list.addView(c, lp())
         }
         val grants = Autonomy.grants(a)

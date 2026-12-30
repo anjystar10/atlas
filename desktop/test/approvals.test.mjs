@@ -108,16 +108,16 @@ test("a yes in the chat answers only what Atlas's last reply put to the user (R1
   // while Atlas writes about Bob, Bob is allowed on the card and the bot asks for 500 dollars
   let w = await jobAsking('Email Bob', 'Pay 500 dollars'); await w.waiting('Email Bob'); const rest = script;
   script = [() => { script = rest; bots.approve(w.id, true, false, null, B.tokenOf(w.job().approval)); return { text: `A bot wants to email Bob. OK? [bot:${w.id}]` }; }];
-  let r = await brain.send('anything waiting?'); await w.waiting('Pay 500 dollars');
-  const after = script; script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Something else came up. OK?' }]; r = await brain.send('yes');
+  let r = await brain.send('anything waiting?', { hand: true }); await w.waiting('Pay 500 dollars');
+  const after = script; script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Something else came up. OK?' }]; r = await brain.send('yes', { hand: true });
   assert.equal(w.job().state, B.S.AWAITING_APPROVAL, 'the yes was about Bob');
   assert.match(r.text, /Waiting for your OK:\*\* Pay 500 dollars$/, 'and Atlas asks about the payment by name');
-  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Paid.' }, ...after]; await brain.send('yes');
+  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Paid.' }, ...after]; await brain.send('yes', { hand: true });
   await until(() => w.job().steps.some((s) => /You approved: Pay 500/.test(s)), 'now it was put to them');
   // waiting all along, but the reply never mentioned it
   w = await jobAsking('Pay 700 dollars'); await w.waiting('Pay 700 dollars'); const end = script;
-  script = [{ text: 'Paris is the capital. Anything else?' }]; await brain.send('capital of France?');
-  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Do you mean the payment?' }]; await brain.send('yes'); assert.equal(w.job().state, B.S.AWAITING_APPROVAL);
+  script = [{ text: 'Paris is the capital. Anything else?' }]; await brain.send('capital of France?', { hand: true });
+  script = [{ call: 'answer_approval', args: { yes: true } }, { text: 'Do you mean the payment?' }]; await brain.send('yes', { hand: true }); assert.equal(w.job().state, B.S.AWAITING_APPROVAL);
   script = end; bots.approve(w.id, false); await until(() => B.FINAL.has(w.job().state), 'over');
 });
 

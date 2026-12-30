@@ -130,7 +130,7 @@ async function start(kit) {
     cancel(); const w = box.querySelector('#eword'), go = box.querySelector('[data-k=go]');
     for (const ev of ['paste', 'drop']) w.addEventListener(ev, (e) => e.preventDefault());   // typed by him, not put there
     w.addEventListener('input', () => { go.disabled = w.value !== WORD; });
-    w.focus();
+    host.hand.own(() => w.focus());
     press('[data-k=go]', async () => {
       const word = w.value; w.disabled = true; go.disabled = true;
       if (kit.busy()) return second('Atlas is answering you. Wait until it is done, or press Stop.');

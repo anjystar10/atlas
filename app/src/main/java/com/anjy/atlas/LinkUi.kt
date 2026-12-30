@@ -27,7 +27,7 @@ internal fun MainActivity.linkCard(): View {
             if (!p.online) showBanner("Your laptop isn't online. Atlas has to be running on it.", MISS)
             else startActivity(Intent(this, LaptopActivity::class.java))
         }.apply { alpha = if (p.online) 1f else 0.5f }, 10)
-        c.add(switchRow(null, "Let ${p.name} Control This Phone", Remote.allows(p.device)) { on -> Remote.setAllowed(p.device, on); showBanner(if (on) "Allowed" else "Not allowed any more") }, 10)
+        c.add(switchRow(null, "Let ${p.name} Control This Phone", Remote.allows(p.device), wider = true) { on -> Remote.setAllowed(p.device, on); showBanner(if (on) "Allowed" else "Not allowed any more") }, 10)
     }
     if (!Remote.canCapture()) c.add(text("For your laptop to see and drive this phone, turn on Phone Control in Me.", 13f, WARM), 8)
     c.add(switchRow(null, "Reachable From Your Laptop", Link.reachable(this)) { on -> Link.setReachable(applicationContext, on); render(keepScroll = true) }, 14)

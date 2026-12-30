@@ -91,7 +91,7 @@ export function autonomyCard(col, k, au, names = (id) => id) {
     c.appendChild(k.h('<div class="small muted" style="margin-top:14px">Allowed without asking</div>'));
     const gl = k.h('<div class="list"></div>'); c.appendChild(gl);
     grants.forEach((g, i) => {
-      const row = k.h(`<div class="item"><div class="grow">${esc(grantText(g, names))}</div><button class="btn">Ask Again</button></div>`);
+      const row = k.h(`<div class="item"><div class="grow">${esc(grantText(g, names))}</div><button class="btn" data-free>Ask Again</button></div>`);
       row.querySelector('button').onclick = () => { au.revoke(i); k.render(true, true); };
       gl.appendChild(row);
     });

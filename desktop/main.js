@@ -9,6 +9,7 @@ const fs = require('fs');
 const pc = require('./pc');
 const { HOTKEY } = require('./pcguard');
 const { createShield, guardDialogs } = require('./inputshield');
+const realhand = require('./realhand');
 
 const DATA = () => app.getPath('userData');
 const file = (name) => path.join(DATA(), name);
@@ -36,6 +37,13 @@ ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });  
 ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
 guardDialogs(dialog, shield);
 
+// a yes counts only when Windows says the press came from real hardware (realhand.js, R31); asked by the page, and for Atlas's own dialogs
+const hand = realhand.createHand({ packaged: app.isPackaged, log: (l) => console.log('[hand] ' + l) });
+ipcMain.on('hand:press', (e, press) => { e.returnValue = fromMain(e) ? hand.press(press) : { ok: false }; });
+realhand.guardDialogs(dialog, hand);
+// a program that starts Atlas with a way in for scripts would press its buttons from the inside: the installed app doesn't run like that
+if (app.isPackaged && process.argv.some((a) => /^--?(remote-debugging|remote-allow|inspect|js-flags|load-extension)/i.test(a))) { console.log('[hand] not started this way'); app.exit(0); }
+
 function icon() { return nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')); }
 
 const onScreen = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
@@ -48,6 +56,7 @@ function createMain() {
     titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#C9CDF0', height: 36 } : undefined,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }
   });
+  hand.window(win);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); });
   // test hook (only when ATLAS_SHOT is set): print page errors, take screenshots, then quit
@@ -58,7 +67,8 @@ function createMain() {
       try { fs.appendFileSync(path.join(path.dirname(process.env.ATLAS_SHOT), 'page.txt'), t + '\n'); } catch {}
     });
     win.webContents.on('did-finish-load', async () => {
-      const steps = JSON.parse(process.env.ATLAS_STEPS || '[]');
+      // the installed app takes only the release check's own steps (a tab opened): no script of anyone's runs in its page
+      const steps = JSON.parse(process.env.ATLAS_STEPS || '[]').filter((s) => !app.isPackaged || /^document\.querySelector\("\[data-tab=[a-z]+\]"\)\.click\(\)$/.test(s));
       for (const [i, js] of [[0, ''], ...steps.map((s, k) => [k + 1, s])]) {
         if (js) { try { await win.webContents.executeJavaScript(js); } catch (err) { console.log('[step]', err.message); } }
         await new Promise((r) => setTimeout(r, Number(process.env.ATLAS_WAIT || 2500)));

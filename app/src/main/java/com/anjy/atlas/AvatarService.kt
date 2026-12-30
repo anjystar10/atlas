@@ -335,7 +335,7 @@ class AvatarService : Service() {
         val wmm = wm ?: return false
         val p = MiniPanel(this, wmm,
             onMic = { panelMic() },
-            onSend = { t -> panelSend(t) },
+            onSend = { t, his -> panelSend(t, his) },
             onAnswer = { yes -> panelAnswer(yes) },
             onOpenApp = { closePanel(); try { startActivity(Intent(this, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Log.w(TAG, "open Atlas", e) } },
             onDismiss = { closePanel() },
@@ -381,10 +381,10 @@ class AvatarService : Service() {
     }
 
     /** Typed in the panel: sent as a written request (a reply that's shown; spoken only if Speak Replies is on). */
-    private fun panelSend(t: String) {
+    private fun panelSend(t: String, his: Boolean) {
         voice?.cancel(); voice = null; alongside = false
         panel?.heard(t)
-        if (Conversation.busy) Conversation.interject(this, t, onSpoken = {}, typed = true) else Conversation.send(this, t, spoken = false)
+        if (Conversation.busy) Conversation.interject(this, t, onSpoken = {}, typed = true, byHand = his) else Conversation.send(this, t, spoken = false, byHand = his)
         armPanelIdle()
     }
 
