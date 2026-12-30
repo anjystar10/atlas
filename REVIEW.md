@@ -5225,3 +5225,40 @@ Pass at `83804c64` (`DONE`), 2026-12-30, against `origin/main` (0.12.6). All cha
 
 REVIEWED fix-voice-delay 83804c64: 11 open (R34-R1, R2, R3, R4 medium; R5 to R11 low)
 Verdict: **ship after R34-R1, R2 and R4, and after he has chosen about R3.**
+
+### R34 at `a0f37617`, 2026-12-30: second pass (`83804c64..a0f37617`)
+
+All of the changed product code and tests read; the fixture file run, not read. "Run" as before: the real modules with stand-ins, nothing heard.
+
+**Closed:** R34-R1 (my key test: 0 leaks in 20,000, and nothing left in the chat after Stop), R2 (my "yes to Bob" case sends nothing now, typed during an unfinished answer and after Stop), R4 (one 400, or one empty answer, is no longer remembered; but see R14), R5 (for models known to think; the notes say what is left), R6 (up to 400 spoken characters; my price-and-date question is longer and is still cut), R7, R8, R9, R10 (60,000 characters: 18 s of work before, 0.04 s now), R11. **R3 accepted** by the main session: he judges by ear. Its table is right: the "now" column came out the same here, the 81-character row included (1684 with the cut from 75).
+
+### R34-R12 (high): a quiet "not that one" after a pause is dropped, and his "yes" counts
+- `hearearly.js` `fits`, `voice.js` `listen`. The early words are kept when no more *speech* was counted since. Sound under the loudness limit isn't counted as speech, so words said softly, as people do when they trail off, don't make it listen again.
+- Run through the real `listen()`: "yes", 0.7 s of quiet, then 0.8 s of sound just under the limit (0.005, 0.008 and 0.0115 against 0.012). The laptop's model was only ever given the part before it. Result: "yes", and `aware.consent` says it approves. The same tail at 0.02 is heard, as it should be.
+- Until now the whole recording, soft end included, went to the model, so it had the chance to hear it. Whether the real model would catch so soft a voice wasn't tested. This is a yes against his own words, so it must not depend on that.
+- Fix: use the early words only if the sound since then stayed at the room's own level; at any doubt, write the whole recording down again. Simplest extra guard: when the early words say yes, or something waits for his OK, always listen to the whole recording. Test: a soft tail at several loudnesses, in a quiet and a noisy room.
+- Status: open.
+
+### R34-R13 (medium): Atlas can say a thing is done before it has been tried
+- Words before a tool call are now spoken while the tool runs (0.12.6 only showed them). Run: "I have sent it to Bob." was handed to the voice at 0.8 s; the tool answered at 3.8 s that it could not be sent, and only then came the correction.
+- The new instruction in `speech.js` `manner` pushes that way: the first sentence must be complete and "already tell them something they asked for", since it's read aloud at once. It says nothing of tools. The general rule "Only say you did something if a tool result shows it worked" is there, but the more specific wording comes with every spoken request. The same goes for a fact guessed before it is looked up.
+- Fix, in `manner`: "If you need a tool, call it first, with nothing before it, or only what you are about to do (“I'll check the Log.”). Never say something is done, sent or true before the tool's result is there." Same words for the phone. How well his brain keeps to it can only be seen in use.
+- Status: open.
+
+### R34-R14 (low): "refused by name" is matched too loosely
+- `thinking.js` `refusesQuick` looks for "reason" or "think" anywhere in the error's whole body, so an unrelated 400 with a field called `"reason"` counts at once and brings the wait back for a day. By reading. Fix: match "reasoning", "thinking", "chat_template", "enable_thinking", in the message only. Status: open.
+
+### R34-R15 (low): early hearings he cancelled still take a place at the laptop's model
+- By reading: `hear-server/server.py` takes one recording and lets one wait; a third is told "busy", and then the words go to a cloud service. A cancelled early hearing isn't ended, so Cancel and speaking again straight away can get there. If he goes on while one runs, the full recording waits for it. Fix: end the early request when it's thrown away. Status: open.
+
+### Looked for in the early writing-down and not found
+- **Shown, saved, learned from, sent on:** no. The early words live in one variable; `lastHeard`, his pace and the screen are only touched after the end. Cancel gives nothing back.
+- **He goes on at a normal loudness, however briefly:** the full recording is written down again and is what counts. Pressing the stop button works too.
+- **Only the laptop:** the early part goes nowhere else, and doesn't start when the laptop isn't the first to hear. An unsure result still goes to the cloud only after the end, as before.
+- **Trust:** the same rules (`hearsure.js` is untouched); an early word is never more than "none".
+- **The other fixes:** 600 more random evenings broke nothing.
+
+**Not verified:** as in the first pass, plus how loud his own trailing words are, and how long his graphics card takes.
+
+REVIEWED fix-voice-delay a0f37617: 4 open (R34-R12 high; R34-R13 medium; R34-R14, R15 low)
+Verdict: **don't ship yet: ship after R34-R12 and R34-R13.** Without `db108afb` (the early writing-down) only R13 stands in the way.
