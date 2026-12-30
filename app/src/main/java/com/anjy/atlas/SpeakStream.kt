@@ -113,7 +113,7 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
         f().also { if (readyAt < 0 && script.left.isNotEmpty()) { readyAt = now(); tell.firstWords() }; lock.notifyAll() }
     }
     /** The answer as far as it's written. */
-    fun feed(raw: String) { change { resting = false; script.feed(raw) } }
+    fun feed(raw: String) {}   // as in 0.12.6: nothing is said until the answer is whole
     /**
      * The words so far were followed by a tool call. The first ones after his question are said ("Let me check."), so he
      * hears at once that Atlas is on it. With a voice that allows few requests, later ones not asked for yet are only shown.

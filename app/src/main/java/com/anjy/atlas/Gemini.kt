@@ -133,7 +133,8 @@ object Gemini {
     fun endpoint(override: String?): String = override?.takeIf { it.startsWith("http://127.0.0.1:") } ?: ENDPOINT
 
     /** One call to generateContent. Network work: never call on the main thread. [onText]: the words so far, as they're written. */
-    fun call(key: String, model: String, req: JSONObject, endpoint: String = ENDPOINT, onText: ((String) -> Unit)? = null): Turn {
+    fun call(key: String, model: String, req: JSONObject, endpoint: String = ENDPOINT, onText0: ((String) -> Unit)? = null): Turn {
+        val onText: ((String) -> Unit)? = null   // as in 0.12.6: the answer comes in one go
         val url = URL(endpoint + model.trim() + if (onText == null) ":generateContent" else ":streamGenerateContent?alt=sse")
         val con = try { url.openConnection() as HttpURLConnection } catch (e: IOException) { throw Failure("Couldn't reach Gemini.", offline = true) }
         try {
