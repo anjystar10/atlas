@@ -27,7 +27,7 @@ object VoiceRules {
         }
         fun answer(id: Int, with: T) { open.remove(id)?.complete(with) }
         /** The process is gone: everyone waiting is told [why]. */
-        fun drop(why: Exception) = open.keys.toList().forEach { open.remove(it)?.completeExceptionally(why) }
+        fun drop(why: Exception) { for (id in open.keys) open.remove(id)?.completeExceptionally(why) }   // (never a copy of the keys first: an answer in that moment made the copying fail, and the voice wasn't put away)
     }
 
     /** At most this many of the phone's cores work on speech, however many it has: more is little faster and much hotter. */

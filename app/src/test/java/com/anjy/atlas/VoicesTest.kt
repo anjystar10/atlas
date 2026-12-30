@@ -208,6 +208,13 @@ class VoicesTest {
         val src = listOf("src/main/java/com/anjy/atlas", "app/src/main/java/com/anjy/atlas").map(::File).first { it.isDirectory }
         assertTrue(File(src, "LocalVoice.kt").readText().substringAfter("fun release() {").substringBefore("app ?: return").contains("asked.drop("))
     }
+    /** Put away (or ended by force, on the thread that speaks) in the very moment the last answer comes: no error, or the rest of putting it away wouldn't happen. */
+    @Test fun anAnswerInTheMomentItIsPutAwayIsNoError() {
+        val a = VoiceRules.Asked<String>(); val on = java.util.concurrent.atomic.AtomicBoolean(true); val asked = java.util.concurrent.atomic.AtomicInteger()
+        val other = Thread { while (on.get()) { val n = asked.incrementAndGet(); a.ask(n) {}; a.answer(n, "yes") } }.apply { isDaemon = true; start() }
+        try { val end = System.nanoTime() + 3_000_000_000L; while (System.nanoTime() < end) a.drop(InterruptedException("stopped")) } finally { on.set(false); other.join(5_000) }
+        assertTrue("it ran beside it", asked.get() > 1_000); assertTrue(a.none)
+    }
     @Test fun theSoundIsTrimmedAndNeverClips() {
         val rate = 24000; val tone = FloatArray(rate * 2) { if (it in rate / 2 until rate * 3 / 2) (1.6 * sin(2 * PI * 220 * it / rate)).toFloat() else 0f }
         val pcm = VoiceRules.pcm(tone, rate, 200); val x = ShortArray(pcm.size / 2) { ((pcm[2 * it].toInt() and 255) or (pcm[2 * it + 1].toInt() shl 8)).toShort() }
