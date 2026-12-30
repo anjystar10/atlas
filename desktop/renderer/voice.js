@@ -283,7 +283,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
     next = null; small = []; return heard;
   }
   // ---- the words on screen, in step with the voice: a little ahead of it, never behind
-  const LEAD_CHARS = 12, LATE_MS = 2500; let raw = '', whole = null, open = false, most = 0;
+  const LEAD_CHARS = 6, LATE_MS = 2500; let raw = '', whole = null, open = false, most = 0;
   /** What of the answer may be on screen now, or null for all of it (nothing is being said, or the voice is late: then the words don't wait). */
   function shown() {
     const all = whole ?? raw;
