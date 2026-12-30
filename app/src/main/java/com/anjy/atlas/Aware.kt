@@ -163,7 +163,9 @@ object Situation {
     }
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
     fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
-    const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
+    /** Why not, for Atlas to say. */
+    fun notPassedOn(): String = if (heardHand) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
+    private const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
 
     /** The user's standing bots (Atlas Bot v2): what each is, today's budget use, missions running and what they need. */
     fun standingLines(max: Int = 6): List<String> = try {
@@ -392,7 +394,7 @@ object AwareTools {
             "pause" -> { Bots.pause(j.id); Tools.Result("Paused.", "Paused $name") }
             "resume" -> { Bots.resume(j.id); Tools.Result("Resumed.", "Resumed $name") }
             "stop" -> { Bots.stop(j.id); Tools.Result("Stopped.", "Stopped $name") }
-            "answer" -> { val t = a.optString("text").trim(); if (j.state != BotRules.AWAITING_ANSWER || t.isEmpty()) Tools.Result("Error: that bot isn't waiting for an answer.") else if (Situation.unsureAnswer(t)) Tools.Result(Situation.UNSURE_ANSWER) else { Bots.answer(j.id, t); Tools.Result("Answered the bot.", "Answered $name") } }
+            "answer" -> { val t = a.optString("text").trim(); if (j.state != BotRules.AWAITING_ANSWER || t.isEmpty()) Tools.Result("Error: that bot isn't waiting for an answer.") else if (Situation.unsureAnswer(t)) Tools.Result(Situation.notPassedOn()) else { Bots.answer(j.id, t); Tools.Result("Answered the bot.", "Answered $name") } }
             else -> Tools.Result("Error: unknown action $action.")
         }
     }
@@ -460,7 +462,7 @@ object AwareTools {
             always = c.always && a.optBoolean("always", false)
         }
         return when {
-            kind == "bot" && p.question -> { val t = a.optString("answer").trim(); if (t.isEmpty()) Tools.Result("Error: the bot asked “${p.what}”; give the user's answer in answer.") else if (!moreBudget && Situation.unsureAnswer(t)) Tools.Result(Situation.UNSURE_ANSWER) else { Bots.answer(id, t); Tools.Result("Gave the bot the answer.", "Answered the bot") } }
+            kind == "bot" && p.question -> { val t = a.optString("answer").trim(); if (t.isEmpty()) Tools.Result("Error: the bot asked “${p.what}”; give the user's answer in answer.") else if (!moreBudget && Situation.unsureAnswer(t)) Tools.Result(Situation.notPassedOn()) else { Bots.answer(id, t); Tools.Result("Gave the bot the answer.", "Answered the bot") } }
             kind == "bot" -> if (!Bots.approve(id, yes, shown = p.token, always = yes && always, scope = if (yes) a.optString("scope").takeIf { it in listOf("today", "bot", "plan") } else null)) Tools.Result("Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.") else { Tools.Result(if (yes) "Allowed; the bot carries on." else "Denied; the bot will find another way or stop.", if (yes) "Allowed: ${p.what.take(60)}" else "Denied: ${p.what.take(60)}") }
             kind == "laptop" -> if (!withContext(Dispatchers.IO) { LinkTasks.answer(id, yes, p.token) }) Tools.Result("It was already answered on the laptop, or it asks something else now. Look at what is waiting.") else { Tools.Result(if (yes) "Allowed on the laptop." else "Denied on the laptop.", if (yes) "Allowed on your laptop: ${p.what.take(50)}" else "Denied on your laptop") }
             else -> { val ask = ChatAsk.take(p.ref) ?: return Tools.Result("Error: that request has expired; do it again.")

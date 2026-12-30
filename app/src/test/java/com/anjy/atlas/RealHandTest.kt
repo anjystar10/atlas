@@ -51,7 +51,7 @@ class RealHandTest {
     /** Not only a yes to one request: whatever lets Atlas, or another device, do more from now on (on the PC, all of Me). */
     @Test fun lettingAtlasDoMoreNeedsHisHandToo() {
         fun has(f: String, re: String) = assertTrue("$f: $re", Regex(re).containsMatchIn(src.getValue(f)))
-        has("PermissionCenter.kt", "if \\(more\\) RealHand\\.guard\\(c\\)"); has("CrewActivity.kt", "RealHand\\.guard\\(button\\(\"Give It More Today\"\\)")
+        has("PermissionCenter.kt", "if \\(more\\) RealHand\\.guard\\(c\\)"); has("CrewActivity.kt", "if \\(m > mpd \\|\\| c > cpd\\) RealHand\\.guard"); has("CrewActivity.kt", "RealHand\\.guard\\(button\\(\"Give It More Today\"\\)")
         has("LinkUi.kt", "Control This Phone\"[^\\n]*wider = true"); has("MainActivity.kt", "\"Share My AI Keys\"[^\\n]*wider = true"); has("stoa_SlideSwitch.kt", "if \\(wider && next\\) RealHand\\.yes\\(it\\)")
         for ((f, title) in listOf("ConnectionsUi.kt" to "\"Add an MCP Server\"", "ConnectionsUi.kt" to "\"Paste a Setup\"", "ConnectionsUi.kt" to "\"Add a Web API\"", "ConnectionsUi.kt" to "s.name, s.url", "VaultUi.kt" to "\"Add a Sign-in\" else",
             "TradingUi.kt" to "\"Connect a Trading Account\" else", "TradingUi.kt" to "\"LIVE\" else \"PAPER\"} ·", "MainActivity.kt" to "\"Enter Your Link Code\"", "MainActivity.kt" to "\"Add a Service\" else"))

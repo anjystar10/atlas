@@ -84,7 +84,7 @@ private fun MainActivity.tradeConnect(was: JSONObject?, newBroker: String = "byb
     col.add(secondary("Check") {
         scope.launch { val r = Trading.test(applicationContext, acc(), secret()); showBanner(r.removePrefix("OK ").replace("|", "\n"), if (r.startsWith("OK")) DONE else MISS) }
     }, 12)
-    sheet(null, if (was == null) "Connect a Trading Account" else was.optString("name"), null, content = col, primaryLabel = "Save", onPrimary = {
+    sheet(null, if (was == null) "Connect a Trading Account" else was.optString("name"), null, content = col, wider = true, primaryLabel = "Save", onPrimary = {
         val a = acc(); val s = secret()
         val becomesLive = mode == "live" && was?.optString("mode") != "live"
         val doSave = { tbg({ Trading.saveAccount(applicationContext, a, s); null }) { showBanner(if (mode == "live") "Saved as LIVE" else "Saved as PAPER", DONE) } }
@@ -120,7 +120,7 @@ private fun MainActivity.tradeAccountOptions(a: JSONObject) {
         col.add(secondary(if (st != null) "Pre-Approved LIVE Trades: On" else "Pre-Approve LIVE Trades…") { closeIt(); tradeStanding(a) }, 10)
     }
     // <<< autonomy
-    closeIt = sheet(null, "${if (a.optString("mode") == "live") "LIVE" else "PAPER"} · ${a.optString("name")}", null, content = col, primaryLabel = "Save Limits", onPrimary = {
+    closeIt = sheet(null, "${if (a.optString("mode") == "live") "LIVE" else "PAPER"} · ${a.optString("name")}", null, content = col, wider = true, primaryLabel = "Save Limits", onPrimary = {
         val lim = JSONObject()
         // (as he typed them: setLimits says which one isn't a number)
         for ((k, v) in listOf("maxOrderUsd" to order, "maxContracts" to contracts, "maxDailyLossUsd" to loss, "maxOrdersPerDay" to perDay, "maxOpenPositions" to open)) lim.put(k, v.trim())

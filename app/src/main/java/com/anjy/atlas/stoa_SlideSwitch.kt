@@ -102,7 +102,7 @@ class SlideSwitch(context: Context, on: Boolean, private val dark: Boolean) : Vi
  * A setting that is on or off: its label and a [SlideSwitch]. Tapping the row slides the switch first and then
  * runs [onChange], so the move is seen before the page redraws.
  */
-internal fun MainActivity.switchRow(icon: String?, label: String, on: Boolean, enabled: Boolean = true, navyWhenOn: Boolean = false, onChange: (Boolean) -> Unit): android.widget.LinearLayout {
+internal fun MainActivity.switchRow(icon: String?, label: String, on: Boolean, enabled: Boolean = true, navyWhenOn: Boolean = false, /** Turning it on lets Atlas, or another device, do more: only his own hand does (RealHand). */ wider: Boolean = false, onChange: (Boolean) -> Unit): android.widget.LinearLayout {
     val row = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
         setPadding(dp(14), dp(10), dp(12), dp(12))
@@ -121,14 +121,19 @@ internal fun MainActivity.switchRow(icon: String?, label: String, on: Boolean, e
     row.addView(sw)
     look(on)
     var busy = false
-    row.setOnClickListener {
-        if (busy || !enabled) return@setOnClickListener
+    fun slide(next: Boolean) {
+        if (busy || next == sw.on) return
         busy = true
-        it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-        val next = !sw.on
+        row.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         sw.set(next)
         look(next)
         row.postDelayed({ busy = false; onChange(next) }, if (Prefs.reduceMotion(this)) 0L else 250L)
     }
+    row.setOnClickListener {
+        if (busy || !enabled) return@setOnClickListener
+        val next = !sw.on
+        if (wider && next) RealHand.yes(it) { slide(true) } else slide(next)
+    }
+    if (wider) RealHand.needs(row)
     return row
 }

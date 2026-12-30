@@ -5,7 +5,7 @@ name: Real hand on device
 on:
   workflow_dispatch:
   push:
-    branches: ['fix-real-hand-phone', 'real-hand-phone-before']
+    branches: ['fix-real-hand-phone', 'real-hand-phone-before', 'duet-real-hand-phone']
     paths: ['.github/workflows/real-hand-on-device.yml', 'tools/hand-device.sh', 'app/src/**']
 permissions:
   contents: read

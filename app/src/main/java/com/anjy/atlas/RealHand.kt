@@ -10,10 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -59,10 +61,10 @@ object RealHand {
         /** The same touch goes on, or ends: it is only as good as its worst part. */
         fun more(x: Float, y: Float, by: By, now: Long, up: Boolean) { if (by > this.by) this.by = by; this.x = x; this.y = y; at = now; if (up) held = false }
         fun key(by: By, now: Long) { this.by = by; at = now; key = true; held = false }
-        /** Whose a click [now] is, on a button that takes up [left]..[right] and [top]..[bottom]. No press of its own: made. It's used up. */
-        fun take(left: Int, top: Int, right: Int, bottom: Int, now: Long): By {
+        /** Whose a click [now] is, on a button that takes up [left]..[right] and [top]..[bottom], and [slop] around it (as far as Android lets a finger slip off). No press of its own: made. It's used up. */
+        fun take(left: Int, top: Int, right: Int, bottom: Int, now: Long, slop: Int = 0): By {
             val fresh = at != 0L && now - at < (if (held) 60_000 else 1_000)
-            val r = if (fresh && (key || (x >= left && x < right && y >= top && y < bottom))) by else By.MADE
+            val r = if (fresh && (key || (x >= left - slop && x < right + slop && y >= top - slop && y < bottom + slop))) by else By.MADE
             at = 0L; return r
         }
     }
@@ -73,7 +75,9 @@ object RealHand {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) presses.down(e.rawX, e.rawY, by(e), now)
         else presses.more(e.rawX, e.rawY, by(e), now, e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)
     }
-    fun heard(e: KeyEvent) { if (e.keyCode in setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_CENTER)) presses.key(by(e), SystemClock.uptimeMillis()) }
+    /** The keys that press a button. */
+    private val PRESS = setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_CENTER)
+    fun heard(e: KeyEvent) { if (e.keyCode in PRESS) presses.key(by(e), SystemClock.uptimeMillis()) }
 
     // ---------------------------------------------------------------- presses through accessibility
 
@@ -81,7 +85,7 @@ object RealHand {
     private fun of(v: View): By {
         if (through > 0) return By.MADE
         val at = IntArray(2); v.getLocationOnScreen(at)
-        return presses.take(at[0], at[1], at[0] + v.width, at[1] + v.height, SystemClock.uptimeMillis())
+        return presses.take(at[0], at[1], at[0] + v.width, at[1] + v.height, SystemClock.uptimeMillis(), ViewConfiguration.get(v.context).scaledTouchSlop)
     }
 
     /** [v] is a yes. Its press is judged by [yes]; apps that aren't assistive tools don't even see it (Android 14 and later). */
@@ -91,9 +95,13 @@ object RealHand {
         return v
     }
 
+    /** [v] lets Atlas, or another device, do more from now on: [go] only for his own hand, as a yes to one request. */
+    fun <V : View> guard(v: V, go: () -> Unit): V { needs(v); v.setOnClickListener { yes(it) { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); go() } }; return v }
+
     /** A pop-up's own yes button, whose work belongs to Android's dialog: judged before it hears of the press (here, and [turnedAway]). */
     fun needsUnguarded(v: View) { needs(v); v.setTag(R.id.needs_hand, false)
-        v.setOnTouchListener { x, e -> if (e.actionMasked != MotionEvent.ACTION_DOWN || by(e) == By.HAND) false else { if (by(e) == By.COVERED) say(x.context, COVERED) else prove(x.context) { x.performClick() }; true } } }
+        v.setOnTouchListener { x, e -> if (e.actionMasked != MotionEvent.ACTION_DOWN || by(e) == By.HAND) false else { if (by(e) == By.COVERED) say(x.context, COVERED) else prove(x.context) { x.performClick() }; true } }
+        v.setOnKeyListener { x, k, e -> if (k !in PRESS || by(e) == By.HAND) false else { if (e.action == KeyEvent.ACTION_UP) prove(x.context) { x.performClick() }; true } } }
 
     /** A yes was pressed on [v]: [go] runs at once for his own hand, after his fingerprint or PIN for a press nobody can place, and not at all under another app's window. */
     fun yes(v: View, go: () -> Unit) = when (of(v)) {
@@ -161,7 +169,7 @@ object RealHand {
         override fun getAccessibilityNodeProvider(v: View) = before?.getAccessibilityNodeProvider(v) ?: super.getAccessibilityNodeProvider(v)
     }
     private val WRITES = setOf(AccessibilityNodeInfo.ACTION_SET_TEXT, AccessibilityNodeInfo.ACTION_PASTE)
-    private val WORKS = WRITES + setOf(AccessibilityNodeInfo.ACTION_CLICK, AccessibilityNodeInfo.ACTION_LONG_CLICK, AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    private val WORKS = WRITES + setOf(AccessibilityNodeInfo.ACTION_CLICK, AccessibilityNodeInfo.ACTION_LONG_CLICK, android.R.id.accessibilityActionImeEnter)   // (its number: the object doesn't exist in a test without a phone)
     private fun watch(v: View) { val d = v.accessibilityDelegate; if (d !is Watch) v.accessibilityDelegate = Watch(d) }
     private fun watchAll(v: View) { if (v.isClickable || v.isLongClickable || v is android.widget.EditText) watch(v); if (v is ViewGroup) for (i in 0 until v.childCount) watchAll(v.getChildAt(i)) }
     /** Everything that can be pressed or written in under [root], now and after each time it's laid out anew. */
