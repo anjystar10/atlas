@@ -388,7 +388,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   doesn't replace it. No more voice work or fine-tuning unless he asks.
   - **Backup: K1**, an original voice designed with Qwen3-TTS from a written description. It can be made again from
     `tools/voicelab` at commit `cfb8d98` (branch `voice-lab-spread`), take `K1`, seed 2124.
-  - **The backup that always runs: Lewis** (Kokoro), on the processor. K1 needs the graphics card that hearing uses.
+  - **The backup that always runs: Daniel** (Kokoro; King Anjy, 2026-12-30, instead of Lewis), on the processor. K1 needs the graphics card that hearing uses.
   - **Heart, Bella and Nicole** (Kokoro) stay in the Voices list.
 - [x] **A Voices section (King Anjy's idea, 2026-12-23), on both devices** (0.12.6, 2026-12-30: twelve Kokoro voices, none
   put forward, and Atlas's own voice stays until he presses Use; the phone app grows by about 14.7 MB)**:** a list of free voices to hear, download, choose and
@@ -408,6 +408,8 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
 - [ ] **No more computer voice: Daniel takes its place** (King Anjy, 2026-12-30), both devices, with R34 and R35. Windows' and Android's own voices never
   speak again; when his other voices can't, Daniel (Kokoro, on the device) does. This replaces the rule that no downloaded voice speaks unless he pressed Use,
   for Daniel only. Daniel is a download of about 100 MB and speaks English only: without him, or in another language, the reply stays on screen and Atlas says why.
+- [ ] **Livelier intonation** (King Anjy, 2026-12-30, about his main voice): the tone follows what a line means. The voice stays the same person; he picks
+  between versions of the same lines by ear. R37, after R34 and R35, which stop cutting speech mid-sentence.
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
   too, on both devices. First research and a design (engines, his own words and names, text while he speaks), then a test
   on his own recordings. No second model rewrites his words (King Anjy, 2026-12-24).
