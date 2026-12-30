@@ -299,12 +299,15 @@ class CrewActivity : Activity() {
         }
         input = e
         row.addView(e, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(button("Send", "primary") {
+        lateinit var send: View
+        send = button("Send", "primary") {
             val s = e.text.toString().trim(); if (s.isEmpty()) return@button
+            val his = RealHand.typed(e, send)
             draft = ""; e.setText("")
-            Threads.post(t.id, ThreadRules.USER, s, fresh = fresh); fresh = false
+            Threads.post(t.id, ThreadRules.USER, s, fresh = fresh, his = his); fresh = false
             render()
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        }
+        row.addView(send, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
         box.addView(row)
         if (direct && busy != null) box.addView(chip(if (fresh) "✓ Start as a separate task" else "Start as a separate task (otherwise it redirects what it's doing)", fresh) { fresh = !fresh; input?.let { draft = it.text.toString() }; render() },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })

@@ -111,6 +111,7 @@ object RealHand {
     }
     const val COVERED = "Another app is showing something over Atlas, so nothing was allowed. Close it, then tap again."
     const val NO_LOCK = "Atlas couldn't tell that this was your own finger, so nothing was allowed. Tap it yourself, answer on your laptop, or set a screen lock so Atlas can ask for it."
+    const val NOT_TYPED = "Atlas couldn't tell that you wrote this yourself, so it gave no more budget. Write and send it with your own finger."
     const val STRANGER = "Another app tried to use Atlas's screen, and Atlas didn't let it. If that was you, tap with your finger."
     private var told = 0L
     private fun say(c: Context, s: String) { val now = SystemClock.uptimeMillis(); if (now - told < 2_000) return; told = now; Toast.makeText(c, s, Toast.LENGTH_LONG).show() }
