@@ -48,42 +48,10 @@ test('when it is unsure the cloud listens too; a no only it heard is kept', asyn
   fresh(); laptop = async () => ({ ok: true, text: 'open stower', language: 'en', unsure: true }); service = groqSays('open Stoa'); assert.equal(await talk(), 'open Stoa'); assert.equal(calls.length, 1);
   fresh(); laptop = async () => ({ ok: true, text: 'no', language: 'en', unsure: true }); service = groqSays('yes'); assert.equal(await talk(), 'no'); assert.deepEqual(may('no'), [false, false]);
 });
-// ---- his words written down during the wait that makes sure he has finished (King Anjy, 2026-12-30)
-const L = 0.1, Q = 0.001; const begin = async () => { mic = null; const states = [], c = voice.listen({ onState: (x) => states.push(x) }); c.done.catch(() => {}); for (let i = 0; i < 200 && !(mic && mic.onaudioprocess); i++) await new Promise((r) => setImmediate(r));
-  return { c, states, hear: async (steps) => { for (const [l, ms] of steps) for (let i = 0; i < ms / 20; i++) { mic.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(320).fill(l) } }); if (i % 5 === 0) await new Promise((r) => setImmediate(r)); } } }; };
-const pace = (p90, n = 20) => { db.prefs.hearPace = p90 ? `${p90},${n}` : ''; };
-test('his words are written down while Atlas still waits to be sure he has finished: once, and nothing changes but the wait after it', async () => {
-  fresh(); pace(0); const t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 500]]); assert.equal(asked.length, 0, 'not in the first half second'); await t.hear([[Q, 300]]); assert.equal(asked.length, 1); assert.deepEqual(t.states, [], 'he is still being listened to');
-  await t.hear([[Q, 1600]]); assert.equal(await t.c.done, 'hello'); assert.equal(asked.length, 1, 'not a second time'); assert.equal(calls.length, 0); assert.deepEqual(t.states, ['writing']);
-});
-test('he goes on: the early words are thrown away, never the answer, never a yes', async () => {
-  fresh(); pace(0); let n = 0; laptop = async () => ({ ok: true, text: n++ ? 'yes but not that one' : 'yes', language: 'en', unsure: false });
-  const t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 900]]); assert.equal(asked.length, 1); assert.notEqual(voice.lastHeard.text, 'yes'); assert.equal(voice.trustFor('yes'), 'unsure');
-  await t.hear([[L, 2000], [Q, 2100]]); assert.equal(await t.c.done, 'yes but not that one'); assert.equal(asked.length, 2); assert.ok(asked[1][0].length > asked[0][0].length); assert.deepEqual(may('yes'), [false, false]);
-});
-test('a word after the early hearing is never lost, however short', async () => {
-  fresh(); pace(0); laptop = async (wav) => ({ ok: true, text: 'x'.repeat(Math.round(wav.length / 1000)), language: 'en', unsure: false });
-  const t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 800], [L, 300], [Q, 2100]]); const got = await t.c.done; assert.equal(asked.length, 2); assert.equal(got.length, Math.round(asked[1][0].length / 1000));
-});
-test('a halting sentence: at most four early hearings, never two at once, none in his usual pauses once his pace is known', async () => {
-  const halting = [[Q, 300], ...Array.from({ length: 12 }, () => [[L, 1200], [Q, 900]]).flat(), [L, 1200], [Q, 3000]];
-  fresh(); pace(0); let at = 0, most = 0; laptop = async () => { most = Math.max(most, ++at); await new Promise((r) => setImmediate(r)); at--; return { ok: true, text: 'hello', language: 'en', unsure: false }; };
-  let t = await begin(); await t.hear(halting); await t.c.done; assert.ok(asked.length <= 5, `${asked.length}`); assert.equal(most, 1);
-  fresh(); pace(900); t = await begin(); await t.hear(halting); await t.c.done; assert.equal(asked.length, 1, 'his pauses are shorter than the wait before it');
-});
-test('the early hearing is the laptop’s only: nothing goes to a cloud service before he has finished; if it fails, all goes as before', async () => {
-  fresh(); pace(0); told({ ready: false }); let t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 900]]); assert.equal(calls.length, 0); await t.hear([[Q, 1500]]); assert.equal(await t.c.done, 'from the cloud'); assert.equal(calls.length, 1);
-  fresh(); let n = 0; laptop = async () => (n++ ? { ok: true, text: 'second', language: 'en', unsure: false } : { ok: false, error: 'busy' }); t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 2400]]); assert.equal(await t.c.done, 'second'); assert.equal(voice.localEars.restUntil, 0);
-  fresh(); laptop = async () => ({ ok: true, text: 'open stower', language: 'en', unsure: true }); service = groqSays('open Stoa'); t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 900]]); assert.equal(calls.length, 0, 'unsure: the cloud is asked, but only once he has finished'); await t.hear([[Q, 1500]]); assert.equal(await t.c.done, 'open Stoa'); assert.equal(asked.length, 1); assert.equal(calls.length, 1);
-});
-test('Cancel throws it all away; the wait itself is as long as ever', async () => {
-  fresh(); pace(0); let t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 900]]); t.c.cancel(); assert.equal(await t.c.done, ''); assert.notEqual(voice.lastHeard.text, 'hello-cancel');
-  fresh(); t = await begin(); await t.hear([[Q, 300], [L, 1000], [Q, 1200]]); assert.deepEqual(t.states, []); await t.hear([[Q, 120]]); assert.equal(await t.c.done, 'hello'); assert.deepEqual(t.states, ['writing']);
-});
 test('a failure goes to the cloud at once with the same recording, then the laptop rests', async () => {
   fresh(); laptop = async () => ({ ok: false, status: 0, error: 'it took too long' });
-  assert.equal(await talk(), 'from the cloud'); assert.equal(calls[0].o.form.file.base64, asked.at(-1)[0]); assert.equal(calls.length, 1); const n = asked.length;
-  assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, n, 'it was asked again while resting');
+  assert.equal(await talk(), 'from the cloud'); assert.equal(calls[0].o.form.file.base64, asked[0][0]); assert.equal(calls.length, 1);
+  assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, 1, 'it was asked again while resting');
   voice.localEars.restUntil = 0; laptop = async () => ({ ok: true, text: 'back', language: 'en', unsure: false }); assert.equal(await talk(), 'back');
 });
 test('still loading, or a language it does not know: the cloud, with no rest', async () => {

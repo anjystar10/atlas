@@ -16,7 +16,6 @@ import { plainSpoken } from './plain.js';
 import { UNSURE, whole, settle, late, geminiTrust, laptopTrust } from './hearsure.js';
 import { LONGEST_MS, FRAME_MS, FULL, AGAIN, cue, pieces, voicedMs, joinAll } from './hearlong.js';
 import * as KEPT from './hearkept.js';
-import { Early, earlyAfter } from './hearearly.js';
 import { refused } from './crew.js';
 const host = window.atlasHost;
 
@@ -647,12 +646,9 @@ const ears = () => {
 };
 /** Who hears right now, for Me → Voice. */
 export const hearingBy = () => ears().map(([id]) => ({ laptop: 'this laptop', groq: 'Groq', openai: 'OpenAI', gemini: 'Gemini' }[id]));
-/**
- * One piece written down on this laptop. A failure rests it for two minutes, so the next sentences don't each wait for it.
- * [early]: the same words, already being written down while Atlas waited to be sure he had finished (hearearly.js).
- */
-async function transcribeLaptop(b64, h, early = null) {
-  const r = (early && await early) || await host.atlasHear.hear(b64, h, language() || 'auto');
+/** One piece written down on this laptop. A failure rests it for two minutes, so the next sentences don't each wait for it. */
+async function transcribeLaptop(b64, h) {
+  const r = await host.atlasHear.hear(b64, h, language() || 'auto');
   if (!r || !r.ok) {
     if (!(r && (r.unsupported || r.loading))) localEars.restUntil = Date.now() + 120_000;
     throw Object.assign(new Error(`Couldn't make out the words on this laptop (${(r && r.error) || 'no answer'}).`), { passing: !cloudEars().length });
@@ -714,15 +710,6 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
     }
     if (stopped) { stream.getTracks().forEach((t) => t.stop()); return ''; }
     let ctx = null; const ep = new Endpointer({ maxMs, byItself, endSilenceMs: endSilenceMs(), minVoice: minVoiceFor(voiceLevel()) }); const pcm = [], loud = []; let verdict = 'going'; let shownCue = null;
-    // >>> written down during the wait (hearearly.js): this laptop only, one at a time; thrown away if he goes on
-    const soon = new Early(earlyAfter(talkPace().p90, talkPace().n, ep.endSilenceMs), ep.endSilenceMs - 400); let early = null;
-    const startOf = () => Math.max(0, ep.startFrame - 15);
-    const hearEarly = () => {
-      if (stopped || !ears().length || ears()[0][0] !== 'laptop' || !soon.start(ep)) return;
-      const from = startOf(); if (pieces(loud.slice(from)).length > 1) return;   // (a long talk is written down in pieces, at the end)
-      soon.busy = true; early = host.atlasHear.hear(wavBase64(pcm.slice(from)), hint(), language() || 'auto').then((r) => (r && r.ok ? r : null), () => null).finally(() => { soon.busy = false; });
-    };
-    // <<<
     try {
       ctx = new AudioContext({ sampleRate: RATE });
       const src = ctx.createMediaStreamSource(stream);
@@ -743,19 +730,19 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
           }
           const c = cue(pcm.length * FRAME_MS, ep.pausing, byItself); if (verdict === 'going' && c !== shownCue) { shownCue = c; onCue(c); }   // "Listening…" with the first sound that arrives, never before; "Still listening…" in a long pause or a long talk
           carry = all.slice(o); onLevel(shown);
-          if (verdict !== 'going') resolve(); else hearEarly();
+          if (verdict !== 'going') resolve();
         };
       });
     } finally { stream.getTracks().forEach((t) => t.stop()); try { ctx && ctx.close(); } catch {} onLevel(0); }
     if (cancelled || verdict === 'nothing' || ep.speechMs < 150) return '';
     const closed = Date.now(), quiet = closed - (ep.quietMs || 0);
     // only the part with the voice in it (and a little either side) is sent
-    const from = startOf();
+    const from = Math.max(0, ep.startFrame - 15);
     onState('writing', ep.full ? FULL : null);
     const rec = { pcm: pcm.slice(from), loud: loud.slice(from), speechMs: ep.speechMs };
     let got;
     for (let i = 0; ; i++) {
-      try { got = await writeDown(rec, () => !cancelled, i === 0 && soon.fits(ep) ? early : null); break; }
+      try { got = await writeDown(rec, () => !cancelled); break; }
       catch (e) {
         if (cancelled) return '';
         if (e.passing && i < RETRY_MS.length) { onState('writing', AGAIN); await new Promise((r) => setTimeout(r, RETRY_MS[i])); if (cancelled) return ''; continue; }
@@ -786,12 +773,11 @@ export async function retryKept(id) {
  * said stays with the recording ([rec].done), so trying again sends only the pieces still missing. [go]: false once he
  * has pressed Cancel; it's asked before anything is sent.
  */
-async function writeDown(rec, go = () => true, early = null) {
+async function writeDown(rec, go = () => true) {
   const { pcm, loud, speechMs } = rec, done = (rec.done = rec.done || {});
   const h = hint(), parts = [], heard = [];
-  const all = pieces(loud); if (all.length > 1) early = null;
-  for (const p of all) {
-    const t = done[p.from] || (done[p.from] = await writePiece(wavBase64(pcm.slice(p.from, p.to)), h, go, early));
+  for (const p of pieces(loud)) {
+    const t = done[p.from] || (done[p.from] = await writePiece(wavBase64(pcm.slice(p.from, p.to)), h, go));
     heard.push(t); parts.push({ text: fixHeard(t.text, voicedMs(loud, p), h, t.trust), voiced: p.voiced });
   }
   const { text, doubt } = joinAll(parts);
@@ -799,12 +785,12 @@ async function writeDown(rec, go = () => true, early = null) {
   return { text: fixHeard(text, speechMs, h, trust), language: (heard.find((t) => t.language) || {}).language || null, unsure: doubt || heard.some((t) => t.unsure), trust };
 }
 /** The first speech model that manages it; when this laptop or Whisper is unsure, the next one listens too and the sure one is kept. */
-async function writePiece(b64, h, go, early = null) {
+async function writePiece(b64, h, go) {
   let last = null, unsure = null, from = null;
   for (const [id, key] of ears()) {
     if (!go()) throw new Error('Cancelled.');
     try {
-      const t = id === 'laptop' ? await transcribeLaptop(b64, h, early) : id === 'gemini' ? await transcribeGemini(key, b64, h) : heardFrom(await transcribeWhisper(id, key, b64, h, go));
+      const t = id === 'laptop' ? await transcribeLaptop(b64, h) : id === 'gemini' ? await transcribeGemini(key, b64, h) : heardFrom(await transcribeWhisper(id, key, b64, h, go));
       if (unsure && t.text && !(t.unsure && id !== 'openai')) return settle(unsure, t);
       if (unsure && from !== 'laptop') return unsure;
       if (unsure) {   // this laptop wasn't sure

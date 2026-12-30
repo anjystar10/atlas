@@ -92,27 +92,10 @@ King Anjy, 2026-12-30: "delete the normal computer sounding voice in atlas and r
   is the one who'll speak, when his own voice failed in the last ten minutes, or when it hasn't come after 2.5 seconds.
 - An alarm rings by itself; it never used a voice.
 
-## Writing down starts before the wait is over (`renderer/hearearly.js`)
+## Writing down before the wait is over: its own branch
 
-King Anjy, 2026-12-30. The wait that makes sure he has finished (1.1 to 2.8 s, up to 4.5 s with Give Me Time to Finish)
-isn't shortened. His words are written down *during* it, on this laptop's hearing only, and used only if he said nothing
-more. If he goes on they are thrown away unseen: nothing is shown, sent to the AI or approved from them. If the laptop
-was unsure, a cloud service still listens too, but only once he has finished, as before.
-
-It starts after 0.6 s of quiet, or just past his usual pauses once they're known. Never two at once, four at most in one
-recording, and after each false start it waits longer. `node test/halting.report.mjs` (simulated), hearings per recording:
-
-| how he speaks | hearings | the last one starts before the end by |
-|---|---|---|
-| fluently | 1 | 0.5 s |
-| five thinking pauses of 0.7 to 1 s, his pace not known yet | 4 | 0.4 s |
-| the same, pace known | 1 | 0.7 s |
-| a stammer: twelve pauses of 0.9 s, pace not known yet | 4 | nothing gained |
-| the same, pace known | 1 | 0.7 s |
-| Give Me Time to Finish on | 1 to 4 | 1.1 to 1.7 s |
-
-What he gains is the time writing down takes, up to the last column. How long it takes on his graphics card wasn't
-measured here; Me shows it ("writing it down"), and it should now read close to 0. A talk of over 55 s gains nothing.
+`fix-early-hearing` has it. A soft "not that one" after a pause could be dropped and his "yes" counted (R34-R12, high), so
+it isn't part of this one.
 
 ## Changelog notes
 
@@ -120,7 +103,6 @@ measured here; Me shows it ("writing it down"), and it should now read close to 
 - The words appear on screen as they're said.
 - Voices say whole sentences, so questions and lists sound right.
 - Windows' computer voice is gone: Daniel is the backup, a free download in Me, Voice.
-- Atlas writes down what you said while it makes sure you've finished, so it answers sooner without cutting you off.
 - A spoken question no longer waits for a thinking model to think first.
 - Me, Voice shows how long the last reply took to start, part by part.
 
