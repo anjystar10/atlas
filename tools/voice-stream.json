@@ -1,7 +1,7 @@
 {
  "about": "Speaking while the answer is being written. settled: raw (so far) -> what may already be said. shown: raw -> what may already be on screen. scripts: Script ops; each take gives the next piece (or null), each end says whether it continued what was said. keys: a key split over chunks -> the text after each chunk.",
  "again": "Let me start again.",
- "clauseAfter": 100,
+ "clauseAfter": 75,
  "opener": 25,
  "openerWaitMs": 400,
  "pauses": [

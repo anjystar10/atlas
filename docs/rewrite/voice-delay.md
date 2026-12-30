@@ -16,7 +16,7 @@ The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) 
 - If the finished answer isn't the one he was hearing: "Let me start again." and then all of it.
 
 - A piece ends where a sentence ends, so the voice gets the tune right (King Anjy, 2026-12-30). Only a first sentence of
-  more than 100 characters is cut (for voices that send nothing until a piece is all made), at a strong pause, and only once
+  more than 75 characters is cut (for voices that send nothing until a piece is all made), at a strong pause, and only once
   it's finished; never in a question, choice, condition, contrast, quotation or list
   (`renderer/pauses.js`). An opener under 25 characters ("Sure.") waits up to 0.4 s for the next sentence.
 - "?", "!" and "…" reach every voice as written ("..." used to become one full stop).
@@ -43,7 +43,7 @@ Whole sentences sound right but take longer to make. First sound in ms (simulate
 | first sentence | 0.12.6 | first version (`83804c64`) | now |
 |---|---|---|---|
 | 41 characters | 1780 | 1564 | 1564 |
-| 81, with a strong pause | 1900 | 1684 | 2398 |
+| 81, with a strong pause | 1900 | 1684 | 1684 |
 | 128, with a strong pause | 2491 | 3382 | 2311 |
 | 177, with a strong pause | 2974 | 4401 | 2770 |
 | 240, with a strong pause | 3523 | 3901 | 3307 |
@@ -56,12 +56,16 @@ So a long sentence with nowhere to stop still starts 1 to 3 s later than in 0.12
 that, spoken answers are now asked to open with a short, complete, useful sentence (`manner`): under about twelve words is
 40 to 70 characters, 1.6 to 2.2 s. Whether his brain does that every time can only be seen in use.
 
-Ways to make Fable's first piece itself faster, none built:
+Decided 2026-12-30: the cut at a strong pause is allowed from 75 characters, on both devices (100 made the 81-character
+case 2398).
 
-1. More of the processor for the first piece only (8 threads, not 4). Free; the gain has to be measured on his laptop.
+**Next, if he still finds it slow** (he judges the tune by ear first):
+
+1. More of the processor for the first piece only (8 threads, not 4). Free, but the gain has to be measured on his laptop
+   when he isn't using it.
 2. Cut at an ordinary comma too. The voice reads a comma as "not finished", so the tune may be near enough. By ear.
-3. Allow the strong-pause cut from 75 characters instead of 100: the 81-character case goes back to about 1.7 s.
-4. The graphics card. It needs another engine file (about 18 MB) and competes with the laptop's hearing.
+
+Later, perhaps: the graphics card. It needs another engine file (about 18 MB) and competes with the laptop's hearing.
 
 ## Thinking models (`renderer/thinking.js`)
 

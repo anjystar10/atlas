@@ -232,7 +232,7 @@ function safeCut(text, n) {
  * nearer to that than anything else, since half of one has the wrong tune); and from here a first sentence is long: it may
  * be cut where a speaker would stop.
  */
-const MOST = 300, MOST_ASKED = 400, LONG_SENTENCE = 100;
+const MOST = 300, MOST_ASKED = 400, LONG_SENTENCE = 75;
 function* cut(text, first = 60, rest = 160) {
   // a piece ends where a sentence does; one longer than the voice can take in is cut where a speaker would stop (pauses.js)
   const out = [], push = (p) => { out.push(p); return p; }; let left = String(text || '').replace(/\s+/g, ' ').trim(), before = 0;

@@ -17,7 +17,7 @@ export const AGAIN = 'Let me start again.';
  * all of a piece is made; any shorter one is said whole. Only a finished sentence is ever cut: before its end it may still
  * turn out to be a question, and half a question is never said.
  */
-export const CLAUSE_AFTER = 100;
+export const CLAUSE_AFTER = 75;
 /** An opener shorter than this ("Sure.") waits this long (ms) for the next sentence, so they're said in one breath. */
 export const OPENER = 25, OPENER_WAIT = 400;
 
