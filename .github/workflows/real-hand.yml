@@ -61,7 +61,10 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release download desktop --pattern Atlas-Setup.exe --dir old
-          Start-Process old\Atlas-Setup.exe '/S' -Wait; $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Atlas.exe | Select-Object -First 1
+          # what was published can be replaced while this runs, and an installer can end before Windows shows its files: say which it was
+          $i = Start-Process old\Atlas-Setup.exe '/S' -Wait -PassThru; "the published installer: $((Get-Item old\Atlas-Setup.exe).Length) bytes, ended with $($i.ExitCode)"
+          foreach ($n in 1..60) { $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Atlas.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($exe) { "installed after $n s"; break }; Start-Sleep 1 }
+          if (-not $exe) { throw 'the published version did not install' }
           $was = $exe.VersionInfo.ProductVersion; $part = Join-Path $exe.DirectoryName 'resources\app.asar.unpacked\hand\build\atlas_hand.node'
           if (Test-Path $part) { 'the published version has the part already' }
           Start-Process dist\Atlas-Setup.exe '/S' -Wait
