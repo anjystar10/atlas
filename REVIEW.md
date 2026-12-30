@@ -5311,3 +5311,29 @@ Verdict: **ship.** No high or medium finding is open on this branch.
 
 REVIEWED fix-voice-delay 0a025428: 1 open (R34-R16 low)
 Verdict: **ship.**
+
+### R34 at `7971ce0a`, 2026-12-31: last short pass (`0a025428..7971ce0a` only)
+
+"Run" as before: the real modules with stand-ins, nothing heard.
+
+- **R34-R16 closed.** In a reply to an action, however it is worded, no result is said or shown before its turn is over (run; the rests are R19 and R20). A tick, a box, a label or a table row no longer hides a claim.
+- **An action reply that waits:** the status stays ("Thinking"), nothing half-written shows, Stop ends it with nothing said, hush leaves the answer on screen, and `onDone` fires once (never after Stop). 600 more random evenings, half of them actions: nothing lost, doubled or said after Stop.
+- **The test limit, 1,000 to 900, is honest:** 985 of 1,500 random answers start early now. Without the table sample it is 1,056, so the new table rule is the whole difference. 950 would have been closer.
+
+### R34-R19 (low): some requests in his way of talking are taken for plain questions
+- `asks.js`. 36 of 185 I made up, short, dictated and misspelt ones among them. About money and trades: "can the trade be closed", "could the order be cancelled", "im done with this trade", "when it hits 21500 sell", "is it possible to send bob the money", "why is it still open close it", and "one more?" or "es?" after "Buy one NQ". About sending: "im late text bob", "write a message to bob", "say yes to bob", "tunde?" after "Send Bob the report."
+- What it costs: only the words before the first tool call, and there `claims.js` and the wording still stand guard; once a tool that can change something is called, the reply is held. Dictation leaves the commas out, so a request behind a question is the usual miss.
+- The other way round, 26 of 124 everyday questions are held: "gold price", "nq price", "news", "15% of 240", "best pizza in lagos", and "quick question, …". They wait for the end of a short answer; nothing else.
+- Fix: for money, trade and sending verbs, look anywhere in a message that starts as a question, unless it is about the past or asks how, why or whether he should ("how do I…", "did I…", "should I…"). Take a bare "… price", a sum and "news" as questions. Status: open.
+
+### R34-R20 (low): a plan may carry a result behind it
+- `asks.js` `planOnly` keeps a whole sentence that begins with "I'll" or "Let me". Run: "I'll send it now — Bob has it.", "I'll close it, and that locks in two hundred pounds.", "I'll need a minute, the order is working." are said while the tool runs. Fix: keep only the part before the first comma, dash or "and". Status: open.
+
+### R34-R21 (low): words before a tool are dropped without the AI knowing
+- A warning ("This will delete all forty files.") or a question to him in the same turn as a tool call is neither said nor shown, and the AI believes he had it. In 0.12.6 it was on screen while the tool ran, then replaced by the finished reply, so little is lost, and what needs his OK is still asked by Atlas itself, in full. Fix: tell the AI, for typed requests too, that words before a tool call don't reach him, so it repeats what matters at the end. Status: open.
+- Tidying: in `claims.js`, `if (!t) return false;` has ended up inside the comment on its line. Harmless today (an empty text still gives "no").
+
+**Not verified:** as in the earlier passes: anything by ear, Fable's real speed on his laptop, whether his brain follows the wording, real answers from the services.
+
+REVIEWED fix-voice-delay 7971ce0a: 3 open (R34-R19, R20, R21 low)
+Verdict: **ship.**
