@@ -464,12 +464,13 @@ ${Tools.logContext(ctx)}
         fun safe(t: String) = KeyEcho.maskExact(t, keys)
         val writing = Writing(keys, { job?.isActive != false }, { t -> mainHandler.post { if (job?.isActive != false && inFlight?.second === reply && t.isNotBlank()) { reply.text = t; changed() } } },
             { raw -> if (!asks) say?.feed(raw) }, { say?.again() })
+        writing.held = Asks.action(q, history.lastOrNull { it.first }?.second ?: "")
         // <<< streaming
         while (steps < MAX_STEPS) {
             steps++
             // what's going on right now (bots, approvals, the laptop…), fresh each step so a finished action shows
             val brief = withContext(Dispatchers.IO) { try { Situation.brief(ctx, markSeen = steps == 1) } catch (e: Exception) { "" } }
-            generateSequence { live.poll() }.forEach { heard.add(it.text) }
+            generateSequence { live.poll() }.forEach { heard.add(it.text); if (Asks.action(it.text, q)) writing.held = true }
             val system = withContext(Dispatchers.IO) { systemPrompt(ctx, spoken, brief) } + saidMeanwhile(heard, newFrom)
             newFrom = heard.size
             asks = Situation.mayAsk()
@@ -487,13 +488,18 @@ ${Tools.logContext(ctx)}
             currentCoroutineContext().ensureActive()
             writing.turnOver()
             if (turn.calls.isEmpty()) { final = safe(turn.text); break }
-            if (turn.text.isNotBlank()) { reply.text = Plain.reply(InStep.beforeTool(safe(turn.text))); changed(); if (!asks) say?.close(safe(turn.text)) }
+            if (turn.calls.any { Asks.changes(it.name) }) writing.held = true
+            if (turn.text.isNotBlank()) {
+                // before a tool: only what Atlas is about to do; what it says was done isn't known yet
+                val ahead = safe(turn.text).let { if (writing.held) Asks.planOnly(Plain.reply(it)) else InStep.beforeTool(it) }
+                reply.text = Plain.reply(ahead); changed(); if (!asks) say?.close(ahead)
+            }
             val results = mutableListOf<Pair<Gemini.Call, String>>()
             for (c in turn.calls) {
                 if (c.name == "say") {   // a short line spoken now; the work carries on
                     val line = c.args.optString("text").trim()
                     // (what a tool did is for the finished reply to say, never before it's known: R34-R13)
-                    val early = Claims.claims(line) || InStep.beforeTool(line) != line
+                    val early = InStep.beforeTool(line) != line || (writing.held && Asks.planOnly(line) != line)
                     if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)
                     results.add(c to if (line.isEmpty()) "Error: nothing to say." else if (early) SAID_TOO_SOON else "Said it. Carry on.")
                     continue

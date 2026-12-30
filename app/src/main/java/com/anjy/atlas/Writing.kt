@@ -10,6 +10,8 @@ import java.io.InterruptedIOException
  */
 class Writing(private val keys: List<String>, private val wanted: () -> Boolean, private val show: (String) -> Unit, private val say: (String) -> Unit,
               private val again: () -> Unit, private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    /** He asked for something to be done, or it is being done: nothing counts before the turn is over but a first "On it." ([Asks]). */
+    @Volatile var held = false
     private var had = 0            // how much of this turn was written before
     private var lookedAt = -1L
     private var seen = 0
@@ -28,7 +30,7 @@ class Writing(private val keys: List<String>, private val wanted: () -> Boolean,
         if (lookedAt >= 0 && !ends && now() - lookedAt < maxOf(EVERY_MS, text.length / 20L)) return
         seen = text.length; lookedAt = now()
         val t = KeyEcho.maskSoFar(text, keys)
-        say(t); show(InStep.seenEarly(t))
+        if (held) { val now = Asks.neutralStart(t); say(if (now.isEmpty()) "" else "$now "); show(now) } else { say(t); show(InStep.seenEarly(t)) }
     }
     private companion object { const val EVERY_MS = 80L }
 }

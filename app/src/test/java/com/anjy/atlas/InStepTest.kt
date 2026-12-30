@@ -68,7 +68,24 @@ class InStepTest {
         // the tool that says a line at once is held to it too
         var dir: File? = File(".").absoluteFile; while (dir != null && !File(dir, "app/src/main/java").exists()) dir = dir.parentFile
         val src = File(dir!!, "app/src/main/java/com/anjy/atlas/Conversation.kt").readText()
-        assertTrue(src.contains("if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)")); assertTrue(src.contains("InStep.beforeTool(safe(turn.text))"))
+        assertTrue(src.contains("if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)")); assertTrue(src.contains("if (writing.held) Asks.planOnly(Plain.reply(it)) else InStep.beforeTool(it)")); assertTrue(src.contains("writing.held = Asks.action(q,"))
+    }
+    /** R34-R16: a reply to "send", "pay", "trade"… says and shows nothing before each turn is over. */
+    @Test fun whetherHeAsksForSomethingToBeDone() {
+        val a = cases.getJSONObject("asks"); fun strings(x: JSONArray) = (0 until x.length()).map { x.getString(it) }
+        assertEquals(emptyList<String>(), strings(a.getJSONArray("action")).filter { !Asks.action(it) }); assertEquals(emptyList<String>(), strings(a.getJSONArray("none")).filter { Asks.action(it) })
+        for (c in a.getJSONArray("after").items()) assertEquals(c.toString(), c.getBoolean("action"), Asks.action(c.getString("text"), c.getString("before")))
+        for (c in a.getJSONArray("starts").items()) assertEquals(c.getString("early"), Asks.neutralStart(c.getString("t")))
+        for (c in a.getJSONArray("plans").items()) assertEquals(c.getString("say"), Asks.planOnly(c.getString("t")))
+        for (c in a.getJSONArray("tools").items()) assertEquals(c.toString(), c.getBoolean("changes"), Asks.changes(c.getString("name")))
+        for (n in listOf("send_sms", "email_send", "trade_stop_all", "calendar_change", "tap", "answer_approval", "on_laptop", "someone_elses_tool")) assertTrue(n, Asks.changes(n))
+        for (n in listOf("calendar_events", "email_read", "messages_recent", "find_contact", "say")) assertFalse(n, Asks.changes(n))
+        // whatever the words, and wherever they're cut
+        val said = mutableListOf<String>(); val shown = mutableListOf<String>(); var clock = 0L; val w = Writing(emptyList(), { true }, { shown.add(it) }, { said.add(it) }, {}, { clock }); w.held = true; w.begin()
+        val raw = "On it. Fifty pounds are winging their way to Bob. Anything else? "; for (n in 1..raw.length) { clock += 100; w.more(raw.take(n)) }
+        assertEquals(setOf("", "On it. "), said.toSet()); assertEquals(setOf("", "On it."), shown.toSet())
+        // fed while it still seemed a question, then a tool that changes something: what isn't on its way to the voice isn't said
+        val s = InStep.Script(); s.feed("It is five. The trade looks good. "); assertEquals("It is five.", s.take(12)?.text); s.close("", keep = true); assertEquals("", s.left)
     }
     @Test fun scripts() {
         for (c in cases.getJSONArray("scripts").items()) {

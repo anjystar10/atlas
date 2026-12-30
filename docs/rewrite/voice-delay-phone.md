@@ -33,6 +33,11 @@ in `tools/voice-stream.json`, which that branch owns.
   now comes sentence by sentence; code, tables and lists still come line by line. Money and orders are caught however it's put
   ("Payment made.", "Trade executed."), and a "no" or "to" in another part of the sentence doesn't let it through (R34-R16). It's
   a list of patterns, in English only: the instruction to the AI stands in front of it, and neither is a guarantee.
+- **What he asked** (`Asks.kt`, R34-R16): no list of ways to say "done" is ever complete. So when his message asks for something to be done
+  (send, pay, buy, close, book, delete, set, "yes", "do it"), or a tool that can change something was called in this reply, nothing is
+  said or shown before each turn is over, but for a first "On it." Before a tool only what Atlas is about to do is said ("I'll send it now.").
+  In doubt it's an action. Questions, prices and explanations start early; there only the word list and the instruction stand guard, so a
+  claim nobody asked for, in words the list doesn't know, can still be heard. Rows of a table are never said early.
 - **A yes** answers only what a finished reply asked (`Situation.heard`, R34-R2).
 
 ## Decisions (2026-12-30)
@@ -110,7 +115,8 @@ hearing is reached through the Device Link, so each pause would send the recordi
 
 ## Changelog notes
 
-- Atlas starts talking with the first sentence of its answer, while the rest is still being written.
+- When you ask a question, Atlas starts talking with the first sentence of its answer, while the rest is still being written.
+- When you ask it to do something, it waits until that turn is over before it says how it went.
 - The words appear on screen as they're said.
 - Voices say whole sentences, so questions and lists sound right.
 - Android's computer voice is gone: Daniel is the backup, a free download in Me, Voices.

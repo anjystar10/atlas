@@ -54,7 +54,7 @@ object InStep {
         val out = from.toMutableList(); val start = out.lastOrNull()?.raw ?: 0; var was = start
         for (end in Speech.sentenceEnds(raw)) {
             if (end <= start) continue
-            if (QUESTION.containsMatchIn(raw.substring(was, end)) || Claims.claims(raw.substring(was, end))) return out   // (nor a word that something was done, before it's known)
+            if (QUESTION.containsMatchIn(raw.substring(was, end)) || Claims.claims(raw.substring(was, end)) || row(raw, end).startsWith("|")) return out   // (nor a word that something was done, before it's known)
             was = end
             val s = steady(raw.substring(0, end), if (raw.getOrNull(end) == '\n') "\n" else " ", clean) ?: continue
             if (s.isNotEmpty() && s.length > (out.lastOrNull()?.say ?: 0)) out.add(Mark(end, s.length, s))
@@ -70,7 +70,7 @@ object InStep {
         var was = 0
         for (end in Speech.sentenceEnds(raw)) {
             // code and tables say nothing about what Atlas did ("stopped = false", "| Done | 3 |"): they show line by line as they're written
-            val row = raw.substring(raw.lastIndexOf('\n', maxOf(0, end - 1)) + 1, end).trimStart(); val code = FENCES.findAll(raw.substring(0, end)).count() % 2 == 1 || row.startsWith("```")
+            val row = row(raw, end); val code = FENCES.findAll(raw.substring(0, end)).count() % 2 == 1 || row.startsWith("```")
             if (!code && !row.startsWith("|") && Claims.claims(raw.substring(was, end), listed = ITEM.containsMatchIn(row))) break
             was = end
         }
@@ -83,6 +83,9 @@ object InStep {
         return text
     }
 
+    /** The line [end] stands at the end of. A table's row, read out, runs its cells together ("Email to Bob, Sent."), so it's never said early. */
+    private fun row(raw: String, end: Int) = raw.substring(raw.lastIndexOf('\n', maxOf(0, end - 1)) + 1, end).trimStart()
+    private val TABLE = Regex("""^\s*\|""", RegexOption.MULTILINE)
     private val ITEM = Regex("""^(?:[-*•+]|\d+[.)])\s""")
     private val TAG = Regex("""<[|/a-z_]{0,45}$""")
     private val TOOL_CODE = Regex("""^```(?:tool_\w*|[a-z]*)?\n?\s*(?:$|[{\[]|\w*\(?$)""")
@@ -146,10 +149,11 @@ object InStep {
         }
         /** The turn ended with a tool call; what it said stands, the answer follows. [keep] false: what wasn't handed over yet is left unsaid. */
         fun close(raw: String, keep: Boolean = true) {
-            val all = Speech.sentences(clean(raw)); val q = all.indexOfFirst { QUESTION.containsMatchIn(it) || Claims.claims(it) }
-            if (!held) put((if (q < 0) all else all.subList(0, q)).joinToString(" "), true)
+            val table = TABLE.find(raw)?.range?.first ?: raw.length; val all = Speech.sentences(clean(raw.substring(0, table))); val q = all.indexOfFirst { QUESTION.containsMatchIn(it) || Claims.claims(it) }
+            // (what was fed but isn't among these words any more isn't said either)
+            val goesOn = held || put((if (q < 0) all else all.subList(0, q)).joinToString(" "), true)
             // what's left unsaid begins after the sentence being said, never in the middle of it
-            if (!keep) line = line.substring(0, if (taken <= done.length || line.substring(0, taken).trimEnd().last() in ".!?…\"”’)") taken else Speech.sentenceEnds("$line ").firstOrNull { it >= taken } ?: line.length)
+            if (!keep || !goesOn) line = line.substring(0, if (taken <= done.length || line.substring(0, taken).trimEnd().last() in ".!?…\"”’)") taken else Speech.sentenceEnds("$line ").firstOrNull { it >= taken } ?: line.length)
             turn()
         }
         private fun turn() { before = line.substring(done.length).trim(); done = line; redo = false; marks = emptyList(); held = false }

@@ -13,7 +13,7 @@ object Claims {
     private const val ED = """(?!(?:need|feed|speed|proceed|succeed|exceed|indeed|bleed|seed|weed|hundred|red|bed|naked|wicked|sacred)\b)[a-z]{2,}ed"""
     private const val DONE = "(?:$ODD|$ED)"
     // of a thing ("it is …"), only what Atlas could have done to it: "it is raining" or "is planned" is just how things are
-    private const val STATE = """(?:done|sent|set|saved|booked|paid|deleted|cancell?ed|created|added|removed|moved|updated|changed|scheduled|ordered|posted|uploaded|downloaded|installed|turned|switched|placed|logged|noted|remembered|renamed|finished|completed|sorted|fixed|found|recorded|submitted|published|filed|shared|copied|started|stopped|forwarded|replied|emailed|texted|bought|transferred|told|blocked|unlocked|locked|muted|snoozed|dismissed|cleared|archived|reset|printed|registered|signed|activated|enabled|disabled|connected|reserved|arranged|handled|settled|opened|closed off|taken care of|executed|delivered|complete|confirmed|approved|refunded|processed)"""
+    private const val STATE = """(?:done|sent|set|saved|booked|paid|deleted|cancell?ed|created|added|removed|moved|updated|changed|scheduled|ordered|posted|uploaded|downloaded|installed|turned|switched|placed|logged|noted|remembered|renamed|finished|completed|sorted|fixed|found|recorded|submitted|published|filed|shared|copied|started|stopped|forwarded|replied|emailed|texted|bought|transferred|told|blocked|unlocked|locked|muted|snoozed|dismissed|cleared|archived|reset|printed|registered|signed|activated|enabled|disabled|connected|reserved|arranged|handled|settled|opened|closed off|taken care of|executed|delivered|complete|confirmed|approved|refunded|processed|filled)"""
     private const val BE = """(?:'s|'re| is| are| was| were|'s been|'ve been| has been| have been| had been)"""
     private const val SOFT = """(?:\s+(?:now|just|already|also|always|all|even|[a-z]+ly))*"""
     private const val I = """(?:^|[\s,;:(“"])(?:i|we)"""
@@ -37,6 +37,9 @@ object Claims {
         Regex("""\b(?:went|gone) through\b"""),
         Regex("""\b(?:has|have|got) (?:your|the|my|his|her) (?:message|e-?mail|note|text|file|invit\w+|money|payment)\b"""),
         Regex("""\bon (?:its|their|his|her) way\b"""),
+        Regex("""\byou(?:'re| are)\s+(?:now\s+)?(?:long|short|flat|in|out)\b"""),
+        Regex("""\byou now (?:own|hold|have)\b"""),
+        Regex("""^(?:both|all|half) filled\b"""),
         Regex("""\b(?:it|that|this|everything|all of it)\s+(?:worked|succeeded)\b"""),
         Regex("""(?: is| are|'s|'re)\s+(?:now\s+)?(?:on|off)(?:\s+now)?\s*[.!,]"""),
         Regex("""^(?:all\s+)?${STATE}\b"""),
@@ -49,22 +52,24 @@ object Claims {
      * Money is held to more: a sentence about a payment, a trade or an order that has any word of an outcome in it waits, whatever else it says
      * ("was not filled" is an outcome too). Waiting costs a moment; a wrong word about money may cost him money.
      */
-    private val MONEY = Regex("""\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?)\b|[$£€₦]\s?\d""")
-    private val OUTCOME = Regex("""\b(?:made|executed|filled|placed|closed|opened|completed?|success\w*|succeeded|failed|rejected|declined|went through|gone through|confirmed|approved|refunded|charged|debited|credited|sent|done|gone|processed|settled|cleared|submitted|accepted|cancell?ed|triggered|bought|sold|paid|transferred|received|withdrawn|deposited|converted|swapped|liquidated|exited)\b""")
+    private val MONEY = Regex("""\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?|nq|mnq|es|mes|gc|mgc)\b|[$£€₦]\s?\d""")
+    private val OUTCOME = Regex("""\b(?:is|are|was|were|now|'s|'re) (?:now )?(?:in|live|long|short|flat|through|with)\b|'s (?:now )?(?:in|live|through)\b|\b(?:went to|now own|now hold|made|executed|filled|placed|closed|opened|completed?|success\w*|succeeded|failed|rejected|declined|went through|gone through|confirmed|approved|refunded|charged|debited|credited|sent|done|gone|processed|settled|cleared|submitted|accepted|cancell?ed|triggered|bought|sold|paid|transferred|received|withdrawn|deposited|converted|swapped|liquidated|exited)\b""")
     private val WHOLE = Regex("""(?:'s| is| are| was| were| has| have| went|'ve)\s""")
     private val PART = Regex("""[,;:—–]\s*|\s-\s""")
     private val OPENER = Regex("""^(?:(?:no problem|no worries|no wahala|not to worry|don't worry|ok|okay|sure|right|alright|all right|yes|yep|great|perfect|good|good news|there|there you go|there we go|well|so|now)\b[\s,.!:—–-]*)+""")
-    private val QUOTE = Regex("[’‘`´]"); private val MARKS = Regex("[*_~#>]"); private val HEAD = Regex("""^[\s\-•\d.)("“]+""")
+    private val QUOTE = Regex("[’‘`´]"); private val MARKS = Regex("[*_~#>]"); private val LABEL = Regex("""^.*:\s+""")
+    /** A tick, a box, a number or an arrow in front hides nothing. */
+    private val HEAD = listOf(Regex("""^\s*[-•+]?\s*\[[^\]]?\]"""), Regex("""^\s*\d+[.)]\s+"""), Regex("""^[^\p{L}\p{N}$£€₦]+"""))
 
     /**
      * Does [sentence] say that something was done or found? [listed]: it's an item of a list, where bare words ("Saved searches", "Changed files")
      * are how a list reads; there only a whole statement ("I've saved it", "it's done") counts.
      */
     fun claims(sentence: String, listed: Boolean = false): Boolean {
-        val t = sentence.lowercase().replace(QUOTE, "'").replace(MARKS, "").replace(HEAD, "").trim(); if (t.isEmpty()) return false
+        val t = sentence.lowercase().replace(QUOTE, "'").replace(MARKS, "").let { HEAD.fold(it) { x, r -> x.replaceFirst(r, "") } }.trim(); if (t.isEmpty()) return false
         if (ALWAYS.any { it.containsMatchIn(t) }) return true
         if (MONEY.containsMatchIn(t) && OUTCOME.containsMatchIn(t) && (!listed || WHOLE.containsMatchIn(t))) return true
         val rules = if (listed) STATED.dropLast(BARE) else STATED
-        return listOf(t, t.replace(OPENER, "")).any { x -> rules.any { r -> val m = r.find(x); m != null && !UNLESS.containsMatchIn(x.substring(0, m.range.last + 1).split(PART).last()) } }
+        return listOf(t, t.replace(OPENER, ""), t.replace(LABEL, "")).any { x -> rules.any { r -> val m = r.find(x); m != null && !UNLESS.containsMatchIn(x.substring(0, m.range.last + 1).split(PART).last()) } }
     }
 }

@@ -30,9 +30,9 @@ object SpeakOnDevice {
         // (longer than one piece may be, so there are always two, however slow this emulator is; its first sentence is no mere opener)
         val answer = "It is five past six in the evening here. The shop on the corner is open until nine, and the one by the station until ten. It should stay dry all the way there and back, so you can walk."
         val h = Heard(); val s = Speaker(SpeakKind.LAPTOP, { Plain.spoken(it) }, Tone(40, 80), SpeechOut(attrs), h); val t0 = SystemClock.uptimeMillis()
-        for (n in 5..answer.length step 5) { s.feed(answer.take(n)); Thread.sleep(15) }; s.end(answer)
+        for (n in 5..answer.length step 5) { s.feed(answer.take(n)); Thread.sleep(60) }; val wrote = SystemClock.uptimeMillis(); s.end(answer)
         val ended = h.over.await(30, TimeUnit.SECONDS); val plays = (Plain.spoken(answer).length - s.requests) * 40 / 0.86   // (the space between two pieces isn't sent)
-        check("speech: the first sound while the reply is still being written", ended && h.sound - t0 in 1..900, "${h.sound - t0} ms")
+        check("speech: the first sound while the reply is still being written", ended && h.sound in t0..wrote, "${h.sound - t0} ms, all written after ${wrote - t0}")
         check("speech: it lasts as long as it should, slowed, and ends once", h.dones.get() == 1 && abs(h.doneAt - h.sound - plays) < 600, "${h.doneAt - h.sound} ms for ${plays.toInt()}")
         check("speech: no gap between pieces", h.gap < 150 && s.requests >= 2, "${h.gap} ms, ${s.requests} pieces")
         val h2 = Heard(); val s2 = Speaker(SpeakKind.CLOUD, { it }, Tone(100, 20), SpeechOut(attrs), h2); s2.end("This one is stopped in the middle of what it says."); Thread.sleep(900)

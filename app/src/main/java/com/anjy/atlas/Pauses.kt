@@ -17,13 +17,14 @@ object Pauses {
     private val JOINED = Regex("""^(?:if|unless|or)\b""", RegexOption.IGNORE_CASE)
     private val COMMA = Regex(""",\s*$"""); private val NOT = Regex("""\bnot\b""", RegexOption.IGNORE_CASE); private val BUT = Regex("""^but\b""", RegexOption.IGNORE_CASE)
     private const val LEAST = 30
+    private val OTHER_COMMA = Regex(""",(?!\d)""")
 
     /** The places in [s], one sentence (it may still be being written), where it may be cut: just after the pause. */
     fun strong(s: String): List<Int> {
         if (ASKS.containsMatchIn(s.trimStart()) || ASKED.containsMatchIn(s)) return emptyList()
         val list = LIST.findAll(s).count() > 1   // "a; b; and c" is a list
         val at = STRONG.findAll(s).filter { !(list && it.value[0] == ';') }.map { it.range.last + 1 }.toMutableList()
-        for (m in CLAUSE.findAll(s)) if (',' !in s.substring(maxOf(0, m.range.first - 30), m.range.first)) at.add(m.range.last + 1)   // another comma just before: a list
+        for (m in CLAUSE.findAll(s)) if (!OTHER_COMMA.containsMatchIn(s.substring(maxOf(0, m.range.first - 30), m.range.first))) at.add(m.range.last + 1)   // another comma just before: a list (but not the one in 21,400)
         fun even(x: String) = x.count { it == '"' || it == '*' } % 2 == 0 && x.count { it == '“' } == x.count { it == '”' } && x.count { it == '(' } == x.count { it == ')' }
         return at.filter { n ->
             val a = s.substring(0, n); val b = s.substring(n)
