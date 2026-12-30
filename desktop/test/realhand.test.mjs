@@ -115,6 +115,19 @@ test('a key works a control only when he went there himself: a yes button, and a
     assert.equal(how((q) => { q.fire('focusin', other); q.hand.own(() => q.fire('focusin', el), true); }), false); assert.equal(how((q) => { q.fire('pointerdown', el); q.fire('focusin', el); q.hand.own(() => q.fire('focusin', el), true); }), true);
   }
 });
+test('both halves together: a tool that works a button just after his press elsewhere does not make that button his', () => {
+  // the page's side asks the real rules, over notes kept as Windows would: only his presses are in them
+  const joined = () => { let t = 0; const notes = []; const q = page((p) => H.judge(notes.map((x) => ({ ...x, ago: t - x.t })), p, at)); return { q, his: (kind, o) => notes.push({ ...n(kind, 0, o), t }), tick: (ms) => { t += ms; q.tick(ms); } }; };
+  const allow = new El('button', { 'data-yes': 'a' }, box), title = new El('h2', {}, box), ta = new El('textarea', {}, null), here = { clientX: 200, clientY: 300 }, there = { clientX: 500, clientY: 80 };
+  const enter = (j) => { j.tick(900); j.his(KD, { key: 13 }); return j.q.fire('keydown', allow, { key: 'Enter' }); };
+  let j = joined(); j.q.fire('focusin', allow); j.his(DOWN, { x: 500, y: 80 }); j.q.fire('pointerdown', title, there); j.tick(60); j.q.fire('pointerdown', allow, here); j.q.fire('focusin', allow); assert.equal(enter(j), false, 'he pressed the title, not Allow');
+  j = joined(); j.q.fire('focusin', allow); j.his(DOWN); j.q.fire('pointerdown', allow, here); assert.equal(enter(j), true, 'he pressed Allow itself, then Enter');
+  // and the chat: the keyboard was already in the box, he clicks it, types yes and sends it
+  const typed = (click) => { const k = joined(); ta.value = ''; k.q.fire('focusin', ta); if (click) { k.his(DOWN); k.q.fire('pointerdown', ta, here); } k.tick(300);
+    for (const c of 'yes') { k.his(KD, { key: 1 }); k.q.fire('keydown', ta, { key: c }); k.q.fire('beforeinput', ta); ta.value += c; k.q.fire('input', ta, { inputType: 'insertText', data: c }); k.tick(80); }
+    k.his(KD, { key: 13 }); k.q.fire('keydown', ta, { key: 'Enter' }); return k.q.hand.typed(true); };
+  assert.equal(typed(true), true, 'his typed yes is not refused'); assert.equal(typed(false), false, 'he never went there himself');
+});
 test('a typed message counts only when every part of it was typed or pasted by hand, and he sent it', () => {
   const ta = new El('textarea', {}, null), other = new El('button', {}, chat);
   const press = (p, key, o = {}) => p.fire('keydown', o.on || ta, { key, ...o }), put = (p, text, inputType, data = text) => { p.fire('beforeinput', ta, { inputType }); ta.value += text; p.fire('input', ta, { inputType, data }); p.tick(60); };
