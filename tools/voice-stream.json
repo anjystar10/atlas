@@ -458,6 +458,20 @@
     "gap": 0
    },
    "line": ""
+  },
+  {
+   "t": {
+    "end": 1000,
+    "closed": 2300,
+    "words": 3100,
+    "think": 3900,
+    "ai": 9100,
+    "sentence": 9250,
+    "sound": 10000,
+    "gap": 0,
+    "requests": 2
+   },
+   "line": "Last spoken reply: Atlas began 9.0 s after you stopped talking (making sure you'd finished 1.3 s, writing it down 0.8 s, the AI's first words 6.0 s (5.2 s of it thinking), its first sentence 0.1 s, the voice 0.8 s). Longest gap while talking: 0.0 s."
   }
  ],
  "daniel": {
@@ -507,6 +521,244 @@
     "problem": "",
     "some": true,
     "line": "The rest is on your screen: it isn't in English, the only language Daniel speaks."
+   }
+  ]
+ },
+ "thinking": {
+  "ask": [
+   {
+    "base": "https://openrouter.ai/api/v1",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "add": {
+     "reasoning": {
+      "effort": "none"
+     }
+    },
+    "id": "openrouter.ai|nvidia/nemotron-3-ultra-550b-a55b"
+   },
+   {
+    "base": "https://integrate.api.nvidia.com/v1",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "add": {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     }
+    },
+    "id": "integrate.api.nvidia.com|nvidia/nemotron-3-ultra-550b-a55b"
+   },
+   {
+    "base": "https://integrate.api.nvidia.com/v1",
+    "model": "meta/another-model",
+    "add": null,
+    "id": "integrate.api.nvidia.com|meta/another-model"
+   },
+   {
+    "base": "https://my-own-server.example/v1",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "add": null,
+    "id": "my-own-server.example|nvidia/nemotron-3-ultra-550b-a55b"
+   },
+   {
+    "base": "https://openrouter.ai.evil.example/v1",
+    "model": "x",
+    "add": null,
+    "id": "openrouter.ai.evil.example|x"
+   },
+   {
+    "base": "http://openrouter.ai/api/v1",
+    "model": "x",
+    "add": null,
+    "id": "|x"
+   },
+   {
+    "base": "http://localhost:11434/v1",
+    "model": "nemotron",
+    "add": null,
+    "id": "|nemotron"
+   },
+   {
+    "base": "",
+    "model": "x",
+    "add": null,
+    "id": "|x"
+   }
+  ],
+  "streams": [
+   {
+    "about": "thinking in \"reasoning\" (OpenRouter)",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant",
+         "content": ""
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "",
+         "reasoning": "He wants the time.",
+         "reasoning_details": [
+          {
+           "type": "reasoning.text",
+           "text": "He wants the time.",
+           "index": 0
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is "
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is ",
+     "It is five."
+    ],
+    "thought": true,
+    "answer": "It is five."
+   },
+   {
+    "about": "only \"reasoning_details\", encrypted",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "reasoning_details": [
+          {
+           "type": "reasoning.encrypted",
+           "data": "[REDACTED]"
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is five."
+    ],
+    "thought": true,
+    "answer": "It is five."
+   },
+   {
+    "about": "thinking in \"reasoning_content\" (NVIDIA)",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "reasoning_content": "He wants the time."
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is five."
+    ],
+    "thought": true,
+    "answer": "It is five."
+   },
+   {
+    "about": "no thinking",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is five."
+    ],
+    "thought": false,
+    "answer": "It is five."
+   }
+  ],
+  "inText": [
+   {
+    "t": "He wants the time.</think>It is five.",
+    "answer": "It is five."
+   },
+   {
+    "t": "<think>He wants the time.</think>It is five.",
+    "answer": "<think>He wants the time.</think>It is five."
+   },
+   {
+    "t": "It is five.",
+    "answer": "It is five."
+   },
+   {
+    "t": "Hm.</think>\n\nIt is five.",
+    "answer": "It is five."
+   },
+   {
+    "t": "Hm.</think>",
+    "answer": ""
    }
   ]
  },

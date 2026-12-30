@@ -142,6 +142,33 @@ test('an answer Daniel cannot say, in another language, stays on the screen with
   await sim.runTo(sim.ask('Hello', () => { over++; })); await sim.runTo(new Promise((r) => setTimeout(r, 5000))); assert.equal(over, 1); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language Daniel speaks."]);
   const p = voice.speak('Done.'); world.speech.local = null; await sim.runTo(p); assert.equal(world.asked.at(-1).got > 0, true);
 });
+// ---- a model that thinks before it answers (his is NVIDIA Nemotron 3 Ultra)
+const NEMO = 'nvidia/nemotron-3-ultra-550b-a55b';
+const nemo = (more = {}) => { sim.fresh({ engine: 'gemini', keys: ['gemini', 'openrouter'] }); Object.assign(sim.store.db.prefs, { provider: 'openrouter', model_openrouter: NEMO }); Object.assign(sim.router, { bodies: [], think: 6000, refuses: false, inText: false, ...more }); };
+const spokenTo = async (turns, spoken = true) => { sim.set({ ai: { turns } }); const t0 = sim.clock.now; let end; const done = new Promise((r) => { end = r; }); const live = voice.speakLive(end, { spoken }), reply = await sim.runTo(brain.send('What time is it?', { spoken, live })); live.end(reply.text); await sim.runTo(done); return { reply, first: Math.round(world.heard[0].from - t0) }; };
+test('a spoken request asks a thinking model for no thinking; a typed one leaves it alone', async (t) => {
+  nemo(); const r = await spokenTo([{ text: A + B }]); assert.deepEqual(sim.router.bodies.map((b) => b.reasoning), [{ effort: 'none' }]); assert.equal(said(), bare(A + B));
+  nemo(); const typed = await spokenTo([{ text: A + B }], false); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [false]); assert.equal(said(), bare(A + B));
+  t.diagnostic(`SIMULATED, a model that thinks for 6 s: first sound ${r.first} ms after a spoken request (it was ${typed.first} ms with its thinking)`); assert.ok(r.first < typed.first - 5500);
+  const at = sim.store.db.prefs.voiceTimes.at(-1); assert.ok(at.ai - at.think >= 5900, 'its thinking is timed by itself');
+});
+test('a model that will not answer without thinking is asked once more, remembered, and the reply never fails', async () => {
+  nemo({ refuses: true }); const r = await spokenTo([{ text: A + B }]); assert.equal(r.reply.text, (A + B).trim()); assert.equal(said(), bare(A + B)); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [true, false]);
+  sim.router.bodies = []; await spokenTo([{ text: A }]); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [false]);
+});
+test('tools still work without thinking, at every step of the request', async () => {
+  nemo(); const r = await spokenTo([{ text: 'Let me look.', tool: 'read_log', args: { limit: 2 } }, { text: A }]); assert.equal(r.reply.text, A.trim()); assert.equal(sim.router.bodies.length, 2); assert.ok(sim.router.bodies.every((b) => b.reasoning.effort === 'none' && b.tools.length > 10)); assert.equal(sim.router.bodies[1].messages.at(-1).role, 'tool');
+});
+test('an address of his own never gets a setting it has not shown it takes; NVIDIA gets its own', async () => {
+  for (const [base, want] of [['https://my-server.example/v1', undefined], ['https://integrate.api.nvidia.com/v1', { enable_thinking: false }]]) {
+    nemo(); Object.assign(sim.store.db.prefs, { provider: 'custom', base_custom: base, model_custom: NEMO, keys: { ...sim.store.db.prefs.keys, custom: [{ key: 'pretend-custom' }] } });
+    await spokenTo([{ text: A }]); assert.deepEqual(sim.router.bodies[0].chat_template_kwargs, want); assert.ok(!('reasoning' in sim.router.bodies[0]));
+  }
+});
+test('thinking left in the text is not the answer: it is not in the reply, and from then on never said either', async () => {
+  nemo({ refuses: true, inText: true, think: 400 }); let r = await spokenTo([{ text: A + B }]); assert.equal(r.reply.text, (A + B).trim()); assert.ok(said().endsWith(bare(A + B)));
+  r = await spokenTo([{ text: A + B }]); assert.equal(said(), bare(A + B)); assert.equal(r.reply.text, (A + B).trim());
+});
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
   sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');

@@ -44,6 +44,8 @@ const b64 = (b) => Buffer.from(b).toString('base64');
 const key = 'AIza-pretend-key-000000000000000000';
 export const KEY = key;
 const isChat = (u) => /enerateContent/.test(u);
+export const router = { bodies: [], think: 0, refuses: false, inText: false };   // a thinking model behind an OpenAI-style address
+const isRouter = (u) => /chat\/completions$/.test(u);
 function textOf(body) { const c = body.input; return Array.isArray(c) ? c[0].content[0].text : body.text; }
 async function chatWhole() {
   const t = world.ai.turns[world.ai.at++] || { text: 'Done.' }; world.calls.push(now);
@@ -64,6 +66,17 @@ async function chatParts(onPart, stopped) {
   }
   say({ candidates: [{ content: { role: 'model', parts: t.tool ? [{ functionCall: { name: t.tool, args: t.args || {} } }] : [{ text: '', thoughtSignature: 'c2ln' }] }, finishReason: 'STOP' }] });
   return { status: 200, ok: true, streamed: true };
+}
+async function routerParts(body, onPart, stopped) {
+  router.bodies.push(body); const off = !!(body.reasoning || body.chat_template_kwargs);
+  if (off && router.refuses) { await sleep(150); return { status: 400, ok: false, text: JSON.stringify({ error: { message: 'Reasoning is mandatory for this endpoint and cannot be disabled.', code: 400 } }) }; }
+  const t = world.ai.turns[world.ai.at++] || { text: 'Done.' }, say = (delta, finish_reason = null) => onPart(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`); world.calls.push(now);
+  await sleep(world.ai.first);
+  if (!off) for (let i = 0; i < router.think; i += 100) { if (stopped()) return { status: 0, ok: false, error: 'stopped' }; say(router.inText ? { content: 'hm. ' } : { reasoning: 'hm. ' }); await sleep(100); }
+  if (!off && router.inText) say({ content: '</think>' });
+  for (const w of words(t.text)) { if (stopped()) return { status: 0, ok: false, error: 'stopped' }; await sleep(world.ai.every); say({ content: w }); }
+  if (t.tool) say({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: t.tool, arguments: JSON.stringify(t.args || {}) } }] });
+  say({}, t.tool ? 'tool_calls' : 'stop'); return { status: 200, ok: true, streamed: true };
 }
 /** One piece of speech, whole. */
 async function speechWhole(text) {
@@ -98,6 +111,7 @@ export const host = {
   },
   async stream(url, o, onPart, onId) {
     const me = id(); onId(me); const stopped = () => world.stopped.has(me);
+    if (isRouter(url)) return routerParts(JSON.parse(o.body), onPart, stopped);
     if (isChat(url)) return chatParts(onPart, stopped);
     const b = JSON.parse(o.body || '{}');
     if (/interactions/.test(url)) return speechParts(textOf(b), (p) => onPart(`event: step.delta\ndata: ${JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'audio', data: b64(p) } })}\n\n`), stopped);

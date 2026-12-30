@@ -102,18 +102,24 @@ export function sse(each) {
   };
 }
 
+/** Is this message a piece of the model's thinking? (Its words are never read here, so they can't reach the answer.) */
+function thinking(o) {
+  const d = ((o.choices || [])[0] || {}).delta; if (d) return !!(d.reasoning || d.reasoning_content || (Array.isArray(d.reasoning_details) && d.reasoning_details.length) || /^\s*<think>/.test(d.content || ''));
+  if (o.type === 'content_block_start') return /thinking/.test((o.content_block || {}).type || '');
+  return (((((o.candidates || [])[0] || {}).content || {}).parts) || []).some((p) => p.thought);
+}
 /**
  * Reads one answer. [style]: 'gemini', 'anthropic' or 'openai'; [secrets]: what the request was sent with;
- * [onText](text): this answer's words so far, with no key in them and no beginning of one.
+ * [onText](text): this answer's words so far, with no key in them and no beginning of one. [onThink](): it began to think.
  */
-export function reader(style, secrets, onText = () => {}) {
+export function reader(style, secrets, onText = () => {}, onThink = () => {}) {
   const a = style === 'gemini' ? gemini() : style === 'anthropic' ? claude() : openai();
-  let error = null, shown = '';
+  let error = null, shown = '', thinks = false;
   const lines = sse((o) => {
     if (!o) { if (a.end) a.end(); return; }
     if (o.error) { error = error || o; return; }
     if (error) return;
-    a.take(o);
+    a.take(o); if (!thinks && thinking(o)) { thinks = true; onThink(); }
     const now = maskSoFar(a.text(), secrets); if (now.length > shown.length) { shown = now; onText(now); }
   });
   return {

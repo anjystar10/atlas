@@ -366,7 +366,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
       nudge(); },
     turn(t) { if (!live() || closed) return; script.close(t); toolTurn = afterTool = true; raw = ''; most = 0; nudge(); },
     again() { if (!live() || closed) return; script.restart(drop()); raw = ''; most = 0; },
-    shown, open: () => { open = true; },
+    shown, open: () => { open = true; }, thinking: () => { if (!times.think && !times.ai) times.think = Date.now(); },
     end(text) { if (!live() || closed) return running; closed = true; if (!times.ai) times.ai = Date.now(); whole = String(text); if (!script.end(text)) { script.restart(drop()); script.end(text); most = 0; } nudge(); return running; },
     stop() { closed = true; if (live()) hush(); },
   };

@@ -5,6 +5,7 @@ import { plainReply, plainMemory } from './plain.js';
 import { mask, maskExact, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { reader } from './streamread.js';   // >>> the answer as it's being written (R34)
 import { showable } from './instep.js';
+import { noThinking, thinkerId, afterThinking } from './thinking.js';   // spoken requests don't wait for a model to think
 import { manner, heardNote } from './speech.js';
 import { lastHeard, trustFor } from './voice.js';
 import * as fitRules from './fit.js';
@@ -201,9 +202,9 @@ async function post(url, headers, body, service, timeout = 180000) {
 /** Services that turned streaming down this run: asked for the whole answer from then on. */
 const wholeOnly = new Set();
 /** post(), with [onText] called with the words so far while they come; the same answer in the end. [to]: the address that streams, when it's another one. */
-async function ask(p, url, headers, body, service, timeout, onText, to = null) {
+async function ask(p, url, headers, body, service, timeout, onText, to = null, onThink = () => {}) {
   if (!onText || !host.stream || wholeOnly.has(p.id)) return post(url, headers, body, service, timeout);
-  const secrets = secretsIn(url, headers), read = reader(p.style, secrets, onText), run = convo.stopFlag;
+  const secrets = secretsIn(url, headers), read = reader(p.style, secrets, onText, onThink), run = convo.stopFlag;
   let abort = null;
   const r = await host.stream(to || url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(to ? body : { ...body, stream: true }), timeout: timeout || 180000 },
     (part) => { if (run === convo.stopFlag) read.part(part); }, (id) => { abort = convo.abort = () => host.streamStop(id); });
@@ -226,7 +227,7 @@ async function ask(p, url, headers, body, service, timeout, onText, to = null) {
 function params(f) { return f.parameters || { type: 'object', properties: {} }; }
 
 /** One conversation with a service for one request. call() → {text, calls:[{name,args,id}]}; results(list) answers the calls. */
-export function session(p, key, history, user, media, tools = TOOLS) {
+export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink } = {}) {
   const model = modelOf(p), base = baseOf(p);
   if (p.style === 'gemini') {
     const contents = history.map(([u, t]) => ({ role: u ? 'user' : 'model', parts: [{ text: t }] }));
@@ -238,7 +239,7 @@ export function session(p, key, history, user, media, tools = TOOLS) {
         if (model.startsWith('gemini-3')) req.generationConfig = { thinkingConfig: { thinkingLevel: 'low' } };
         // Google's adjustable content filters at their most open setting (the user's choice); the model's own limits still apply
         req.safetySettings = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'].map((category) => ({ category, threshold: 'BLOCK_NONE' }));
-        const r = await ask(p, `${p.base}${model}:generateContent`, { 'x-goog-api-key': this.key }, req, 'Gemini', undefined, onText, `${p.base}${model}:streamGenerateContent?alt=sse`);
+        const r = await ask(p, `${p.base}${model}:generateContent`, { 'x-goog-api-key': this.key }, req, 'Gemini', undefined, onText, `${p.base}${model}:streamGenerateContent?alt=sse`, onThink);
         if (r.promptFeedback && r.promptFeedback.blockReason) throw new Failure(`Gemini refused that message (${r.promptFeedback.blockReason}).`);
         const cand = (r.candidates || [])[0]; if (!cand) throw new Failure('Gemini sent back an empty answer.');
         const content = cand.content || { role: 'model', parts: [] }; content.role = 'model'; content.parts = content.parts || [];
@@ -273,7 +274,7 @@ export function session(p, key, history, user, media, tools = TOOLS) {
       key, messages,
       async call(system, onText) {
         const go = () => ask(p, `${base}/messages`, { 'x-api-key': this.key, 'anthropic-version': '2023-06-01' },
-          { model, max_tokens: 4096, system, messages: trimScreens(unbound ? messages.map(bare) : messages), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude', undefined, onText);
+          { model, max_tokens: 4096, system, messages: trimScreens(unbound ? messages.map(bare) : messages), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude', undefined, onText, null, onThink);
         let r;
         try { r = await go(); }
         catch (e) {
@@ -307,15 +308,30 @@ export function session(p, key, history, user, media, tools = TOOLS) {
       const headers = p.local ? {} : { Authorization: `Bearer ${this.key}` };
       if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/anjystar10/atlas'; headers['X-Title'] = 'Atlas'; }
       let r;
-      try { r = await ask(p, `${base}/chat/completions`, headers, body, p.name, p.local ? 600000 : 180000, onText); }
+      // >>> a spoken request asks for no thinking where the service has a way to; one that won't have it is asked again without, and that's remembered
+      const id = thinkerId(base, model), quick = spoken && !(pref('alwaysThinks', []) || []).includes(id) ? noThinking(base, model) : null;
+      // thinking left in the text with only its end marked: from a model known to do that, nothing is shown or said before that end
+      const inText = (pref('thinksInText', []) || []).includes(id), heard = onText && ((t) => { if (!inText || t.includes('</think>')) { const a = afterThinking(t); if (a) onText(a); } });
+      const send = (more) => ask(p, `${base}/chat/completions`, headers, { ...body, ...more }, p.name, p.local ? 600000 : 180000, heard, null, onThink);
+      const empty = (x) => { const m = ((x.choices || [])[0] || {}).message; return !m || (!(m.tool_calls || []).length && !afterThinking(typeof m.content === 'string' ? m.content : '').trim()); };
+      try {
+        let refused = false;
+        if (quick) {
+          try { r = await send(quick); refused = empty(r); }
+          catch (e) { if (!(e instanceof Failure) || ![400, 422].includes(e.code) || keyProblem(e.message)) throw e; refused = true; }
+        }
+        if (!quick || refused) { r = await send({}); if (refused && !empty(r)) setPref('alwaysThinks', [...new Set([...(pref('alwaysThinks', []) || []), id])].slice(-50)); }
+      }
+      // <<<
       catch (e) {
         // a local model that can't use tools (Ollama: "gemma3 does not support tools") still answers in words
         if (!(p.local && e instanceof Failure && e.code === 400 && /support(s)? tools/i.test(e.message))) throw e;
-        delete body.tools; r = await ask(p, `${base}/chat/completions`, headers, body, p.name, 600000, onText);
+        delete body.tools; r = await ask(p, `${base}/chat/completions`, headers, body, p.name, 600000, heard, null, onThink);
       }
       const choice = (r.choices || [])[0]; const m = choice && choice.message;
       if (!m) throw new Failure(`${p.name} sent back an empty answer.`);
-      const text = typeof m.content === 'string' ? m.content : '';
+      const whole = typeof m.content === 'string' ? m.content : '', text = afterThinking(whole);
+      if (text !== whole && !inText) setPref('thinksInText', [...new Set([...(pref('thinksInText', []) || []), id])].slice(-50));
       const calls = (m.tool_calls || []).map((tc, i) => { let args = {}; try { args = JSON.parse(tc.function.arguments || '{}'); } catch {} return { name: tc.function.name, args, id: tc.id || 'call_' + i }; });
       const keep = { role: 'assistant', content: !text && calls.length ? null : text }; if (m.tool_calls) keep.tool_calls = m.tool_calls;
       messages.push(keep);
@@ -666,7 +682,8 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     // <<< attachments
     reply.source = p.name;
     const tools = [...TOOLS, ...conn.declarations('chat'), ...aware.chatTools()];   // connections + the capability registry
-    let sess = session(p, keyFor(p.id), hist, full, media, tools);
+    const how = { spoken, onThink: () => { if (live && live.thinking) live.thinking(); } };
+    let sess = session(p, keyFor(p.id), hist, full, media, tools, how);
     const tried = new Set([p.id]);
     let final = null, steps = 0, begun = false;
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
@@ -685,7 +702,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
         tried.add(e.to.id); p = await guardLocal(e.to); tried.add(p.id); reply.source = p.name; convo.status = 'Switching to ' + p.name; changed('chat');
         if (attachments.length && p.style !== prepStyle) { prepared = await prep(p); prepStyle = p.style; media = prepared.media; full = q + prepared.text; }   // >>> attachments
         const done = reply.steps.length ? `\n\n(Note for you, Atlas: you already did these steps for this request before the service changed, don't repeat them: ${reply.steps.join('; ')}. Continue from there.)` : '';
-        sess = session(p, keyFor(p.id), hist, full + done, media, tools); steps--; continue;
+        sess = session(p, keyFor(p.id), hist, full + done, media, tools, how); steps--; continue;
       }
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       if (!turn.calls.length) { final = turn.text; break; }

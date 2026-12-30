@@ -7,6 +7,8 @@ const { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } = 
 const { plainSpoken } = await import('../desktop/renderer/plain.js');
 const { strongPauses } = await import('../desktop/renderer/pauses.js');
 const { sentences: sentenceList, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } = await import('../desktop/renderer/speech.js');
+const { noThinking, thinkerId, afterThinking } = await import('../desktop/renderer/thinking.js');
+const { reader } = await import('../desktop/renderer/streamread.js');
 const { maskSoFar } = await import('../desktop/renderer/keyecho.js');
 
 const long = 'Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist';
@@ -43,7 +45,18 @@ const scripts = [
   { about: 'the finished answer is not what was being said', ops: [['feed', 'It is five. The'], ['take'], ['end', 'It is six.'], ['restart', 'all'], ['end', 'It is six.'], ['take']] },
   { about: 'what his yes would allow comes whole, at the end', ops: [['feed', 'I wrote to Bob. '], ['take'], ['end', 'I wrote to Bob.\n\n**Waiting for your OK:** Send “hi” to Bob'], ['take']] },
 ];
-const times = [{ end: 1000, closed: 2300, words: 3100, ai: 3812, sentence: 3956, sound: 4699, gap: 10, requests: 2 }, { end: 1000, ai: 1712, sentence: 1856, sound: 2599, gap: 640, requests: 3 }, { end: 1000, ai: 1712, gap: 0 }];
+const times = [{ end: 1000, closed: 2300, words: 3100, ai: 3812, sentence: 3956, sound: 4699, gap: 10, requests: 2 }, { end: 1000, ai: 1712, sentence: 1856, sound: 2599, gap: 640, requests: 3 }, { end: 1000, ai: 1712, gap: 0 }, { end: 1000, closed: 2300, words: 3100, think: 3900, ai: 9100, sentence: 9250, sound: 10000, gap: 0, requests: 2 }];
+const bases = [['https://openrouter.ai/api/v1', 'nvidia/nemotron-3-ultra-550b-a55b'], ['https://integrate.api.nvidia.com/v1', 'nvidia/nemotron-3-ultra-550b-a55b'], ['https://integrate.api.nvidia.com/v1', 'meta/another-model'], ['https://my-own-server.example/v1', 'nvidia/nemotron-3-ultra-550b-a55b'],
+  ['https://openrouter.ai.evil.example/v1', 'x'], ['http://openrouter.ai/api/v1', 'x'], ['http://localhost:11434/v1', 'nemotron'], ['', 'x']];
+const d = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
+const streams = [
+  { about: 'thinking in "reasoning" (OpenRouter)', chunks: [d({ role: 'assistant', content: '' }), d({ content: '', reasoning: 'He wants the time.', reasoning_details: [{ type: 'reasoning.text', text: 'He wants the time.', index: 0 }] }), d({ content: 'It is ' }), d({ content: 'five.' }, 'stop')] },
+  { about: 'only "reasoning_details", encrypted', chunks: [d({ reasoning_details: [{ type: 'reasoning.encrypted', data: '[REDACTED]' }] }), d({ content: 'It is five.' }, 'stop')] },
+  { about: 'thinking in "reasoning_content" (NVIDIA)', chunks: [d({ reasoning_content: 'He wants the time.' }), d({ content: 'It is five.' }, 'stop')] },
+  { about: 'no thinking', chunks: [d({ content: 'It is five.' }, 'stop')] },
+];
+const streamed = (chunks) => { const text = []; let thought = false; const r = reader('openai', [], (t) => text.push(t), () => { thought = true; }); for (const c of chunks) r.part('data: ' + JSON.stringify(c) + '\n\n'); return { text, thought, answer: r.done().answer.choices[0].message.content }; };
+const inText = ['He wants the time.</think>It is five.', '<think>He wants the time.</think>It is five.', 'It is five.', 'Hm.</think>\n\nIt is five.', 'Hm.</think>'];
 const run = (ops) => {
   const s = new Script(); let last = null; const out = [];
   for (const [op, a] of ops) {
@@ -67,5 +80,6 @@ writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   times: times.map((t) => ({ t, line: timesLine(t) })),
   daniel: { id: 'kokoro-bm_daniel', offer: DANIEL_OFFER, delete: DANIEL_DELETE, spoke: ['Gemini: 429', null].map((problem) => ({ problem, line: fallbackNote(problem) })),
     quiet: [['missing', ''], ['missing', 'Gemini: 429'], ['english', ''], ['failed', 'Gemini: 429'], ['english', '', true]].map(([why, problem, some = false]) => ({ why, problem, some, line: quietNote(why, problem, some) })) },
+  thinking: { ask: bases.map(([base, model]) => ({ base, model, add: noThinking(base, model), id: thinkerId(base, model) })), streams: streams.map((s) => ({ ...s, ...streamed(s.chunks) })), inText: inText.map((t) => ({ t, answer: afterThinking(t) })) },
   scripts: scripts.map((s) => ({ ...s, out: run(s.ops) })), keys,
 }, null, 1) + '\n');
