@@ -64,11 +64,14 @@ export function seenEarly(raw) {
     // code and tables say nothing about what Atlas did ("stopped = false", "| Done | 3 |"): they show as they're written
     const now = t.slice(was, end), row = t.slice(t.lastIndexOf('\n', Math.max(0, end - 1)) + 1, end).trimStart(); fences += (now.match(/```/g) || []).length;
     const code = fences % 2 === 1 || row.startsWith('```');
-    if (!code && !row.startsWith('|') && claims(now, ITEM.test(row))) break;
+    if (!code && !row.startsWith('|') && claimed(now, ITEM.test(row))) break;
     was = end;
   }
   return showable(t.slice(0, was));
 }
+/** claims(), each sentence worked out once: a long answer is looked at again every time more of it comes. */
+const known = new Map();
+function claimed(s, listed) { const k = (listed ? '1' : '0') + s; let v = known.get(k); if (v === undefined) { if (known.size > 4000) known.clear(); known.set(k, v = claims(s, listed)); } return v; }
 const ITEM = /^(?:[-*•+]|\d+[.)])\s/;
 /** The words before a tool call, without a claim and what follows it. */
 export function beforeTool(text) {

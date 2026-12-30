@@ -41,7 +41,7 @@ test('the shared cases (tools/voice-stream.json)', () => {
 });
 
 let seed = 7; const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
-const BITS = ['It is five. ', 'Dr. Obi paid $3.50, i.e. too much. ', '**Bold.** ', 'Really? ', 'Wait... ', '\n- one\n- two. Then\n', '\n\n# Head\n', 'See [a. b](https://x.com/a.b) now. ', 'https://a.com/c. ', '\n```js\nlet a = 1. \n```\n',
+const BITS = ['It is five. ', 'Dr. Obi wants $3.50, i.e. too much. ', '**Bold.** ', 'Really? ', 'Wait... ', '\n- one\n- two. Then\n', '\n\n# Head\n', 'See [a. b](https://x.com/a.b) now. ', 'https://a.com/c. ', '\n```js\nlet a = 1. \n```\n',
   '<think>Hm. So. </think>', '\n| A | B |\n|---|---|\n| c. d | e |\n', 'wait(a bit). ', '\nremember(text="x. y")\n', '(What I did: a. b) ', 'Logged it [3f2a9c1e-1111-4222-8333-444455556666]. ', 'x — y – z. ', 'Up 5 %! ', '“Yes.” ', '1. Wake. 2. Eat.\n', 'He said: go. ', '\\*no\\* ', 'e.g. this. '];
 const bare = (t) => t.replace(/[\s.]+/g, ' ').trim();
 test('a sentence that says something was done or found is told from an ordinary one (R34-R13)', () => {
