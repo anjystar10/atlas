@@ -5372,3 +5372,13 @@ A key can't come back this way, by reading: the words were cleaned before they g
 
 REVIEWED fix-voice-delay ca70a709: 3 open (R34-R22, R23, R24 medium)
 Verdict: **don't ship this commit.** `7971ce0a` may still ship as it is; this one after the line is taken out.
+
+### R34 at `e05ab80c`, 2026-12-31: the line is out (`ca70a709..e05ab80c` only)
+
+- **R34-R22, R23 and R24 closed.** Nothing of the line is left in the code, the tests, the fixtures or the notes. Run again: no thinking, no false claim and no extra line in any of the replies that had one, and the reply that asks for his OK now ends with that question. `brain.js` differs from `7971ce0a` only by the instruction to the AI.
+- **A plan's end:** "I'll send it now, 50 pounds went to Bob.", and the same with a semicolon or colon, give "I'll send it now." "21,400" and "7:05" stay whole. Without the space ("now,50 pounds went to Bob.") nothing is said at all, as the whole sentence is then seen as a claim.
+- **Low, noted under R34-R20, no need to act:** a result in brackets or after "&" still passes: "I'll send it now (Bob has it)."
+- The four test files pass (one needed longer than my first time limit; everything on the laptop was slow then), and CI is green. 300 random evenings: no fault.
+
+REVIEWED fix-voice-delay e05ab80c: 1 open (R34-R20, a low rest)
+Verdict: **ship.** Not verified: as in the earlier passes (by ear, his laptop's speed, real services).
