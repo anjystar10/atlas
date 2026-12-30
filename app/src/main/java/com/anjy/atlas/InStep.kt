@@ -17,7 +17,7 @@ object InStep {
      * A first sentence longer than this may be cut where a speaker would stop ([Pauses]), for a voice that sends nothing until all of a piece is
      * made; any shorter one is said whole. Only a finished sentence is ever cut: before its end it may still turn out to be a question.
      */
-    const val CLAUSE_AFTER = 100
+    const val CLAUSE_AFTER = 75
     /** An opener shorter than this ("Sure.") waits this long for the next sentence, so they're said in one breath. */
     const val OPENER = 25
     const val OPENER_WAIT_MS = 400L

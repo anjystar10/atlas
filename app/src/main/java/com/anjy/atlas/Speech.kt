@@ -272,7 +272,8 @@ object Speech {
      * pieces of a few sentences each (never mid-sentence unless a single sentence is very long).
      */
     fun chunks(text: String, first: Int = 140, rest: Int = 320, /** The longest one sentence may be before it's cut. */ most: Int = rest): List<String> {
-        val parts = sentences(text).flatMap { s -> if (s.length <= (if (InStep.QUESTION.containsMatchIn(s)) maxOf(most, NATURAL_REST) else most)) listOf(s) else splitLong(s, most)   // a question stays whole well past the limit: neither half of one sounds like one (R34-R6) }
+        // a question stays whole well past the limit: neither half of one sounds like one (R34-R6)
+        val parts = sentences(text).flatMap { s -> if (s.length <= (if (InStep.QUESTION.containsMatchIn(s)) maxOf(most, NATURAL_REST) else most)) listOf(s) else splitLong(s, most) }
         val out = mutableListOf<String>()
         val sb = StringBuilder()
         for (p in parts) {
