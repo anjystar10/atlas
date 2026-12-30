@@ -45,6 +45,24 @@ function end(why) {
   })()`);
   console.log('streaming: ' + JSON.stringify(got)); srv.close();
   if (!got.ok || got.lines !== 10 || got.first > got.whole - 200 || got.bytes !== 96000 || !got.played.ok || got.took < 1500) return end('an answer that streams was not read or played as it came');
+  // a whole question in the real page, to a pretend AI on this PC: the words appear as they come; with replies read aloud and no voice at all, one line says so
+  const ai = require('http').createServer((q, r) => { q.resume(); q.on('end', () => {
+    r.writeHead(200, { 'content-type': 'text/event-stream' }); const words = 'It is five now. The shop is open until eight tonight. Take the umbrella.'.match(/.{1,6}/g); let n = 0;
+    const t = setInterval(() => { if (n < words.length) return r.write(`data: ${JSON.stringify({ choices: [{ delta: { content: words[n++] } }] })}\n\n`); clearInterval(t); r.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`); }, 60);
+  }); }); await new Promise((r) => ai.listen(0, '127.0.0.1', r));
+  const chat = await js(`(async () => {
+    const at = (f) => import(new URL(f, location.href).href), brain = await at('brain.js'), store = await at('store.js'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const c = brain.addCustom('Pretend', 'http://127.0.0.1:${ai.address().port}/v1', 'm'); brain.addKey(c.id, 'pretend-key-for-the-test'); store.setPref('provider', c.id);
+    document.querySelector('[data-tab="atlas"]').click(); await wait(400); const out = [];
+    for (const aloud of [false, true]) {
+      store.setPref('speakReplies', aloud); const box = document.querySelector('#ask'); box.value = 'What time is it?'; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const seen = new Set(); let line = ''; for (let i = 0; i < 80; i++) { await wait(50); const m = [...document.querySelectorAll('#chat .msg.atlas .reply')].pop(); if (m && brain.convo.busy) seen.add(m.textContent); const said = [...document.querySelectorAll('body *')].find((x) => !x.children.length && /^The answer is on your screen/.test(x.textContent)); if (said) line = said.textContent; if (i > 20 && !brain.convo.busy && (!aloud || line)) break; }
+      await wait(300); out.push({ steps: seen.size, last: [...document.querySelectorAll('#chat .msg.atlas .reply')].pop()?.textContent, line });
+    }
+    brain.removeCustom(c.id); store.setPref('speakReplies', false); return out;
+  })()`); ai.close(); console.log('a question: ' + JSON.stringify(chat));
+  const FULL = 'It is five now. The shop is open until eight tonight. Take the umbrella.';
+  if (chat.some((c) => c.last !== FULL) || chat[0].steps < 4 || chat[0].line || !/Daniel, isn't downloaded/.test(chat[1].line)) return end('the answer did not appear as it was written, or nobody said why it was not read aloud');
   // <<<
   end('');
 })().catch((e) => end(String((e && e.stack) || e)));
