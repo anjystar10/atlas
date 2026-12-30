@@ -806,65 +806,25 @@
    {
     "t": "I’ll, well, send it.",
     "say": ""
+   },
+   {
+    "t": "I'll send it now; Bob has it.",
+    "say": "I'll send it now."
+   },
+   {
+    "t": "I'll close it now: that locks in two hundred.",
+    "say": "I'll close it now."
+   },
+   {
+    "t": "I'll buy it at 21,400.",
+    "say": "I'll buy it at 21,400."
+   },
+   {
+    "t": "I'll call him at 7:05.",
+    "say": "I'll call him at 7:05."
    }
   ],
   "toolLine": "What you write before a tool call in the same turn may not reach the user. Put every warning, question or result they need to know into your finished reply.",
-  "warnings": [
-   {
-    "wrote": "This will delete all forty files.",
-    "said": "",
-    "reply": "The files are gone.",
-    "add": "**Before I did this:** This will delete all forty files."
-   },
-   {
-    "wrote": "Careful: this cannot be undone, and it wipes the folder. I will do it now.",
-    "said": "",
-    "reply": "All clear.",
-    "add": "**Before I did this:** Careful: this cannot be undone, and it wipes the folder."
-   },
-   {
-    "wrote": "This will cost you $40 in fees. I'll send it now.",
-    "said": "I'll send it now.",
-    "reply": "Bob has it.",
-    "add": "**Before I did this:** This will cost you $40 in fees."
-   },
-   {
-    "wrote": "You will be charged fifty pounds, is that fine?",
-    "said": "",
-    "reply": "Booked.",
-    "add": "**Before I did this:** You will be charged fifty pounds, is that fine?"
-   },
-   {
-    "wrote": "I've deleted them.",
-    "said": "",
-    "reply": "Could not delete them.",
-    "add": ""
-   },
-   {
-    "wrote": "Order filled at 21,400.",
-    "said": "",
-    "reply": "It was refused.",
-    "add": ""
-   },
-   {
-    "wrote": "It looks sunny. The weather will hold.",
-    "said": "",
-    "reply": "Yes.",
-    "add": ""
-   },
-   {
-    "wrote": "This will delete all forty files.",
-    "said": "",
-    "reply": "This will delete all forty files. Shall I?",
-    "add": ""
-   },
-   {
-    "wrote": "",
-    "said": "",
-    "reply": "Yes.",
-    "add": ""
-   }
-  ],
   "tools": [
    {
     "name": "read_log",

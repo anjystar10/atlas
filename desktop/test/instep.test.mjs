@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { settled, showable, seenEarly, beforeTool, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
-import { asksAction, changes, neutralStart, planOnly, TOOL_LINE, lostWarning } from '../renderer/asks.js';
+import { asksAction, changes, neutralStart, planOnly, TOOL_LINE } from '../renderer/asks.js';
 import { claims } from '../renderer/claims.js';
 import { strongPauses } from '../renderer/pauses.js';
 import { sentences, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
@@ -59,15 +59,10 @@ test('a request behind a question, or in his way of talking, is a request; a pri
   for (const [b, s] of [['Buy one NQ', 'one more?'], ['Buy one NQ', 'es?'], ['Send Bob the report.', 'tunde?']]) assert.ok(asksAction(s, b), `${s} after ${b}`);
   for (const s of ['gold price', 'nq price', 'news', '15% of 240', 'best pizza in lagos', 'how do I close it', 'did I buy one', 'should I sell it']) assert.ok(!asksAction(s), s);
 });
-test('of a plan before a tool call only the part before the first comma, dash or "and" is said (R34-R20)', () => {
-  for (const [t, say] of [["I'll send it now — Bob has it.", "I'll send it now."], ["I'll close it, and that locks in two hundred pounds.", "I'll close it."], ["I'll need a minute, the order is working.", "I'll need a minute."], ["I'll check the Log and Bob has it.", "I'll check the Log."], ["I'll send it now.", "I'll send it now."], ['On it, sir.', 'On it, sir.']]) assert.equal(planOnly(t), say);
+test('of a plan before a tool call only the part before the first comma, semicolon, colon, dash or "and" is said (R34-R20)', () => {
+  for (const [t, say] of [["I'll send it now — Bob has it.", "I'll send it now."], ["I'll close it, and that locks in two hundred pounds.", "I'll close it."], ["I'll need a minute, the order is working.", "I'll need a minute."], ["I'll check the Log and Bob has it.", "I'll check the Log."], ["I'll send it now.", "I'll send it now."], ['On it, sir.', 'On it, sir.'], ["I'll send it now; Bob has it.", "I'll send it now."], ["I'll close it now: that locks in two hundred.", "I'll close it now."], ["I'll buy it at 21,400.", "I'll buy it at 21,400."], ["I'll call him at 7:05.", "I'll call him at 7:05."]]) assert.equal(planOnly(t), say);
 });
-test('a warning about deleting or money that stood before a tool call is not lost, a claim there is (R34-R21)', () => {
-  assert.match(lostWarning('This will delete all forty files.', '', 'The files are gone.'), /This will delete all forty files\./); assert.match(lostWarning('This will cost you $40 in fees.', '', 'Done.'), /\$40/);
-  for (const [w, r] of [["I've deleted them.", 'No.'], ['Order filled at 21,400.', 'It was refused.'], ['It looks sunny.', 'Yes.'], ['This will delete all forty files.', 'This will delete all forty files. Shall I?']]) assert.equal(lostWarning(w, '', r), '', w);
-  assert.equal(TOOL_LINE, F.asks.toolLine); assert.match(TOOL_LINE, /before a tool call/);
-  for (const c of F.asks.warnings) assert.equal(lostWarning(c.wrote, c.said, c.reply), c.add, c.wrote);
-});
+test('the AI is told that words before a tool call may not reach him (R34-R21)', () => { assert.equal(TOOL_LINE, F.asks.toolLine); assert.match(TOOL_LINE, /before a tool call/); });
 test('however the words arrive, what is said is the finished answer: nothing twice, nothing dropped', () => {
   let early = 0, whole = 0;
   for (let n = 0; n < 1500; n++) {

@@ -3,7 +3,7 @@
 // orders, books, posts, deletes or changes anything, nothing is said or shown early: every turn waits until it's over.
 // Questions, prices and explanations keep the early start. In doubt it's an action: waiting costs a moment, and is what
 // Atlas always did before. Plain logic; tools/voice-stream.json holds the phone to the same answers.
-import { claims, MONEY } from './claims.js';
+import { claims } from './claims.js';
 import { sentences } from './speech.js';
 
 const VERBS = 'send|resend|forward|reply|respond|text|message|email|mail|dm|call|ring|phone|invite|notify|alert|post|tweet|publish|share|upload|download|submit|comment|follow|unfollow|like|pay|repay|refund|transfer|wire|deposit|withdraw|donate|tip|charge|convert|swap|exchange|buy|purchase|sell|trade|order|bid|long|short|flatten|flat|exit|enter|close|open|scale|trim|hedge|roll|cover|reverse|fill|execute|place|book|reserve|rent|subscribe|unsubscribe|renew|join|register|sign|apply|cancel|delete|remove|erase|clear|trash|archive|empty|wipe|uninstall|install|update|upgrade|change|edit|rename|replace|move|copy|paste|save|store|add|create|make|build|set|reset|adjust|raise|lower|increase|decrease|reduce|turn|switch|enable|disable|activate|deactivate|block|unblock|mute|unmute|lock|unlock|pin|connect|disconnect|link|unlink|pair|allow|approve|accept|confirm|agree|deny|reject|decline|sync|restart|reboot|shut|start|stop|pause|resume|play|skip|run|launch|deploy|schedule|reschedule|postpone|remind|snooze|dismiss|log|record|note|remember|forget|click|press|tap|type|scroll|drag|print|do|finish|fix|put|take|get|grab|bring|give|cut|double|use|try|let|keep|leave|push|pull|merge|commit|sort|organi[sz]e|clean|handle|arrange|settle|drop|go|proceed|continue|hold|undo|redo|retry|repeat|tell|ask|have|help';
@@ -57,16 +57,6 @@ export const changes = (tool) => !LOOKS.test(String(tool || ''));
 
 /** For the AI, with every request: what it writes before a tool call may never reach him (R34-R21). */
 export const TOOL_LINE = 'What you write before a tool call in the same turn may not reach the user. Put every warning, question or result they need to know into your finished reply.';
-const RISK = /\b(?:delet|eras|remov|wip|overwrit|uninstall|trash|empt)\w*/, AHEAD = /\b(?:will|would|going to|can'?t be undone|cannot be undone|careful|warning|beware|permanent\w*|irreversible|risks?|lose|costs?|fees?|charged?)\b|'ll\b/, COMING = /\b(?:will|would|going to|can'?t|cannot)\b|'ll\b/;
-/**
- * A warning about deleting or money among the words before a tool call that he was not given ([wrote], of which [said] was),
- * to be put under the finished [reply]; '' when there is none, or the reply says it itself. Never a claim that something was done.
- */
-export function lostWarning(wrote, said, reply) {
-  const has = (where, s) => plain(where).includes(plain(s));
-  const lost = sentences(String(wrote || '')).filter((s) => { const p = plain(s); return (RISK.test(p) || MONEY.test(p)) && AHEAD.test(p) && (!claims(s) || COMING.test(p)) && !has(said, s) && !has(reply, s); });
-  return lost.length ? `**Before I did this:** ${lost.slice(0, 2).join(' ').slice(0, 300)}` : '';
-}
 const NEUTRAL = /^(?:on it|right away|at once|one moment|just a moment|a moment|one second|just a second|give me a (?:moment|second|minute)|working on it|let me (?:check|look|see)|i'll (?:check|look|see to it|get on it|do (?:it|that)(?: now)?|have a look)|very good|certainly|of course|understood|sure|okay|ok|will do)(?:[, ]+(?:sir|please|now|for you|right away))*[.!…]+$/;
 const PLANS = /^(?:let me|i'll|i will|i'm going to|i am going to|going to|i need to|first,? (?:let me|i'll))\b/;
 const plain = (s) => String(s).toLowerCase().replace(/[’‘]/g, "'").replace(/[*_]/g, '').trim();
@@ -74,13 +64,13 @@ const plain = (s) => String(s).toLowerCase().replace(/[’‘]/g, "'").replace(/
 export function neutralStart(text) { const m = /^\s*[^.!…\n]{1,40}[.!…]+(?=\s)/.exec(String(text || '')); return m && NEUTRAL.test(plain(m[0])) ? m[0].trim() : ''; }
 /**
  * The words before a tool call in such a reply that may be said while it runs: only what Atlas is about to do, up to the first
- * comma, dash or "and", since a result may stand behind it ("I'll send it now — Bob has it.": R34-R20).
+ * comma, semicolon, colon, dash or "and", since a result may stand behind it ("I'll send it now — Bob has it.": R34-R20).
  */
 export function planOnly(text) {
   const out = [];
   for (const s of sentences(String(text || ''))) {
     if (/[?？؟\n|]/.test(s)) break; if (NEUTRAL.test(plain(s))) { out.push(s); continue; }
-    const cut = s.search(/,|\s-+\s|\s*[–—]|\s+and\b/i), part = cut < 0 ? s : s.slice(0, cut).trimEnd() + '.';
+    const cut = s.search(/[,;:](?!\d)|\s-+\s|\s*[–—]|\s+and\b/i), part = cut < 0 ? s : s.slice(0, cut).trimEnd() + '.';
     if (!PLANS.test(plain(part)) || part.split(/\s+/).length < 3 || claims(part)) break;
     out.push(part); if (cut >= 0) break;
   }

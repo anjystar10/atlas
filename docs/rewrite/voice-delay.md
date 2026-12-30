@@ -59,10 +59,8 @@ meeting was moved to ten" waits too).
   before each turn is over. In doubt it counts as an action.
 
 **Held, in a reply to an action:** everything until its turn is over, but for a first line that says nothing yet ("On it.").
-Before a tool call only what Atlas is about to do is said ("I'll send it now."), up to the first comma, dash or "and"; any
+Before a tool call only what Atlas is about to do is said ("I'll send it now."), up to the first comma, semicolon, colon, dash or "and"; any
 other words are dropped. The AI is told so, for typed requests too, and to put warnings and questions in its finished reply.
-A warning about deleting or money that he wasn't given comes under the finished reply ("Before I did this: ..."), added after
-the approval step, so a yes is never about it.
 
 **Not held:** replies to questions, prices and explanations start early. There only the list and the wording stand guard. So if
 Atlas claims something nobody asked for, in words the list doesn't know, before any tool has run, it can still be heard. A
