@@ -115,6 +115,13 @@ test('in the page: a press that is not his is dropped, with a reason; a no is ne
   y.fire('keydown', allow, { key: ' ' }); y.tick(80); assert.equal(y.fire('click', allow), true); assert.equal(y.asked.at(-1).kind, 'key');
   y.tick(9000); y.fire('click', allow); assert.equal(y.asked.at(-1).kind, 'none', 'no key and no pointer: nobody pressed it');
 });
+test('a key let go with no click leaves no yes behind, and a choice that is not his is put back', () => {
+  const b = new El('button', { 'data-yes': 'a' }, box), h1 = new El('h2', {}, box), last = (q) => q.asked.at(-1).kind;
+  const held = (gone) => { const q = page(YES); q.fire('keydown', b, { key: ' ' }); q.tick(700); q.fire('keyup', gone ? h1 : b, { key: ' ' }); q.tick(gone ? 900 : 2); q.fire('click', b); return last(q); };
+  assert.equal(held(false), 'key', 'his click comes as he lets go'); assert.equal(held(true), 'none', 'later it is not his');
+  const list = Object.assign(new El('select', {}, me), { selectedIndex: 1 }), choose = (says, how) => { list.selectedIndex = 1; const q = page(says); q.fire(how, list, { key: 'ArrowDown' }); list.selectedIndex = 3; q.fire('change', list); return list.selectedIndex; };
+  for (const how of ['focusin', 'pointerdown', 'keydown']) { assert.equal(choose(NO, how), 1); assert.equal(choose((x) => ({ ok: x.kind !== 'focus' }), how), 3); }
+});
 test('a key works a control only when he went there himself: a yes button, and anything in a box, on Bots or on Me', () => {
   const other = new El('button', {}, chat), sheet = new El('button', {}, box), field = new El('input', {}, me);
   for (const el of [new El('button', { 'data-yes': 'a' }, chat), sheet, new El('button', {}, me), new El('div', { role: 'button' }, me), field]) for (const key of ['Enter', ' ']) {

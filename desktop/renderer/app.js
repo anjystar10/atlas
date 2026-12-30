@@ -210,7 +210,10 @@ function renderHome(page) {
   const items = homeItems({ jobs: bots.jobs, tasks: db.state.tasks, openStates: store.OPEN, nameOf, when: whenLabel }, now);
   const asks = localRow();
   const box = h(`<div class="homelist"><h1>${esc(greeting())}${name ? ', ' + esc(name) : ''}.<br>${esc(countLine(items.length + (asks ? 1 : 0)))}</h1></div>`);
-  if (asks) box.appendChild(asks);
+  if (asks) {
+    box.appendChild(asks); const yes = asks.querySelector('[data-yes]'), name = yes ? yes.dataset.yes : asks.textContent;
+    asks.querySelectorAll('button').forEach((el, i) => { el.dataset.at = `local:${name}:${i}`; });   // (a redraw gives the keyboard back to it)
+  }
   const openJob = (id) => { tab = 'bots'; botView = id; render(); };
   for (const it of items) {
     const row = h(`<div class="homerow ${it.kind}"><b>${esc(it.title)}</b><span>${esc(it.note)}</span></div>`); box.appendChild(row);

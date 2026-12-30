@@ -202,7 +202,7 @@ function filter(target, now, ask, say = () => {}) {
     const t = e.target, need = needsHand(t);
     if (!e.isTrusted) { if (t.closest && t.closest('[data-yes]')) drop(e); return; }   // made by a script
     if (e.pointerType) last = { press: place(e), el: t, at: now() };
-    else if (key && within(key.el, t) && now() - key.at <= HOLD) last = { press: { kind: 'key', key: key.key, held: true, reached: reached(t) }, el: t, at: now() };
+    else if (key && within(key.el, t) && now() - key.at <= HOLD && !(key.up && now() - key.up > 100)) last = { press: { kind: 'key', key: key.key, held: true, reached: reached(t) }, el: t, at: now() };
     else if (!(last && last.press.kind !== 'none' && now() - last.at < 100 && [...(t.labels || [])].some((l) => within(l, last.el)))) last = { press: { kind: 'none' }, el: t, at: now() };   // (a press on a label works its switch)
     if (need) { const r = check(); if (!r.ok) drop(e, r); }
   });
@@ -215,7 +215,16 @@ function filter(target, now, ask, say = () => {}) {
     last = { press: k ? { kind: 'key', key: k, reached: reached(t) } : { kind: 'any' }, el: t, at: now() };
     if (k && needsHand(t) && !(k === SPACE && TEXT(t)) && !e.isComposing) { const r = check(); if (!r.ok) drop(e, r); }
   });
-  on('change', (e) => { if (e.isTrusted && e.target.tagName === 'SELECT' && needsHand(e.target)) { const r = ask({ kind: 'pick' }); if (!r.ok) drop(e, r); } });
+  on('keyup', (e) => { if (e.isTrusted && key && !key.up) key.up = now(); });   // let go: its click comes at once, or not at all
+  // A choice from a list. One that isn't his is put back, so the page never shows, and saves, what he didn't choose.
+  const chosen = new WeakMap(), had = (e) => { const t = e.target; if (t && t.tagName === 'SELECT') chosen.set(t, t.selectedIndex); };
+  for (const n of ['focusin', 'pointerdown', 'keydown']) on(n, had);
+  on('change', (e) => {
+    const t = e.target; if (!e.isTrusted || t.tagName !== 'SELECT' || !needsHand(t)) return;
+    const r = ask({ kind: 'pick' }); if (r.ok) { had(e); return; }
+    if (chosen.has(t)) t.selectedIndex = chosen.get(t);
+    drop(e, r);
+  });
   // What's being written: each change is tied to the key that makes such a change, pressed in that very field just before
   // it. One key, one change. A change with no key of its own came from somewhere else, and the text stays marked until
   // the field is empty again.
