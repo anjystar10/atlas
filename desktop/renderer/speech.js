@@ -277,6 +277,19 @@ export function timesLine(t) {
 }
 /** Natural voices: fewer, longer pieces (each is one request against a small limit), a short first one so it starts fast. */
 export const NATURAL_FIRST = 220, NATURAL_REST = 900;
-export const fallbackNote = (problem, sys = "Windows' voice") => (problem
+export const fallbackNote = (problem, sys = 'Daniel') => (problem
   ? `Atlas's natural voice didn't work (${problem}), so ${sys} spoke. Me → Voice → Test Each Voice shows why.`
   : `Atlas's natural voice isn't available, so ${sys} spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice).`);
+/**
+ * Why an answer isn't said aloud, in one line; it's on the screen. [why]: 'missing' (Daniel, the backup voice, isn't here),
+ * 'english' (it's in a language he can't say) or 'failed'. [problem]: what went wrong with his own voice. [some]: a part of it was said.
+ */
+export const quietNote = (why, problem = '', some = false) => {
+  const where = some ? 'The rest is on your screen' : 'The answer is on your screen';
+  return why === 'english' ? `${where}: it isn't in English, the only language Daniel speaks.`
+    : why === 'missing' ? `${where}: ${problem ? `Atlas's voice didn't work (${problem})` : 'Atlas has no voice to say it with'}, and the backup voice, Daniel, isn't downloaded (Me → Voice).`
+    : `${where}: no voice could say it. Me → Voice → Test Each Voice shows why.`;
+};
+/** The offer of Daniel, once, when he is first needed; and the warning before he is deleted. */
+export const DANIEL_OFFER = { title: 'Download a Backup Voice?', body: "Atlas couldn't say that aloud. Daniel, a free British voice that runs on this device, can speak whenever Atlas's own voice can't, even offline. He speaks English only." };
+export const DANIEL_DELETE = "Daniel is Atlas's backup voice. Without him Atlas has none: when its own voice can't speak, answers stay on the screen.";

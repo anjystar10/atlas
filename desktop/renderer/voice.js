@@ -1,12 +1,13 @@
 // Atlas's ears and voice on the PC.
 // Listening: records until you stop talking, then a Gemini (or OpenAI) key turns it into words.
 // Speaking: the same natural voices as on the phone (Atlas's designed ElevenLabs voice, Gemini's, OpenAI's), with the
-// same "AI system" finish (finish.js), else the best English voice Windows has (which plays as Windows makes it).
+// same "AI system" finish (finish.js). When none of them can, Daniel does, a voice he downloads (King Anjy, 2026-12-30);
+// without Daniel the answer stays on the screen, with a line saying why. Windows' own voice never speaks.
 import { keyFor, readyKey, byId, modelOf, keys as poolKeys, scrubKeys } from './brain.js';
 import { applyPcm, LIGHT } from './finish.js';
 import { mask } from './keyecho.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
-import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote, sentences } from './speech.js';
+import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote, quietNote, sentences } from './speech.js';
 import { Script, showable, AGAIN as OVER, OPENER_WAIT } from './instep.js';
 import { Clip, FinishLive, warm, rest, level } from './pcmplay.js';
 export { level };
@@ -55,7 +56,7 @@ const ELEVEN_SEED = 1096043603, ELEVEN = 'https://api.elevenlabs.io/v1';
 export const ELEVEN_VOICES = [{ id: 'atlas', label: 'Atlas', about: 'designed for Atlas: British, calm, refined', voice: '', style: '' }];
 /** The natural voices, best first. "atlas" is Atlas Voice: Atlas's own designed voice on this laptop's graphics card. */
 export const ENGINES = ['atlas', 'elevenlabs', 'gemini', 'openai', 'device'];
-export const engineName = (e) => ({ device: 'On This PC', atlas: 'Atlas Voice', elevenlabs: 'ElevenLabs', gemini: 'Gemini', openai: 'OpenAI' }[e] || 'Windows');
+export const engineName = (e) => ({ backup: 'Daniel', device: 'On This PC', atlas: 'Atlas Voice', elevenlabs: 'ElevenLabs', gemini: 'Gemini', openai: 'OpenAI' }[e] || 'No voice');
 export const LOCAL_VOICES = [{ id: 'atlas', label: 'Atlas', about: "Atlas's own designed voice, on this laptop", voice: '', style: '' }];
 // Atlas Voice's state, from the main process (atlasvoice.js): kept fresh here so choosing a voice never waits
 export const local = { ready: false, status: null };
@@ -95,6 +96,15 @@ export const forEar = (text) => String(text || '')
   .replace(/(?<=[\p{L}\d$£€₦¥₹%)]\s?)–(?=\s?[+-]?(?:[$£€₦¥₹]|[A-Z]{3,4} ?)?\s?\.?\d)/gu, '\u2012').replace(/(?<=[\d$£€₦¥₹%kKmMbBn])—(?=[$£€₦¥₹]?\d)/g, '\u2012')
   .replace(/(\d)\s?\*\s?(?=[$£€₦¥₹]?\.?\d)/g, '$1 times ')
   .replace(/[~∼](?=\s?[$£€₦¥₹]?\d)/g, 'about ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>=[ \t]*/gm, '$1at least ').replace(/^([ \t]*(?:(?:[-*•]|\d+[.)])[ \t]+)?)>[ \t]*(?=[+-]?[$£€₦¥₹]?\.?\d)/gm, '$1more than ');
+/**
+ * Daniel, the backup: he speaks when his own voices can't, or with Natural Voice off. A downloaded voice like the others,
+ * but the only one that may speak without being in use (King Anjy, 2026-12-30, in place of Windows' voice; R21-R14 stands
+ * for all the rest). His choice of voice and its settings are never touched by it.
+ */
+export const DANIEL = 'kokoro-bm_daniel';
+export const danielHere = () => device.here.some((v) => v.id === DANIEL);
+let danielRest = 0;
+const danielReady = () => danielHere() && Date.now() >= danielRest;
 /** How names are said, as he wrote them in Me → Voices: one per line, "Anjy = AN-jee". */
 export const NAMES_DEFAULT = 'Anjy = AN-jee';
 export const saidNames = () => pref('voiceNames', NAMES_DEFAULT);
@@ -103,8 +113,16 @@ export function parseNames(text) {
   for (const line of String(text || '').split('\n').slice(0, 200)) { const m = /^\s*([^=]{1,40}?)\s*=\s*(.{1,60}?)\s*$/.exec(line); if (m) out[m[1].toLowerCase()] = m[2]; }
   return out;
 }
-/** Gets the downloaded voice ready while he's still talking or Atlas is thinking, so the answer starts sooner. */
-export function warmUp() { if (engine() === 'device') deviceAsk('warm', current('device').id).catch(() => {}); }
+/**
+ * Gets the voice that runs here ready while he's still talking or Atlas is thinking, so the answer starts sooner: the one
+ * in use, or Daniel when he is the one who'll speak, or may have to (his own voice failed in the last ten minutes). Loaded,
+ * a voice takes about half a gigabyte of memory; two minutes after it was last needed it's gone again (voices/index.js).
+ */
+export function warmUp() {
+  const e = engine(); if (e === 'device') return void deviceAsk('warm', current('device').id).catch(() => {});
+  if ((!e || Date.now() - failedAt < REST_MS) && danielReady()) deviceAsk('warm', DANIEL).catch(() => {});
+}
+let failedAt = 0;
 /** His own natural voices that can speak right now, best first (none when Natural Voice is off). */
 const ownEngines = () => (!pref('voiceNatural', true) ? [] : ENGINES.filter((e) => (e === 'atlas' ? local.ready : e !== 'device' && keyFor(e))));
 /** Every voice that can speak right now: his own, and a downloaded one only while he uses it. */
@@ -113,7 +131,7 @@ export const engines = () => [...ownEngines(), ...(deviceReady() ? ['device'] : 
 export const choices = () => [...ownEngines(), ...(deviceLast() ? ['device'] : [])];
 /**
  * Which of his own voices speaks: Atlas Voice whenever it's running (unless the user picked another voice while it was
- * there), else the one chosen in Me → Voice if it can speak, else the best that can; null: Windows' voice.
+ * there), else the one chosen in Me → Voice if it can speak, else the best that can; null: Daniel, the backup.
  */
 export function chooseEngine(have, pick, localOff) {
   if (have.includes('atlas') && (pick === 'atlas' || !localOff)) return 'atlas';
@@ -125,7 +143,7 @@ export function setEngine(e) {
   if (e === 'device') { const v = deviceLast(); if (v) useDevice(v.id); return; }
   stopDevice(); setPref('voiceEngine', e); if (local.ready) setPref('voiceLocalOff', e !== 'atlas');
 }
-/** The Natural Voice switch. Turning it off asks for Windows' voice, so a downloaded one stops too. */
+/** The Natural Voice switch. Off means Daniel, so a downloaded one in use stops too. */
 export const naturalOn = () => pref('voiceNatural', true) || !!deviceInUse();
 export function setNatural(on) { if (!on) stopDevice(); setPref('voiceNatural', !!on); }
 /** The "AI system" finish on every spoken reply (on unless switched off). */
@@ -135,20 +153,25 @@ export const setFinish = (on) => setPref('voiceFinish', !!on);
 export const sir = () => pref('voiceSir', false);
 export const setSir = (on) => setPref('voiceSir', !!on);
 export const voices = (eng = engine()) => (eng === 'device' ? device.here.map((v) => ({ id: v.id, label: v.name, about: `${v.accent}, ${v.about.toLowerCase()}` })) : eng === 'atlas' ? LOCAL_VOICES : eng === 'openai' ? OPENAI_VOICES : eng === 'elevenlabs' ? ELEVEN_VOICES : GEMINI_VOICES);
-export const current = (eng = engine()) => (eng === 'device' && (deviceInUse() || deviceLast()) ? voices(eng).find((v) => v.id === (deviceInUse() || deviceLast()).id) : null) || voices(eng).find((v) => v.id === pref('voice_' + (eng || 'gemini'), 'atlas')) || voices(eng)[0];
+export const current = (eng = engine()) => (eng === 'backup' ? { id: DANIEL, label: 'Daniel' } : eng === 'device' && (deviceInUse() || deviceLast()) ? voices(eng).find((v) => v.id === (deviceInUse() || deviceLast()).id) : null) || voices(eng).find((v) => v.id === pref('voice_' + (eng || 'gemini'), 'atlas')) || voices(eng)[0];
 // busy: from the moment Atlas is asked to speak until it has finished or been hushed (so also while the voice is fetched)
 export const state = { speaking: false, busy: false, lastSpoke: null, lastProblem: null, engines: {} };
 const stamp = () => new Date().toTimeString().slice(0, 5);
-/** Called with a line to show the user (app.js sets it to its toast). */
-export const notices = { show: null };
+/** show(line): tells the user (app.js: its toast). offer(): Daniel is needed for the first time and isn't here. */
+export const notices = { show: null, offer: null };
+const tell = (line) => { try { notices.show && notices.show(line); } catch {} };
 let notedAt = 0;
-/** Once every few hours: the system voice spoke instead of a natural one, and why (before, this happened silently). */
+/** Once every few hours: Daniel spoke instead of his own voice, and why. */
 function noteFallback() {
   if (!naturalOn() || Date.now() - notedAt < 3 * 60 * 60_000) return;
   notedAt = Date.now();
   const msg = fallbackNote(state.lastProblem);
-  console.warn('[AtlasVoice] fallback to Windows voice:', state.lastProblem || 'no natural voice');
-  try { notices.show && notices.show(msg); } catch {}
+  console.warn('[AtlasVoice] Daniel spoke instead:', state.lastProblem || 'no natural voice'); tell(msg);
+}
+/** Nobody can say this: one plain line why, every time (the answer is on the screen), and the first time an offer of Daniel. [some]: part of it was said. */
+function quiet(why, some, tried) {
+  tell(quietNote(why, (tried && state.lastProblem) || '', some));
+  if (why === 'missing' && !pref('danielOffered', false) && notices.offer) { setPref('danielOffered', true); try { notices.offer(); } catch {} }
 }
 export const speed = () => speedOf(pref('voiceSpeed', 'normal'));
 export const setSpeed = (v) => { const sp = speedOf(v); setPref('voiceSpeed', sp); return sp; };
@@ -160,7 +183,6 @@ export function hush() {
   if (audio) { try { audio.pause(); } catch {} audio = null; }
   if (clipNow) { const c = clipNow; clipNow = null; c.stop(); }
   for (const id of calls) host.streamStop(id); calls.clear();
-  try { speechSynthesis.cancel(); } catch {}
   if (deviceBusy) { deviceBusy = false; deviceAsk('stop').catch(() => {}); }
 }
 
@@ -172,18 +194,22 @@ function keepTimes(t) { const { on, ...n } = t; setPref('voiceTimes', [...(Array
 export const lastTimes = () => (pref('voiceTimes', []) || []).slice(-1)[0] || null;
 
 /** Voices that make speech right here: a piece costs nothing, so pieces are short. The others count every request. */
-const HERE = new Set(['atlas', 'device']), HERE_REST = 320;
+const HERE = new Set(['atlas', 'device', 'backup']), HERE_REST = 320;
+const downloaded = (e) => e === 'device' || e === 'backup';
 /** How a voice did lately: ms until a piece could start, and the characters it says in a second. */
 const pastMs = new Map(), pastCps = new Map();
 /** Voices that just failed in a way that won't pass in a moment (turned down, gone): they're asked last for a while. */
 const resting = new Map(); const REST_MS = 10 * 60_000;
+/** His own voice hasn't come after this long: Daniel gets ready, in case. */
+const WARM_AFTER = 2500;
 /** Services that wouldn't send speech in parts: asked for whole pieces. */
 const wholeOnly = new Set();
 const inParts = (e) => (e === 'elevenlabs' || e === 'gemini') && !wholeOnly.has(e) && !!(host && host.stream) && typeof AudioContext !== 'undefined' && rate(speed()) === 1;   // (another speed needs the player that keeps the pitch)
 
 /**
  * Says [text]. A long reply is spoken in pieces (a short first one, so the voice starts quickly; the next is fetched
- * while it plays). If the natural voice fails part-way, Windows' own voice says the rest: a reply is never dropped.
+ * while it plays). If the voice fails part-way, the next one says the rest, Daniel last; what nobody can say is on the
+ * screen, and a line says so.
  */
 export function speak(text, onDone) { const t = speakLive(onDone); return t.end(text); }
 
@@ -195,11 +221,11 @@ export function speak(text, onDone) { const t = speakLive(onDone); return t.end(
  */
 export function speakLive(onDone, { spoken = false } = {}) {
   hush(); const mine = gen, eng = engine();
-  const script = new Script({ clean: eng === 'device' ? (t) => plainSpoken(forEar(t)) : plainSpoken, again: !lastHeard.language || lastHeard.language === 'en' ? OVER : '' });
-  // if a downloaded voice fails, his own voice is the first to take over; if that was Windows', nothing comes between
-  const own = ownEngine(), order = [...new Set([eng, own, ...ownEngines()])].filter(Boolean);
+  const script = new Script({ clean: !eng || eng === 'device' ? (t) => plainSpoken(forEar(t)) : plainSpoken, again: !lastHeard.language || lastHeard.language === 'en' ? OVER : '' });
+  // if a downloaded voice fails, his own voice is the first to take over; Daniel comes after all of his own
+  const own = ownEngine(), order = [...new Set([eng, own, ...ownEngines()])].filter(Boolean); if (danielReady() && !(eng === 'device' && current(eng).id === DANIEL)) order.push('backup');
   const out = new Set();   // voices that failed in this reply
-  let windows = !order.length, made = 0, now = null, next = null, small = [], wake = null, timer = 0, broke = null, closed = false, toolTurn = false, opened = 0;
+  let silent = '', made = 0, now = null, next = null, small = [], wake = null, timer = 0, broke = null, closed = false, toolTurn = false, opened = 0;
   const times = { ...(spoken && heardTimes ? heardTimes : { end: Date.now() }), gap: 0, requests: 0, on: 0 }; heardTimes = null;
   const live = () => mine === gen;
   const nudge = () => { if (wake) { const w = wake; wake = null; w(); } ahead(); };
@@ -216,19 +242,22 @@ export function speakLive(onDone, { spoken = false } = {}) {
   }
   /** The next piece of what can be said now, its sound already asked for; null when there is nothing yet. */
   function make() {
+    if (silent) return null;
     if (!small.length) {
       if (!made && !toolTurn && script.left && script.opener) {   // "Sure.": said in one breath with what follows, if that comes in a moment
         if (!opened) { opened = Date.now(); setTimeout(nudge, OPENER_WAIT); }
         if (Date.now() - opened < OPENER_WAIT) return null;
       }
-      const from = order.find((e) => !out.has(e)), local = windows || HERE.has(from);
-      const p = windows ? script.take(140, 320) : from === 'device' ? script.take(1e9) : script.take(made ? (local ? HERE_REST : longest(from)) : NATURAL_FIRST, local ? HERE_REST : NATURAL_REST, !inParts(from));
+      const from = order.find((e) => !out.has(e)), local = HERE.has(from);
+      const p = downloaded(from) ? script.take(1e9) : script.take(made ? (local ? HERE_REST : longest(from)) : NATURAL_FIRST, local ? HERE_REST : NATURAL_REST, !inParts(from));
       if (!p) return null;
-      if (!windows && from === 'device') { p.cut = deviceAsk('parts', p.text).catch(() => null); deviceBusy = true; }
+      if (downloaded(from)) { p.cut = deviceAsk('parts', p.text).catch(() => null); deviceBusy = true; }
       small.push(p);
     }
     const p = small.shift(); if (!made++) times.sentence = Date.now();
-    p.at = Date.now(); p.got = p.cut ? cutUp(p) : fetchPart(p); p.got.then(() => { if (live()) ahead(); });
+    p.at = Date.now(); p.got = p.cut ? cutUp(p) : fetchPart(p); 
+    const slow = order.includes('backup') ? setTimeout(() => { if (live()) deviceAsk('warm', DANIEL).catch(() => {}); }, WARM_AFTER) : 0;
+    p.got.then(() => { clearTimeout(slow); if (live()) ahead(); });
     return p;
   }
   /** A downloaded voice says in what small pieces it wants it (voices/say.js): the first of them now, the rest after it. */
@@ -243,10 +272,10 @@ export function speakLive(onDone, { spoken = false } = {}) {
   // each piece from the chosen voice; if it fails, the next natural voice there's a key for says that piece
   async function fetchPart(p) {
     let error = null; const skip = broke; broke = null;
-    if (windows) return { used: 'windows' };
     const line = script.line, before = line.slice(Math.max(0, p.from - 600), p.from).trim(), after = line.slice(p.to, p.to + 600).trim();
     const rested = (e) => (resting.get(e) || 0) > Date.now();
-    for (const e of [...order.filter((x) => !rested(x)), ...order.filter(rested)]) {
+    const his = order.filter((x) => x !== 'backup');
+    for (const e of [...his.filter((x) => !rested(x)), ...his.filter(rested), ...order.filter((x) => x === 'backup')]) {
       if (!live() || p.dropped) break;
       if (out.has(e) || e === skip) continue;   // it failed in this reply: the others say the rest
       const t0 = Date.now(); if (!HERE.has(e)) times.requests++;
@@ -256,13 +285,15 @@ export function speakLive(onDone, { spoken = false } = {}) {
         pastMs.set(e, { ms: Date.now() - t0, chars: sound.whole ? p.text.length : 0 }); state.engines[e] = `worked ${stamp()}`; return { sound, used: e };
       } catch (err) {
         if (!live() || p.dropped) break; error = err;
-        if (e === 'device') { out.add(e); small = []; script.back(p.to); if (!/only speaks English/.test(err.message)) restDevice(); }
-        else { out.add(e); if ([400, 404, 410].includes(err.code)) resting.set(e, Date.now() + REST_MS); }
+        const english = /only speaks English/.test(err.message);
+        if (downloaded(e)) { out.add(e); small = []; script.back(p.to); if (!english) { if (e === 'device') restDevice(); else danielRest = Date.now() + 5 * 60_000; } }
+        else { failedAt = Date.now(); out.add(e); if ([400, 404, 410].includes(err.code)) resting.set(e, Date.now() + REST_MS); }
         if (p === now && next) { script.back(next.from); next.dropped = true; if (next.stop) next.stop(); next.got.then((g) => { if (g.sound) g.sound.stop(); }); next = null; }   // the same voice says the rest, not one piece each
-        state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
+        if (!(english && e === 'backup')) state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
+        if (e === 'backup') p.why = english ? 'english' : 'failed';
       }
     }
-    return { error: error || new Error('stopped') };
+    return { error: error || new Error('stopped'), why: p.why || (danielHere() ? 'failed' : 'missing') };
   }
   /**
    * Asks for the next piece in time. With the whole answer known, or a voice that runs here, at once. Otherwise as late as
@@ -271,7 +302,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
   function ahead() {
     clearTimeout(timer); if (!live() || next || !now || (!script.left && !small.length)) return;
     const e = now.used || order.find((x) => !out.has(x));
-    if (script.ended || windows || small.length || HERE.has(e) || script.left.length >= NATURAL_REST) { next = make(); return; }
+    if (script.ended || small.length || HERE.has(e) || script.left.length >= NATURAL_REST) { next = make(); return; }
     const total = now.text.length / (pastCps.get(e) || 14) * 1000, left = now.sound ? now.sound.left(total) : total;
     const p = pastMs.get(e), lead = p ? Math.min(8000, Math.max(1500, 500 + 1.5 * (p.chars ? p.ms * Math.min(NATURAL_REST, script.left.length) / p.chars : p.ms))) : 3000;
     if (left <= lead) next = make(); else timer = setTimeout(ahead, Math.max(20, left - lead));
@@ -287,11 +318,11 @@ export function speakLive(onDone, { spoken = false } = {}) {
   /** What of the answer may be on screen now, or null for all of it (nothing is being said, or the voice is late: then the words don't wait). */
   function shown() {
     const all = whole ?? raw;
-    if (open || !live() || (times.sentence && !times.sound && Date.now() - times.sentence > LATE_MS)) { open = true; return null; }
-    if (now && now.playing && now.used !== 'windows' && now.sound) {
+    if (open || silent || !live() || (times.sentence && !times.sound && Date.now() - times.sentence > LATE_MS)) { open = true; return null; }
+    if (now && now.playing && now.sound) {
       const total = Math.max(now.text.length / (pastCps.get(now.used) || 14) * 1000, 1), left = now.sound.left(total), full = now.sound.total ? now.sound.total() || total : total;
       most = Math.max(most, script.rawAt(Math.min(now.to, now.from + now.text.length * Math.min(1, Math.max(0, 1 - left / full)) + LEAD_CHARS)));
-    } else if (now && now.playing) most = Math.max(most, script.rawAt(now.to));
+    }
     if (most >= all.length && whole != null) { open = true; return null; }
     if (!most) return '';
     const gap = all.slice(most).search(/\s|$/);   // whole words only
@@ -302,19 +333,21 @@ export function speakLive(onDone, { spoken = false } = {}) {
   async function run() {
     for (;;) {
       if (!live()) return;
+      if (silent) { if (closed) { quiet(silent, !!times.sound, order.length > 0); return finish(); } now = null; await new Promise((r) => { wake = r; }); continue; }
       const p = next || make(); next = null; now = p;
       if (!p) { if (script.ended) return finish(); await new Promise((r) => { wake = r; }); continue; }
       state.busy = true;
       const got = await p.got;
       if (!live()) { if (got.sound) got.sound.stop(); return; }
       if (p.dropped) continue;
-      if (got.error) { noteFallback(); windows = true; drop(); script.back(p.from); continue; }
+      if (got.error) { silent = got.why; drop(); continue; }
+      if (got.used === 'backup' && eng) noteFallback();
       const { used } = got; p.used = used; p.sound = got.sound;
-      if (!times.on && used !== 'windows') { if (used === eng) state.lastProblem = null; state.lastSpoke = `${current(used).label} (${engineName(used)})`; }
+      if (!times.on) { if (used === eng) state.lastProblem = null; state.lastSpoke = `${current(used).label} (${engineName(used)})`; }
       p.playing = true; times.ready = times.ready || Date.now();
       const began = () => { if (!live()) return; const t = Date.now(); state.speaking = true; if (!times.sound) times.sound = t; else if (times.on) times.gap = Math.max(times.gap, t - times.on); };
       ahead();
-      const r = used === 'windows' ? await utter(p.text, mine, began) : await got.sound.play(began);
+      const r = await got.sound.play(began);
       if (!live()) return;
       state.speaking = false; times.on = Date.now() - (r.tail || 0); times.gap = Math.max(times.gap, r.gap || 0);
       if (r.cut && r.secs) {   // it broke off while speaking: another voice goes on from the sentence that was cut
@@ -322,7 +355,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
         state.lastProblem = `${engineName(used)}: it stopped in the middle`; state.engines[used] = `failed ${stamp()}: it stopped in the middle`;
         now = null; drop(); broke = used; script.back(p.from + at); continue;
       }
-      if (!r.ok) { now = null; drop(); if (used === 'windows') return finish(); state.lastProblem = `${engineName(used)}: the audio couldn't be played`; noteFallback(); windows = true; script.back(p.from); continue; }
+      if (!r.ok) { now = null; drop(); state.lastProblem = `${engineName(used)}: the audio couldn't be played`; out.add(used); if (order.every((e) => out.has(e))) silent = 'failed'; script.back(p.from); continue; }
       if (r.secs && p.text.length > 40) pastCps.set(used, p.text.length / r.secs);
     }
   }
@@ -344,7 +377,7 @@ export const enginePace = (eng) => (eng === 'atlas' ? 0.86 : 1);
 function play(clip, mine, eng, began = () => {}) {
   return new Promise((resolve) => {
     const a = new Audio(clip); audio = a;
-    try { a.playbackRate = eng === 'device' ? 1 : rate(speed()) * enginePace(eng); a.preservesPitch = true; } catch {}
+    try { a.playbackRate = downloaded(eng) ? 1 : rate(speed()) * enginePace(eng); a.preservesPitch = true; } catch {}
     const end = (ok) => { free(clip); if (audio === a) audio = null; state.speaking = false; resolve({ ok, secs: a.duration > 0 && a.duration < 1e5 ? a.duration / (a.playbackRate || 1) : 0 }); };
     a.onended = () => end(true); a.onerror = () => end(false);
     a.onpause = () => { if (mine !== gen) end(true); };
@@ -366,28 +399,13 @@ async function soundOf(eng, text, before, after, last, p = {}) {
   return { whole: true, stop: () => free(url), play: (began) => play(url, mine, eng, began), left: (total) => (audio && audio.duration > 0 ? 1000 * (audio.duration - audio.currentTime) / (audio.playbackRate || 1) : total), total: () => (audio && audio.duration > 0 ? 1000 * audio.duration / (audio.playbackRate || 1) : 0) };
 }
 
-/** One piece in Windows' own voice. */
-function utter(text, mine, began) {
-  const vs = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
-  // a British voice for Atlas, the "natural" ones first (Windows names them that way)
-  const score = (v) => (v.lang === 'en-GB' ? 4 : 0) + (/natural|neural|online/i.test(v.name) ? 3 : 0) + (/ryan|george|thomas|male/i.test(v.name) ? 1 : 0);
-  const best = vs.sort((a, b) => score(b) - score(a))[0];
-  if (best) state.lastSpoke = `Windows voice (${best.name})`;
-  return new Promise((resolve) => {
-    const u = new SpeechSynthesisUtterance(text); if (best) u.voice = best;
-    u.rate = rate(speed()); u.onstart = () => { if (mine === gen) began(); };
-    u.onend = () => resolve({ ok: true }); u.onerror = () => resolve({ ok: false });
-    try { speechSynthesis.speak(u); } catch { resolve({ ok: false }); }
-  });
-}
-
 /** One piece of speech from [eng], finished, as a playable WAV clip. */
 async function speechClip(eng, text, before, after) {
   const v = current(eng);
-  const { pcm, rate: hz } = eng === 'device' ? await deviceSpeech(text, v, !after) : eng === 'atlas' ? await localSpeech(text) : eng === 'elevenlabs' ? await elevenSpeech(text, before, after) : eng === 'openai' ? await openAiSpeech(text, v) : await geminiSpeech(text, v);
+  const { pcm, rate: hz } = downloaded(eng) ? await deviceSpeech(text, v, !after) : eng === 'atlas' ? await localSpeech(text) : eng === 'elevenlabs' ? await elevenSpeech(text, before, after) : eng === 'openai' ? await openAiSpeech(text, v) : await geminiSpeech(text, v);
   if (!pcm || pcm.length < 200) throw new Error(`${engineName(eng)} sent no audio`);
   // a downloaded voice comes with its own pauses, so the finish may not add its tail between two pieces
-  const sound = !finishOn() ? pcm : eng !== 'device' ? applyPcm(pcm, hz) : after ? applyPcm(pcm, hz, LIGHT).subarray(0, pcm.length) : applyPcm(pcm, hz, LIGHT);
+  const sound = !finishOn() ? pcm : !downloaded(eng) ? applyPcm(pcm, hz) : after ? applyPcm(pcm, hz, LIGHT).subarray(0, pcm.length) : applyPcm(pcm, hz, LIGHT);
   return URL.createObjectURL(new Blob([wav(sound, hz)], { type: 'audio/wav' }));
 }
 /** A downloaded voice: 16-bit PCM from Atlas's voice process. The speed is made by the voice itself, which sounds better than stretching. */
@@ -854,15 +872,15 @@ async function transcribeWhisper(id, key, b64, h, go = () => true) {
 
 /** Plays a voice right away (Me → Voice → Hear It). */
 /**
- * Me → Voice → Test Each Voice: each natural voice says a line in turn (or says exactly why it can't), then Windows'
- * voice. Resolves to one line per voice: the way to see, in seconds, which voice really speaks.
+ * Me → Voice → Test Each Voice: each natural voice says a line in turn (or says exactly why it can't), then Daniel, the
+ * backup. Resolves to one line per voice: the way to see, in seconds, which voice really speaks.
  */
 export async function testAll() {
   hush(); const mine = gen; state.busy = true;
   const lines = [];
-  for (const e of ENGINES) {
+  for (const e of [...ENGINES, 'backup']) {
     if (mine !== gen) break;
-    const missing = e === 'atlas' ? (local.ready ? null : 'not set up or not running (Set Up below)') : e === 'device' ? (deviceInUse() ? null : 'no downloaded voice in use (Me → Voices)') : (poolKeys(e).some((k) => !k.bad) ? null : 'no key added');
+    const missing = e === 'backup' ? (danielHere() ? null : 'not downloaded, so Atlas has no backup voice (Download is just above)') : e === 'atlas' ? (local.ready ? null : 'not set up or not running (Set Up below)') : e === 'device' ? (deviceInUse() ? null : 'no downloaded voice in use (Me → Voices)') : (poolKeys(e).some((k) => !k.bad) ? null : 'no key added');
     if (missing) { lines.push(`${engineName(e)}: ${missing}`); continue; }
     try {
       const clip = await speechClip(e, `This is ${engineName(e)}, speaking for Atlas.`);
@@ -874,7 +892,7 @@ export async function testAll() {
       lines.push(`${engineName(e)}: failed — ${m}`);
     }
   }
-  lines.push("Windows' voice: always there (the fallback when the others fail)" + (pref('voiceNatural', true) ? '' : '. Natural Voice is off, so it speaks every reply.'));
+  if (!pref('voiceNatural', true)) lines.push('Natural Voice is off, so Daniel speaks every reply.');
   if (mine === gen) { state.busy = false; state.speaking = false; }
   return lines.join('\n');
 }

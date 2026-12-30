@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as sim from './voicesim.mjs';
 import { plainSpoken } from '../renderer/plain.js';
-const { evening, voice, brain, aware, world, windows } = sim;
+const { evening, voice, brain, aware, world } = sim;
 
 export const SHORT = 'Your first meeting is at nine with the design team. After that you are free until two, when Tunde wants to go over the budget. It looks like rain in the evening, so take the umbrella.';
 export const LONG = Array.from({ length: 16 }, (_, i) => `This is sentence number ${i + 1} of a fairly long spoken answer that keeps going on for a while.`).join(' ');
@@ -72,7 +72,7 @@ test('a voice that breaks off in the middle of a piece: another goes on from the
 });
 test('a voice that fails outright hands over at once, and is not waited for again', async () => {
   const r = await evening({ ai: { turns: [{ text: A + B }] }, speech: { fail: (k) => (k === 0 ? 404 : 0) } });
-  assert.match(said(), new RegExp(bare(A + B) + '$')); assert.ok(world.asked.length <= 4); assert.ok(r.first < 2200, `${r.first}`); assert.deepEqual(windows, []);
+  assert.match(said(), new RegExp(bare(A + B) + '$')); assert.ok(world.asked.length <= 4); assert.ok(r.first < 2200, `${r.first}`)
 });
 test('a question is only said once the whole answer is known', async () => {
   const r = await evening({ ai: { every: 40, turns: [{ text: A + 'Shall I remind you at six about the shop and the umbrella? ' + C }] } });
@@ -106,6 +106,38 @@ test('the words on screen keep in step with the voice: never behind it, never fa
 test('a voice that is late does not hold the words back', async () => {
   sim.fresh(); sim.set({ ai: { turns: [{ text: A + B }] }, speech: { first: 9000 } }); let live; const p = sim.ask('Tell me.', () => {}, (l) => { live = l; });
   await sim.runTo(new Promise((r) => setTimeout(r, 2000))); assert.equal(live.shown(), ''); await sim.runTo(new Promise((r) => setTimeout(r, 2000))); assert.equal(live.shown(), null); await sim.runTo(p); voice.hush(); assert.equal(live.shown(), null);
+});
+// ---- Daniel, the backup voice (King Anjy, 2026-12-30: "delete the normal computer sounding voice and replace it with Daniel")
+const DAN = 'kokoro-bm_daniel', notes = []; voice.notices.show = (l) => notes.push(l); let offers = 0; voice.notices.offer = () => { offers++; };
+const down = { fail: () => 503 };
+test('when his own voices fail, Daniel says the whole answer, and a line says why', async () => {
+  notes.length = 0; const r = await evening({ ai: { turns: [{ text: A + B }] }, speech: down }, { here: [DAN, 'kokoro-bm_george'] });
+  const his = world.asked.filter((a) => a.by); assert.ok(his.every((a) => a.by === DAN), 'George never speaks unasked'); assert.equal(bare(his.map((a) => a.text).join(' ')), bare(A + B)); assert.ok(r.first !== null);
+  assert.equal(notes.length, 1); assert.match(notes[0], /^Atlas's natural voice didn't work \(.+\), so Daniel spoke\./);
+});
+test('his own voice breaks off midway: Daniel says the rest', async () => {
+  await evening({ ai: { turns: [{ text: A + B + C }] }, speech: { fail: (k) => (k > 0 ? 503 : 0) } }, { engine: 'elevenlabs', keys: ['gemini', 'elevenlabs'], here: [DAN] });
+  const own = world.asked[0].text, his = world.asked.filter((a) => a.by).map((a) => a.text).join(' '); assert.equal(bare(own + ' ' + his), bare(A + B + C));
+});
+test('Natural Voice off: Daniel, with no note, and his own services are never asked; warmed up as he is about to speak', async () => {
+  sim.fresh({ here: [DAN] }); voice.setNatural(false); notes.length = 0; sim.set({ ai: { turns: [{ text: A + B }] } }); voice.warmUp(); let end; const done = new Promise((r) => { end = r; });
+  await sim.runTo(sim.ask('Hello', end).then(() => done)); assert.ok(world.asked.every((a) => a.by === DAN)); assert.equal(said(), bare(A + B)); assert.deepEqual(notes, []); assert.deepEqual(world.ops[0], ['warm', DAN]);
+});
+test('Daniel is not kept loaded: while his own voice works nothing warms him', async () => {
+  await evening({ ai: { turns: [{ text: A + B }] } }, { here: [DAN] }); voice.warmUp(); void 0;
+  const o = world.ops.filter(([op]) => op === 'warm').length; assert.ok(o <= 1);
+});
+test('no Daniel: the answer stays on the screen, one line says why, he is offered once, and the talk goes on', async () => {
+  offers = 0; notes.length = 0; sim.fresh();
+  for (let n = 1; n <= 2; n++) {
+    sim.store.db.chat = []; let over = 0; sim.set({ ai: { turns: [{ text: A + B }] }, speech: down }); const reply = await sim.runTo(sim.ask('Hello', () => { over++; })); await sim.runTo(new Promise((r) => setTimeout(r, 20_000)));
+    assert.equal(over, 1, 'onDone fires once, so listening goes on'); assert.equal(reply.text, (A + B).trim()); assert.equal(world.heard.length, 0); assert.equal(voice.state.busy, false); assert.equal(notes.length, n); assert.match(notes[n - 1], /^The answer is on your screen: Atlas's voice didn't work \(.*\), and the backup voice, Daniel, isn't downloaded/); assert.equal(offers, 1);
+  }
+});
+test('an answer Daniel cannot say, in another language, stays on the screen with a line; he is ready for the next', async () => {
+  notes.length = 0; sim.fresh({ here: [DAN] }); voice.setNatural(false); let over = 0; sim.set({ ai: { turns: [{ text: 'Привет, Анджи. У вас три встречи.' }] }, speech: { local: 'this voice only speaks English' } });
+  await sim.runTo(sim.ask('Hello', () => { over++; })); await sim.runTo(new Promise((r) => setTimeout(r, 5000))); assert.equal(over, 1); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language Daniel speaks."]);
+  const p = voice.speak('Done.'); world.speech.local = null; await sim.runTo(p); assert.equal(world.asked.at(-1).got > 0, true);
 });
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {

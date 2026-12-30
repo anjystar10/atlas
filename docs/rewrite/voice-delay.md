@@ -21,9 +21,35 @@ The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) 
 
 `node test/voicesim.report.mjs`; with `VOICE_SIM_ROOT=<an older renderer folder>` for what it was before.
 
+## Daniel, the backup voice
+
+King Anjy, 2026-12-30: "delete the normal computer sounding voice in atlas and replace it with Daniel".
+
+- Windows' own voice is gone. When his own voices can't speak, or Natural Voice is off, Daniel (`kokoro-bm_daniel`) does.
+  Every other downloaded voice still speaks only while he uses it (R21-R14).
+- Daniel is a download he presses himself: Me, Voice, Backup Voice, and one offer when he's first needed. Without him, or
+  in a language he can't say, the answer stays on the screen with one line saying why, and listening carries on.
+- Memory: about half a gigabyte while loaded, gone two minutes after he was last needed. He is loaded early only when he
+  is the one who'll speak, when his own voice failed in the last ten minutes, or when it hasn't come after 2.5 seconds.
+- An alarm rings by itself; it never used a voice.
+
+## Proposal (not built): start writing down before the wait is over
+
+The wait that makes sure he has finished (1.1 to 2.8 s, longer with Give Me Time to Finish) is now the largest part he can
+feel. It shouldn't be shortened. But his words could be written down *during* it, from about 0.6 s of quiet, and thrown
+away if he goes on. That hides the writing down (about 0.5 to 1.5 s) completely. Cost: one more hearing for every long
+pause; free with the laptop's own hearing, a request with a cloud one, so for the laptop's hearing only.
+
+## Changelog notes
+
+- Atlas starts talking with the first sentence of the answer, while the rest is still being written.
+- The words appear on screen as they're said.
+- Voices say whole sentences, so questions and lists sound right.
+- Windows' computer voice is gone: Daniel is the backup, a free download in Me, Voice.
+- Me, Voice shows how long the last reply took to start, part by part.
+
 ## Not done / Next
 
-1. (Done: words on screen in step with the voice, in both looks; the timing line in Me; streaming, the early first
-   piece, pieces made ahead, times kept in the `voiceTimes` pref.)
-2. A check of streaming and the sound card in the real Electron (`test/page.e2e.js`).
-3. Windows' voice removed; Daniel is the backup voice.
+1. Hear it on his laptop: real delays, real loudness between pieces, the words' pace on screen.
+2. Read a real streamed answer from each service once (the formats are from their documentation, tested with stand-ins).
+3. A second speech engine in place of OpenAI's `gpt-4o-mini-tts` (shut down 2027-01-06) is its own job.

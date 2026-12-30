@@ -3,6 +3,9 @@
 // VOICE_SIM_ROOT: the renderer folder of another version, to measure what it did.
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const say = createRequire(import.meta.url)('../voices/say.js');
 
 // ---- the clock: timers run in order, at once, when nothing else is left to do
 const real = { setTimeout: globalThis.setTimeout, setImmediate: globalThis.setImmediate };
@@ -32,9 +35,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- the pretend services
 export const CPS = 14;   // characters said in a second
-export const world = { ai: null, speech: null, calls: [], asked: [], heard: [], stopped: new Set() };
+export const world = { ai: null, speech: null, calls: [], asked: [], heard: [], stopped: new Set(), here: [], ops: [], warm: 0 };
 /** [ai]: { first: ms to the first words, every: ms per token of 4 characters, turns: [{ text, tool?, dieAt? }] }; [speech]: { first: ms, speed: times real time, fail(n, text) } */
-export function set({ ai, speech }) { Object.assign(world, { ai: { first: 700, every: 12, at: 0, ...ai }, speech: { first: 600, speed: 3, ...speech }, calls: [], asked: [], heard: [] }); world.t0 = now; }
+export function set({ ai, speech }) { Object.assign(world, { ai: { first: 700, every: 12, at: 0, ...ai }, speech: { first: 600, speed: 3, ...speech }, calls: [], asked: [], heard: [], warm: 0, ops: [] }); }
 const words = (t) => t.match(/[\s\S]{1,4}/g) || [];
 const pcmOf = (text) => { const b = new Uint8Array(Math.round(text.length / CPS * 24000) * 2); const v = new DataView(b.buffer); for (let i = 0; i < b.length; i += 2) v.setInt16(i, 3000 * Math.sin(i / 20), true); return b; };
 const b64 = (b) => Buffer.from(b).toString('base64');
@@ -100,6 +103,14 @@ export const host = {
     if (/interactions/.test(url)) return speechParts(textOf(b), (p) => onPart(`event: step.delta\ndata: ${JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'audio', data: b64(p) } })}\n\n`), stopped);
     return speechParts(b.text, onPart, stopped);
   },
+  // downloaded voices, on this PC: four times faster than they're spoken, half a second to load
+  async voices(op, ...a) {
+    world.ops.push([op, a[0]]);
+    if (op === 'status') return { ok: { voices: world.here.map((v) => ({ id: v, name: v, accent: 'British', about: 'x', installed: true })) } };
+    if (op === 'parts') return { ok: say.pieces(a[0]) }; if (op === 'warm') { world.warm = world.warm || now + 1500; return { ok: true }; } if (op !== 'say') return { ok: true };
+    const k = world.asked.push({ at: now, text: a[1], by: a[0] }) - 1; if (world.speech.local) return { error: world.speech.local };
+    world.warm = world.warm || now + 1500; const pcm = pcmOf(a[1]); await sleep(Math.max(0, world.warm - now) + pcm.length / 48 / 4); world.asked[k].got = now; return { ok: { pcm, rate: 24000 } };
+  },
   streamStop(x) { world.stopped.add(x); },
 };
 globalThis.window = { atlasHost: host };
@@ -123,18 +134,17 @@ globalThis.AudioContext = class {
   }
   close() { this.state = 'closed'; }
 };
-export const windows = [];
-globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
-globalThis.speechSynthesis = { getVoices: () => [], cancel() {}, speak(x) { windows.push(x.text); x.onstart && x.onstart(); const h = sound(now, x.text.length / CPS); setTimeout(() => x.onend(), h.to - now); } };
+globalThis.speechSynthesis = { getVoices: () => assert.fail(), speak: () => assert.fail("Windows' voice spoke"), cancel() {} };
 
 const root = process.env.VOICE_SIM_ROOT || path.join(import.meta.dirname, '..', 'renderer');
 const load = (f) => import(pathToFileURL(path.join(root, f)).href);
 export const store = await load('store.js'), voice = await load('voice.js'), brain = await load('brain.js'), aware = await load('aware.js');
 await store.load();
-export function fresh({ engine = 'elevenlabs', keys = ['gemini', engine] } = {}) {
+export function fresh({ engine = 'elevenlabs', keys = ['gemini', engine], here = [] } = {}) {
+  world.here = here; if (voice.device) voice.device.status = { voices: here.map((id) => ({ id, name: id, accent: 'British', about: 'x', installed: true })) };
   store.db.chat = []; for (const k of Object.keys(store.db.prefs)) delete store.db.prefs[k];
   Object.assign(store.db.prefs, { keys: Object.fromEntries(keys.map((k) => [k, [{ key: k === 'gemini' ? key : 'pretend-' + k }]])), voiceEngine: engine, provider: 'gemini', atlasVoiceSkip: true });
-  voice.hush(); windows.length = 0; brain.convo.busy = false;
+  voice.hush(); brain.convo.busy = false;
 }
 /** What app.js submit() does with a message he said aloud: { reply, done }. */
 export async function ask(text, onDone = () => {}, onLive = () => {}) {

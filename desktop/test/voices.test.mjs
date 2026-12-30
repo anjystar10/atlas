@@ -374,6 +374,8 @@ test('Delete asks first, as a deletion (its yes counts only once seen), and No d
   const no = page(false); press(buttons(ui.row(v('one', { installed: true, frees: 134e6 }), no, false, false)).Delete); await settle();
   assert.equal(no.sheets.length, 1); assert.equal(no.sheets[0].danger, true); assert.match(no.sheets[0].body, /134 MB/); assert.deepEqual(no.asked, []);
   const yes = page(true); press(buttons(ui.row(v('one', { installed: true, frees: 134e6 }), yes, false, false)).Delete); await settle(); assert.deepEqual(yes.asked, [['remove', 'one']]);
+  let made; const slot = element(), o = { sheet: (x) => { made = x; }, h: element }; ui.offerDaniel(o); assert.equal(made.primary, '', 'the offer has no button of its own: only the row, which takes a real press'); void slot;
+  const dan = page(false); press(buttons(ui.row(v('kokoro-bm_daniel', { installed: true, frees: 5e5 }), dan, false, false)).Delete); await settle(); assert.match(dan.sheets[0].body, /^Daniel is Atlas's backup voice\. Without him Atlas has none/); assert.deepEqual(dan.asked, []);
   const app = src('renderer/app.js'); assert.match(app, /const yes = safe \|\| danger \? ` data-yes=/);
   const fake = page(true); buttons(ui.row(v('one', { installed: true, frees: 1 }), fake, false, false)).Delete.onclick({ isTrusted: false }); await settle(); assert.equal(fake.sheets.length, 0);
 });
@@ -403,7 +405,7 @@ test('the reported cases: Gemini, chip, Stop Using; and Gemini, George, ElevenLa
   let o = start('gemini', true); ui.use(v('george'), o); voice.stopDevice(); voice.setEngine('device'); await click('Stop Using', 'george', o); assert.equal(voice.engine(), 'gemini');
   o = start('gemini', true); ui.use(v('george'), o); voice.setEngine('elevenlabs'); assert.equal(voice.engine(), 'elevenlabs', 'picking a service stops the downloaded voice'); voice.setEngine('device'); await click('Stop Using', 'george', o); assert.equal(voice.engine(), 'elevenlabs');
 }));
-test("Gemini, George, Natural Voice off, Emma, Stop Using: Windows' voice, which is what he had", () => withKeys(async () => {
+test("Gemini, George, Natural Voice off, Emma, Stop Using: Daniel, the backup, which is what he had", () => withKeys(async () => {
   const o = start('gemini', true); ui.use(v('george'), o); assert.equal(voice.naturalOn(), true); voice.setNatural(false); assert.equal(voice.engine(), null); assert.equal(voice.deviceInUse(), null);
   ui.use(v('emma'), o); assert.equal(voice.engine(), 'device'); assert.equal(voice.naturalOn(), true, 'the switch shows that a natural voice speaks'); await click('Stop Using', 'emma', o); assert.equal(voice.engine(), null); voice.setNatural(true); assert.equal(voice.engine(), 'gemini');
 }));
@@ -437,52 +439,52 @@ test('twenty thousand random presses: a downloaded voice speaks only when he use
 }));
 
 // ---------------------------------------------------------------- speaking, with stand-ins for sound
-const windows = []; let sounds = 0;
-globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
-globalThis.speechSynthesis = { getVoices: () => [], cancel() {}, speak(u) { windows.push(u.text); setTimeout(() => u.onend(), 1); } };
+const backup = [], notes = []; let sounds = 0; voice.notices.show = (l) => notes.push(l);   // what Daniel said; the lines he was shown
+globalThis.speechSynthesis = { getVoices: () => assert.fail(), cancel() {}, speak: () => assert.fail("Windows' own voice is gone") };
+const DAN = voice.DANIEL, both = () => { voice.device.status = { voices: [v('one', { installed: true }), v(DAN, { installed: true })] }; };
 globalThis.Audio = class { play() { sounds++; setTimeout(() => this.onended && this.onended(), 2); return Promise.resolve(); } pause() { if (this.onpause) this.onpause(); } };
 URL.createObjectURL = () => 'blob:x'; let freed = 0; URL.revokeObjectURL = () => { freed++; };
 const REPLY = 'Good evening, Anjy. You have three reminders tonight: call Tunde at seven, and pay the water bill. The price is $60,000-$62,000 now, and it was lower this morning. Shall I read you the news?';
 function speaker(fail) {
-  const said = [], ops = []; setPref('voiceNatural', true); setPref('voiceEngine', 'device'); setPref('voiceFinish', false); setPref('voiceEngine', ''); voice.device.status = { voices: [v('one', { installed: true })] }; voice.useDevice('one'); windows.length = 0;
-  host.voices = async (op, ...a) => { ops.push(op); if (op === 'parts') return { ok: say.pieces(a[0]) }; if (op !== 'say') return { ok: true }; const why = await fail(said.length, a[1]); if (why) return { error: why }; said.push(a[1]); return { ok: { pcm: new Uint8Array(4800), rate: 24000 } }; };
+  const said = [], ops = []; setPref('voiceNatural', true); setPref('voiceEngine', 'device'); setPref('voiceFinish', false); setPref('voiceEngine', ''); both(); voice.useDevice('one'); backup.length = 0; notes.length = 0;
+  host.voices = async (op, ...a) => { ops.push(op); if (op === 'parts') return { ok: say.pieces(a[0]) }; if (op !== 'say') return { ok: true }; if (a[0] === DAN) { if (/[А-я]/.test(a[1])) return { error: 'this voice only speaks English' }; backup.push(a[1]); return { ok: { pcm: new Uint8Array(4800), rate: 24000 } }; } const why = await fail(said.length, a[1]); if (why) return { error: why }; said.push(a[1]); return { ok: { pcm: new Uint8Array(4800), rate: 24000 } }; };
   return { said, ops, speak: (t) => new Promise((done) => { voice.speak(t, done); }) };
 }
 test('a reply is said by the downloaded voice, whole and in order', async () => {
-  const s = speaker(() => null); await s.speak(REPLY); assert.equal(s.said.join(' '), REPLY); assert.deepEqual(windows, []); assert.equal(voice.state.busy, false);
+  const s = speaker(() => null); await s.speak(REPLY); assert.equal(s.said.join(' '), REPLY); assert.deepEqual(backup, []); assert.equal(voice.state.busy, false);
 });
 test("when it gives up part-way, another voice says the rest from that very piece: nothing twice, nothing lost", async () => {
   const s = speaker((n) => (n === 2 ? 'it took too long to answer' : null)); await s.speak(REPLY);
-  assert.equal(s.said.length, 2); assert.equal([...s.said, ...windows].join(' '), REPLY);
-  const again = speaker(() => null); voice.device.status = { voices: [v('one', { installed: true })] }; await again.speak('Done.'); assert.equal(again.said.length, 1, 'Use, or a while, wakes it again');
-  const rest = speaker((n) => (n === 0 ? 'the voice stopped working' : null)); await rest.speak('Done.'); assert.deepEqual(windows, ['Done.']); rest.ops.length = 0; await rest.speak('Again.'); assert.ok(!rest.ops.includes('say'), 'the next reply does not wait for a voice that just crashed');
+  assert.equal(s.said.length, 2); assert.equal([...s.said, ...backup].join(' '), REPLY);
+  const again = speaker(() => null); both(); await again.speak('Done.'); assert.equal(again.said.length, 1, 'Use, or a while, wakes it again');
+  const rest = speaker((n) => (n === 0 ? 'the voice stopped working' : null)); await rest.speak('Done.'); assert.deepEqual(backup, ['Done.']); await rest.speak('Again.'); assert.deepEqual(rest.said, []); assert.deepEqual(backup, ['Done.', 'Again.'], 'the next reply does not wait for a voice that just crashed');
 });
 test('the next natural voice takes the rest in its own longer pieces, and the failed one is not asked again in that reply', async () => {
   const other = []; host.atlasVoice = { speak: async (t) => { other.push(t); return { pcm: new Uint8Array(4800), rate: 24000 }; }, status: async () => null };
   const s = speaker((n) => (n === 1 ? 'x' : null)); voice.local.ready = true; await s.speak(REPLY); voice.local.ready = false;
-  assert.equal(s.said.length, 1); assert.equal([...s.said, ...other].join(' '), REPLY); assert.ok(other.length < say.pieces(REPLY).length - 1); assert.equal(s.ops.filter((x) => x === 'say').length, 2); assert.deepEqual(windows, []);
+  assert.equal(s.said.length, 1); assert.equal([...s.said, ...other].join(' '), REPLY); assert.ok(other.length < say.pieces(REPLY).length - 1); assert.equal(s.ops.filter((x) => x === 'say').length, 2); assert.deepEqual(backup, []);
 });
-test('when it fails, HIS voice is asked first, not the first in the list; if his was Windows\' voice, nothing comes between', () => withKeys(async () => {
+test('when it fails, HIS voice is asked first, not the first in the list; if his was Daniel, nothing comes between', () => withKeys(async () => {
   const asked = []; host.fetch = async (u) => { asked.push(/elevenlabs/.test(u) ? 'elevenlabs' : /google/.test(u) ? 'gemini' : u); return { status: 500, text: '{}' }; };
-  const run = async (engine, natural) => { const s = speaker(() => 'the voice stopped working'), fake = host.voices; start(engine, true, natural); here('one'); host.voices = fake; voice.useDevice('one'); asked.length = 0; windows.length = 0; await s.speak('Done.'); return asked[0]; };
-  assert.equal(await run('gemini', true), 'gemini'); assert.equal(await run('elevenlabs', true), 'elevenlabs'); assert.equal(await run('gemini', false), undefined); assert.deepEqual(windows, ['Done.']);
+  const run = async (engine, natural) => { const s = speaker(() => 'the voice stopped working'), fake = host.voices; start(engine, true, natural); both(); host.voices = fake; voice.useDevice('one'); asked.length = 0; backup.length = 0; await s.speak('Done.'); return asked[0]; };
+  assert.equal(await run('gemini', true), 'gemini'); assert.equal(await run('elevenlabs', true), 'elevenlabs'); assert.equal(await run('gemini', false), undefined); assert.deepEqual(backup, ['Done.']);
 }));
-test("when all his own voices fail, Windows' voice speaks, never a downloaded one he isn't using", () => withKeys(async () => {
+test("when all his own voices fail, Daniel speaks, never another downloaded one he isn't using", () => withKeys(async () => {
   host.fetch = async () => ({ status: 500, text: '{}' }); const s = speaker(() => null);
-  const fake = host.voices; for (const used of [false, true]) { start('gemini', true); here('one'); host.voices = fake; if (used) { voice.useDevice('one'); voice.stopDevice(); } windows.length = 0; s.ops.length = 0; assert.deepEqual(voice.engines(), ['elevenlabs', 'gemini'], 'nor does it count as one of his'); await s.speak('Done.'); assert.deepEqual(windows, ['Done.']); assert.deepEqual(s.ops, []); }
-  voice.useDevice('one'); await s.speak('Done.'); assert.ok(s.ops.includes('say'), '(and this test would see it)'); voice.stopDevice(); s.ops.length = 0;
-  voice.warmUp(); assert.ok(!s.ops.includes('warm')); assert.match(src('renderer/app.js'), /if \(eng === 'device'\) return 'Error: a downloaded voice is speaking, and only the user chooses those/);
+  const fake = host.voices; for (const used of [false, true]) { start('gemini', true); both(); host.voices = fake; if (used) { voice.useDevice('one'); voice.stopDevice(); } backup.length = 0; s.said.length = 0; assert.deepEqual(voice.engines(), ['elevenlabs', 'gemini'], 'nor does it count as one of his'); await s.speak('Done.'); assert.deepEqual(backup, ['Done.']); assert.deepEqual(s.said, []); }
+  voice.useDevice('one'); await s.speak('Done.'); assert.ok(s.ops.includes('say'), '(and this test would see it)'); voice.stopDevice(); assert.deepEqual(s.said, ['Done.']); here('one'); s.said.length = 0; await s.speak('Done.'); assert.deepEqual(s.said, [], 'without Daniel nobody speaks'); assert.match(notes.at(-1), /^The answer is on your screen/);
+  assert.match(src('renderer/app.js'), /if \(eng === 'device'\) return 'Error: a downloaded voice is speaking, and only the user chooses those/);
 }));
 test('hushing while a long text is still being cut stops the cutting', async () => {
-  const s = speaker(() => null); let cut; const was = host.voices; host.voices = (op, ...a) => (op === 'parts' ? new Promise((r) => { cut = () => r({ error: 'stopped' }); }) : was(op, ...a)); voice.speak(REPLY); await settle(); voice.hush(); assert.ok(s.ops.includes('stop')); cut(); await settle(); assert.deepEqual(windows, []); assert.deepEqual(s.said, []);
+  const s = speaker(() => null); let cut; const was = host.voices; host.voices = (op, ...a) => (op === 'parts' ? new Promise((r) => { cut = () => r({ error: 'stopped' }); }) : was(op, ...a)); voice.speak(REPLY); await settle(); voice.hush(); assert.ok(s.ops.includes('stop')); cut(); await settle(); assert.deepEqual(backup, []); assert.deepEqual(s.said, []);
 });
-test('an answer in another language goes, as written, to a voice that can say it, and this one stays ready for the next', async () => {
-  const s = speaker((_n, t) => (/[А-я]/.test(t) ? 'this voice only speaks English' : null)); await s.speak('Привет, Анджи. У вас 3 встречи.'); assert.equal(windows.join(' '), 'Привет, Анджи. У вас 3 встречи.');
-  windows.length = 0; await s.speak('Done.'); assert.deepEqual(s.said, ['Done.']);
+test('an answer in another language that no voice here can say stays on the screen, with a line; this one stays ready for the next', async () => {
+  const s = speaker((_n, t) => (/[А-я]/.test(t) ? 'this voice only speaks English' : null)); await s.speak('Привет, Анджи. У вас 3 встречи.'); assert.deepEqual(backup, []); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language Daniel speaks."]);
+  await s.speak('Done.'); assert.deepEqual(s.said, ['Done.']);
 });
 test('hush stops the voice process too, at once', async () => {
   let open; const s = speaker(() => new Promise((r) => { open = r; })); voice.speak(REPLY); await settle(); const before = sounds; voice.hush();
-  assert.equal(voice.state.busy, false); assert.ok(s.ops.includes('stop')); freed = 0; open(null); await settle(); assert.equal(sounds, before, 'what was being made is never played'); assert.equal(freed, 1, 'and its memory is given back'); assert.deepEqual(windows, []);
+  assert.equal(voice.state.busy, false); assert.ok(s.ops.includes('stop')); freed = 0; open(null); await settle(); assert.equal(sounds, before, 'what was being made is never played'); assert.equal(freed, 1, 'and its memory is given back'); assert.deepEqual(backup, []);
 });
 test('signs the reading rules would drop reach the voice as meant', () => {
   const heard = (t) => say.toWords(plainSpoken(voice.forEar(t))).replace(/\.$/, '');
@@ -496,6 +498,8 @@ test("Atlas's AI has no way to start or delete a download: only the section's ow
   const asks = /deviceAsk|atlasHost\.voices|host\.voices/;
   for (const f of fs.readdirSync(path.join(root, 'renderer')).filter((x) => x.endsWith('.js') && !['voice.js', 'voicesui.js'].includes(x))) assert.ok(!asks.test(src('renderer/' + f)), f + ' reaches the voices');
   assert.ok(!/deviceAsk\('(download|remove|discard)/.test(src('renderer/voice.js')));
+  for (const f of fs.readdirSync(path.join(root, 'renderer')).filter((x) => x.endsWith('.js'))) assert.ok(!/speechSynthesis|SpeechSynthesisUtterance/.test(src('renderer/' + f)), f + " still uses Windows' own voice");
+  const ring = src('renderer/app.js').match(/function ring\w*\([\s\S]*?\n\}/); assert.ok(ring && !/voice\./.test(ring[0]), 'an alarm rings without any voice');
   assert.match(src('renderer/voicesui.js'), /b\.onclick = \(e\) => \{ if \(e\.isTrusted\)/);
   assert.match(src('main.js'), /ipcMain\.handle\('voices', \(e, op, \.\.\.args\) => \(fromMain\(e\) \?/);
   for (const f of ['pc.js', 'mcp.js', 'remote.js', 'renderer/linkwire.js']) assert.ok(!/require\('\.\/voices'\)|voiceShelf/.test(src(f)), f);

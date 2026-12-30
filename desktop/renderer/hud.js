@@ -531,7 +531,7 @@ const COMMANDS_RUN = {
     const p = brain.active();
     termPrint('sys', [
       `brain    ${p ? `${p.name} · ${brain.modelOf(p)}` : 'none (add a key in classic → Me)'}${brain.convo.busy ? ' · busy: ' + (brain.convo.status || 'thinking') : ''}`,
-      `voice    ${voice.engine() ? voice.engineName(voice.engine()) : 'Windows'} · ${pref('voiceMuted', false) ? 'MUTED' : pref('speakReplies', false) ? 'every reply spoken' : 'spoken when you speak'}`,
+      `voice    ${voice.engine() ? voice.engineName(voice.engine()) : voice.danielHere() ? 'Daniel' : 'none (Daniel is not downloaded)'} · ${pref('voiceMuted', false) ? 'MUTED' : pref('speakReplies', false) ? 'every reply spoken' : 'spoken when you speak'}`,
       `bots     ${botSummary(bots.jobs, Date.now()) || 'nothing running'}`,
       `waiting  ${aware.pending().length} for you`,
       `phone    ${sync.code() ? (sync.status.last || 'linked') : 'not linked'}`,

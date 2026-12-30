@@ -460,6 +460,56 @@
    "line": ""
   }
  ],
+ "daniel": {
+  "id": "kokoro-bm_daniel",
+  "offer": {
+   "title": "Download a Backup Voice?",
+   "body": "Atlas couldn't say that aloud. Daniel, a free British voice that runs on this device, can speak whenever Atlas's own voice can't, even offline. He speaks English only."
+  },
+  "delete": "Daniel is Atlas's backup voice. Without him Atlas has none: when its own voice can't speak, answers stay on the screen.",
+  "spoke": [
+   {
+    "problem": "Gemini: 429",
+    "line": "Atlas's natural voice didn't work (Gemini: 429), so Daniel spoke. Me → Voice → Test Each Voice shows why."
+   },
+   {
+    "problem": null,
+    "line": "Atlas's natural voice isn't available, so Daniel spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice)."
+   }
+  ],
+  "quiet": [
+   {
+    "why": "missing",
+    "problem": "",
+    "some": false,
+    "line": "The answer is on your screen: Atlas has no voice to say it with, and the backup voice, Daniel, isn't downloaded (Me → Voice)."
+   },
+   {
+    "why": "missing",
+    "problem": "Gemini: 429",
+    "some": false,
+    "line": "The answer is on your screen: Atlas's voice didn't work (Gemini: 429), and the backup voice, Daniel, isn't downloaded (Me → Voice)."
+   },
+   {
+    "why": "english",
+    "problem": "",
+    "some": false,
+    "line": "The answer is on your screen: it isn't in English, the only language Daniel speaks."
+   },
+   {
+    "why": "failed",
+    "problem": "Gemini: 429",
+    "some": false,
+    "line": "The answer is on your screen: no voice could say it. Me → Voice → Test Each Voice shows why."
+   },
+   {
+    "why": "english",
+    "problem": "",
+    "some": true,
+    "line": "The rest is on your screen: it isn't in English, the only language Daniel speaks."
+   }
+  ]
+ },
  "scripts": [
   {
    "about": "a plain answer",

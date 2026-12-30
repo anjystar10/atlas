@@ -6,7 +6,7 @@ globalThis.window = { atlasHost: {} };
 const { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } = await import('../desktop/renderer/instep.js');
 const { plainSpoken } = await import('../desktop/renderer/plain.js');
 const { strongPauses } = await import('../desktop/renderer/pauses.js');
-const { sentences: sentenceList, timesLine } = await import('../desktop/renderer/speech.js');
+const { sentences: sentenceList, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } = await import('../desktop/renderer/speech.js');
 const { maskSoFar } = await import('../desktop/renderer/keyecho.js');
 
 const long = 'Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist';
@@ -65,5 +65,7 @@ writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   settled: texts.map(([raw, clause = false]) => { const m = settled(raw, { clause }).pop(); return { raw, clause, say: m ? m.text : '' }; }),
   shown: shown.map((raw) => ({ raw, show: showable(raw) })),
   times: times.map((t) => ({ t, line: timesLine(t) })),
+  daniel: { id: 'kokoro-bm_daniel', offer: DANIEL_OFFER, delete: DANIEL_DELETE, spoke: ['Gemini: 429', null].map((problem) => ({ problem, line: fallbackNote(problem) })),
+    quiet: [['missing', ''], ['missing', 'Gemini: 429'], ['english', ''], ['failed', 'Gemini: 429'], ['english', '', true]].map(([why, problem, some = false]) => ({ why, problem, some, line: quietNote(why, problem, some) })) },
   scripts: scripts.map((s) => ({ ...s, out: run(s.ops) })), keys,
 }, null, 1) + '\n');

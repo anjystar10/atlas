@@ -670,8 +670,9 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     const tried = new Set([p.id]);
     let final = null, steps = 0, begun = false;
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
-    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = showable(t); ui.words(reply); if (live) { if (aware.mayAsk()) live.open(); else live.text(t); } };
-    const over = () => { if (!begun) return; begun = false; reply.text = ''; if (live) live.again(); };
+    const hear = (tell) => { if (live) try { tell(); } catch (e) { console.error('[AtlasVoice]', e); } };   // the answer never depends on the voice
+    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = showable(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(t))); };
+    const over = () => { if (!begun) return; begun = false; reply.text = ''; hear(() => live.again()); };
     while (steps < MAX_STEPS) {
       steps++;
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
@@ -688,7 +689,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
       }
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       if (!turn.calls.length) { final = turn.text; break; }
-      if (live && turn.text && !aware.mayAsk()) live.turn(turn.text);
+      if (turn.text && !aware.mayAsk()) hear(() => live.turn(turn.text));
       begun = false;
       if (turn.text) { reply.text = plainReply(turn.text); changed('chat'); }
       const results = [];
