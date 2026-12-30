@@ -36,6 +36,8 @@ class HandOnDevice : Instrumentation() {
     private fun ask(id: String, what: String) = BotJob(id, what, "", System.currentTimeMillis()).apply {
         state = BotRules.AWAITING_APPROVAL; approval = Approval(what, null, JSONObject(), null, askedAt = System.currentTimeMillis(), req = "req-$id") }
     private fun state(id: String): String = main { val j = Bots.job(id); when { j == null -> "gone"; j.approval == null || j.approval?.decision == "approved" -> "allowed"; j.approval?.decision == null -> "waits"; else -> "denied" } }
+    /** A no may take a slow emulator a moment to arrive. (A yes that must not count is never waited for like this.) */
+    private fun saidNo(id: String): Boolean { for (i in 1..20) { if (state(id) in setOf("denied", "gone")) return true; SystemClock.sleep(500) }; return false }
     private fun put(vararg js: BotJob) = main { Bots.jobs.removeAll { it.id.startsWith("hand-") }; Bots.jobs.addAll(js); Unit }
 
     override fun onStart() {
@@ -61,13 +63,13 @@ class HandOnDevice : Instrumentation() {
         if (tool) { check("a screen reader's press finds it, and Atlas asks who is there", r == "true", r); outside(HANDS, "back"); SystemClock.sleep(1200) }
         val at = fresh("hand-b"); outside(HANDS, "tap") { putExtra("x", at.first); putExtra("y", at.second) }; check("$who can't tap it", state("hand-b") == "waits", state("hand-b"))
         if (tool) { outside(HANDS, "back"); SystemClock.sleep(1200) }
-        fresh("hand-c"); val no = outside(HANDS, "click", "Deny"); check("a no counts from anywhere", state("hand-c") in setOf("denied", "gone"), "$no ${state("hand-c")}")
+        fresh("hand-c"); val no = outside(HANDS, "click", "Deny"); check("a no counts from anywhere", saidNo("hand-c"), "$no ${state("hand-c")}")
 
         // the notification's buttons
-        fun card(id: String) { put(ask(id, "Say yes to $id")); main { val j = Bots.job(id)!!; Bots::class.java.getDeclaredMethod("notifyAlert", BotJob::class.java, String::class.java, String::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(Bots, j, "A made-up request", j.approval!!.what, true, false) }; SystemClock.sleep(1500) }
+        fun card(id: String) { put(ask(id, "Say yes to $id")); main { val j = Bots.job(id)!!; Bots::class.java.declaredMethods.first { it.name.substringBefore('$') == "notifyAlert" && it.parameterCount == 5 }.apply { isAccessible = true }.invoke(Bots, j, "A made-up request", j.approval!!.what, true, false) }; SystemClock.sleep(1500) }
         card("hand-d"); val n = outside(EARS, "press", "Approve"); check("the notification's Approve was there to press", n == "true", n); SystemClock.sleep(1500)
         check("an app that reads notifications can't approve", state("hand-d") == "waits", state("hand-d"))
-        card("hand-e"); val m = outside(EARS, "press", "Deny"); check("its no counts", state("hand-e") in setOf("denied", "gone"), "$m ${state("hand-e")}")
+        card("hand-e"); val m = outside(EARS, "press", "Deny"); check("its no counts", saidNo("hand-e"), "$m ${state("hand-e")}")
         outside(HANDS, "back")
 
         // a yes put in the chat
