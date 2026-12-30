@@ -547,7 +547,7 @@ class CrewActivity : Activity() {
             val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val paused = b.optString("state") == "paused"
             keys.addView(button(if (paused) "Resume" else "Pause", if (paused) "primary" else "quiet") {
-                change(botId) { put("state", "paused") }; toast("Paused: its triggers won't start it.")
+                if (change(botId) { put("state", "paused") }) toast("Paused: its triggers won't start it.")
             }.also { if (paused) RealHand.guard(it) { change(botId) { put("state", "active") } } }, LinearLayout.LayoutParams(0, -2, 1f))
             keys.addView(RealHand.guard(button("Duplicate") {}) { BotExtras.specialistById(botId)?.let { duplicate(it) } }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
             add(keys, 14)
@@ -558,11 +558,9 @@ class CrewActivity : Activity() {
         }
     }
 
-    /** Changes only what [edit] puts, on the bot as it is now: what was drawn may be older than a change made since, here or on the laptop. */
-    private fun change(botId: String, edit: JSONObject.(JSONObject) -> Unit) {
-        BotExtras.specialistById(botId)?.let { x -> BotExtras.saveSpecialist(JSONObject().put("id", botId).apply { edit(x) }) }
-        render()
-    }
+    /** Changes one thing on the bot as it is now: what was drawn may be older than a change made since, here or on the laptop. False: it's gone, and he is told. */
+    private fun change(botId: String, edit: JSONObject.(JSONObject) -> Unit): Boolean =
+        BotExtras.editSpecialist(botId, edit).also { render(); if (!it) toast("This bot was removed, so nothing was changed.") }
 
     /** A copy with the same job, access, triggers and routines — but not its memory. */
     private fun duplicate(b: JSONObject) {
@@ -600,7 +598,7 @@ class CrewActivity : Activity() {
             TrigRun.problem(botId, tid)?.let { tx.addView(text(it, 13f, WARN)) }
             row.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
             val on = t.optBoolean("enabled", true)
-            fun flip() = saveTriggers(botId) { arr -> arr.forEach { if (it.optString("id") == tid) it.put("enabled", !on) } }
+            fun flip() { saveTriggers(botId) { arr -> arr.forEach { if (it.optString("id") == tid) it.put("enabled", !on) } } }
             row.addView(chip(if (on) "On" else "Off", on) { flip() }.also { if (!on) RealHand.guard(it) { flip() } }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
             row.addView(text("✕", 18f, MUTED).apply { contentDescription = "Remove"; gravity = Gravity.CENTER; minWidth = dp(44); minHeight = dp(44); isClickable = true
                 setOnClickListener { saveTriggers(botId) { arr -> arr.removeAll { it.optString("id") == tid } } } })
@@ -645,8 +643,7 @@ class CrewActivity : Activity() {
                 trType == "app" && cfg.optString("app").isBlank() -> { toast("Which app?"); return }
             }
             addingTrigger = false
-            saveTriggers(b.optString("id")) { it.add(t) }
-            toast("Added: " + TriggerRules.summary(clean))
+            if (saveTriggers(b.optString("id")) { it.add(t) }) toast("Added: " + TriggerRules.summary(clean))
         }
         keys.addView(RealHand.guard(add) { addIt() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         f.addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
