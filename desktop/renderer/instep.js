@@ -8,11 +8,14 @@
 // The phone follows the same rules (tools/voice-stream.json holds both to the same answers).
 import { plainSpoken, plainReply, TOOL_START } from './plain.js';
 import { chunks, sentences, sentenceEnds } from './speech.js';
+import { strongPauses } from './pauses.js';
 
 /** Said before an answer that replaces one he has already heard part of (the AI dropped out, or the words changed). */
 export const AGAIN = 'Let me start again.';
-/** With no sentence finished after this many characters, the first piece may stop at a comma, this far in at least. */
-export const CLAUSE_AFTER = 120, CLAUSE_LEAST = 40;
+/** A first sentence longer than this may be cut where a speaker would stop (pauses.js); any shorter one is said whole. */
+export const CLAUSE_AFTER = 200;
+/** An opener shorter than this ("Sure.") waits this long (ms) for the next sentence, so they're said in one breath. */
+export const OPENER = 25, OPENER_WAIT = 400;
 
 /** Something is still open at the end of [t] that may yet swallow or change it: thinking, code, a tool call, a link. */
 function open(t) {
@@ -33,7 +36,7 @@ function steady(t, gap, clean) {
  * Where [raw], an answer still being written, can be said up to: [{ raw, say, text }] for each sentence that is
  * finished: [raw] counts the characters as written, [say] those spoken, and [text] is everything spoken so far. It stops before the first question: a question may
  * be one his "yes" would answer, so it is only said once the whole answer is known. [clause]: with no whole sentence yet,
- * a long opening may be cut at a comma. [clean]: how text becomes speech.
+ * a very long opening may be cut at a strong pause. [clean]: how text becomes speech.
  */
 export function settled(raw, { clause = false, clean = plainSpoken, from = [] } = {}) {
   const out = from.slice(); const t = String(raw || ''); const start = out.length ? out[out.length - 1].raw : 0;
@@ -43,11 +46,8 @@ export function settled(raw, { clause = false, clean = plainSpoken, from = [] } 
     const s = steady(t.slice(0, end), t[end] === '\n' ? '\n' : ' ', clean);
     if (s && (!out.length || s.length > out[out.length - 1].say)) out.push({ raw: end, say: s.length, text: s });
   }
-  if (clause && !out.length && t.length >= CLAUSE_AFTER && !t.slice(0, CLAUSE_AFTER).includes('?')) {
-    for (let i = t.length - 2; i >= CLAUSE_LEAST; i--) {
-      if ((t[i] !== ',' && t[i] !== ';') || t[i + 1] !== ' ') continue;
-      const s = steady(t.slice(0, i + 1), ' ', clean); if (s) { out.push({ raw: i + 1, say: s.length, text: s }); break; }
-    }
+  if (clause && !out.length && t.length > CLAUSE_AFTER && !t.includes('?')) {
+    for (const n of strongPauses(t).reverse()) { const end = t.slice(0, n).trimEnd().length, s = steady(t.slice(0, end), ' ', clean); if (s) { out.push({ raw: end, say: s.length, text: s }); break; } }
   }
   return out;
 }
@@ -103,6 +103,7 @@ export class Script {
     this.before = said; this.done = this.line; this.redo = false; this.marks = []; this.held = false;
   }
   restart(heard = this.taken) {
+    this.held = false;
     const at = Math.max(heard, this.done.length);
     this.taken = Math.min(this.taken, heard); this.marks = [];
     if (at > this.done.length) { this.before = this.line.slice(this.done.length, at).trim(); this.redo = true; this.done = this.line.slice(0, at); }
@@ -115,14 +116,19 @@ export class Script {
     this.marks = [...this.marks.filter((m) => m.say < say.length && m.raw < text.length), { raw: String(text).length, say: say.length, text: say }];
     this.ended = true; return true;
   }
-  /** The next piece to say, of at most [limit] characters where sentences allow, or null. { text, from, to, last } */
-  take(limit, rest = limit) {
+  /** The next piece to say, of at most [limit] characters where sentences allow, or null. [whole]: this voice sends a piece only once it's all made. { text, from, to, last } */
+  take(limit, rest = limit, whole = false) {
     if (!this.left) return null;
     this.taken += /^[\s.,;:!?]*/.exec(this.line.slice(this.taken))[0].length;   // a full stop a line's end added after what was already said
-    const lead = this.line.slice(this.taken), text = chunks(lead, limit, rest)[0];
+    const lead = this.line.slice(this.taken), full = chunks(lead, limit, rest)[0];
+    // a voice that sends nothing until all of it is made: a very long first sentence is cut here too
+    const cut = whole && !this.taken && full.length > CLAUSE_AFTER && sentences(full).length === 1 ? strongPauses(full).filter((n) => n <= CLAUSE_AFTER).pop() : 0;
+    const text = cut ? full.slice(0, cut).trim() : full;
     const from = this.taken + lead.indexOf(text); this.taken = from + text.length;
     return { text, from, to: this.taken, last: this.ended && !this.left };
   }
+  /** Only an opener is there yet ("Sure."), and more is on its way. */
+  get opener() { return !this.ended && !this.taken && this.left.length < OPENER; }
   /** Gives back everything from [at] on: it will be handed over again. */
   back(at) { this.taken = Math.min(this.taken, at); }
 }

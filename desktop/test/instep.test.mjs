@@ -3,13 +3,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { settled, showable, Script, AGAIN, CLAUSE_AFTER, CLAUSE_LEAST } from '../renderer/instep.js';
+import { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
+import { strongPauses } from '../renderer/pauses.js';
+import { sentences } from '../renderer/speech.js';
 import { maskSoFar, maskExact } from '../renderer/keyecho.js';
 const F = JSON.parse(readFileSync(new URL('../../tools/voice-stream.json', import.meta.url), 'utf8'));
 
 test('the shared cases (tools/voice-stream.json)', () => {
-  assert.deepEqual([F.again, F.clauseAfter, F.clauseLeast], [AGAIN, CLAUSE_AFTER, CLAUSE_LEAST]);
+  assert.deepEqual([F.again, F.clauseAfter, F.opener, F.openerWaitMs], [AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT]);
+  for (const c of F.pauses) { const at = strongPauses(c.s); assert.deepEqual([0, ...at].map((a, i) => c.s.slice(a, at[i] ?? c.s.length).trim()), c.pieces, c.s); }
+  for (const c of F.split) assert.deepEqual(sentences(c.s), c.out); for (const c of F.said) assert.equal(plainSpoken(c.t), c.said);
   for (const c of F.settled) { const m = settled(c.raw, { clause: c.clause }).pop(); assert.equal(m ? m.text : '', c.say, c.raw); }
   for (const c of F.shown) assert.equal(showable(c.raw), c.show, c.raw);
   for (const c of F.keys) c.chunks.forEach((_, i) => assert.equal(maskSoFar(c.chunks.slice(0, i + 1).join(''), [c.key]), c.shown[i]));

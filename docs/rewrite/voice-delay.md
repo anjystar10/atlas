@@ -12,8 +12,18 @@ The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) 
 - While something waits for his OK, nothing is said early at all: the finished reply is said whole.
 - If the finished answer isn't the one he was hearing: "Let me start again." and then all of it.
 
+- A piece ends where a sentence ends, so the voice gets the tune right (King Anjy, 2026-12-30). Only a first sentence of
+  more than 200 characters is cut, at a strong pause, never in a question, choice, condition, contrast, quotation or list
+  (`renderer/pauses.js`). An opener under 25 characters ("Sure.") waits up to 0.4 s for the next sentence.
+- "?", "!" and "…" reach every voice as written ("..." used to become one full stop).
+
+## Simulated (`desktop/test/voicesim.mjs`: made-up delays, real `brain.js` and `voice.js`)
+
+`node test/voicesim.report.mjs`; with `VOICE_SIM_ROOT=<an older renderer folder>` for what it was before.
+
 ## Not done / Next
 
-1. Reading the AI's answer as it streams (`brain.js`), and the first piece spoken early (`voice.js`): first checkpoint.
-2. No gaps, words in step with the voice, timing line in Me.
+1. Words on screen in step with the voice; the HUD's terminal; the timing line in Me. (Done: streaming, the early first
+   piece, pieces made ahead, times kept in the `voiceTimes` pref.)
+2. A check of streaming and the sound card in the real Electron (`test/page.e2e.js`).
 3. Windows' voice removed; Daniel is the backup voice.

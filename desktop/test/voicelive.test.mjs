@@ -1,0 +1,93 @@
+// Atlas starts talking while the answer is still being written (R34), measured with a pretend AI and pretend speech
+// services (voicesim.mjs): the real brain.js and voice.js, made-up delays. Every number here is simulated.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as sim from './voicesim.mjs';
+import { plainSpoken } from '../renderer/plain.js';
+const { evening, voice, brain, aware, world, windows } = sim;
+
+export const SHORT = 'Your first meeting is at nine with the design team. After that you are free until two, when Tunde wants to go over the budget. It looks like rain in the evening, so take the umbrella.';
+export const LONG = Array.from({ length: 16 }, (_, i) => `This is sentence number ${i + 1} of a fairly long spoken answer that keeps going on for a while.`).join(' ');
+const bare = (t) => t.replace(/[\s.]+/g, ' ').trim();
+
+test('the first sound comes with the first sentence, not after the whole answer', async (t) => {
+  for (const engine of ['elevenlabs', 'gemini']) for (const [name, text] of [['short', SHORT], ['long', LONG]]) {
+    const r = await evening({ ai: { turns: [{ text }] } }, { engine });
+    t.diagnostic(`SIMULATED ${engine}, ${name} answer: first sound ${r.first} ms after his words were written down, longest gap ${r.gap} ms, ${r.requests} speech requests`);
+    assert.ok(r.first < 2200, `${engine} ${name}: ${r.first} ms`); assert.ok(r.gap <= 400, `${engine} ${name}: a gap of ${r.gap} ms`);
+    assert.equal(bare(r.asked.join(' ')), bare(plainSpoken(text)), 'all of it, once, in order'); assert.ok(r.requests <= Math.ceil(text.length / 900) + 1, `${r.requests} requests`);
+  }
+});
+
+// ---- halfway: nothing said twice, nothing dropped, nothing after Stop
+const said = () => bare([...world.asked.map((a) => a.text)].join(' '));
+const A = 'It is five o’clock now. ', B = 'The shop is open until eight tonight, so there is time. ', C = 'I would take the umbrella with me.';
+const silentAfter = (at) => world.heard.every((h) => h.to <= at + 1 || h.to <= h.from);
+
+test('words before a tool call are said while the tool runs, then the answer, each once', async () => {
+  const r = await evening({ ai: { turns: [{ text: 'Let me look in the Log.', tool: 'read_log' }, { text: A + B }] } });
+  assert.equal(said(), bare('Let me look in the Log. ' + A + B)); assert.ok(r.first < 1700, `${r.first}`);
+  await evening({ ai: { turns: [{ text: 'Let me look in the Log.', tool: 'read_log' }, { text: 'Let me look in the Log. ' + A }] } });
+  assert.equal(said(), bare('Let me look in the Log. ' + A), 'an answer that opens with them goes on after them');
+});
+test('the service drops out halfway and is asked again: it goes on after what was heard', async () => {
+  await evening({ ai: { turns: [{ text: A + B + C, dieAt: 60 }, { text: A + B + C }] } });
+  assert.equal(said(), bare(A + B + C)); assert.equal(brain.convo.busy, false);
+});
+test('another service answers in other words: a word of warning, then all of the new answer', async () => {
+  sim.fresh(); const N = 'Five o’clock, and the shop is still open. ';
+  await evening({ ai: { turns: [{ text: A + B + C, dieAt: 60 }, { text: N + C }] } });
+  const heard = said(); assert.ok(heard.endsWith(bare('Let me start again. ' + N + C)), heard); assert.ok(heard.startsWith(bare(A)));
+});
+test('the finished reply is not what was being said: the finished one is said whole', async () => {
+  sim.fresh(); sim.set({ ai: { turns: [] } }); const live = voice.speakLive(null); live.text(A + 'And'); await sim.runTo(new Promise((r) => setTimeout(r, 1500)));
+  await sim.runTo(live.end('It is six o’clock.')); assert.equal(said(), bare(A + 'Let me start again. It is six o’clock.'));
+});
+test('Stop: not a sound more, and nothing more is asked for', async () => {
+  for (const wait of [300, 760, 1500, 2500]) {
+    sim.fresh(); sim.set({ ai: { turns: [{ text: LONG }] } }); let over = 0; const p = sim.ask('Tell me.', () => { over++; });
+    await sim.runTo(new Promise((r) => setTimeout(r, wait))); brain.stop(); const at = sim.clock.now, asked = world.asked.length;
+    const reply = await sim.runTo(p); await sim.runTo(new Promise((r) => setTimeout(r, 60_000)));
+    assert.ok(silentAfter(at), `stopped after ${wait} ms`); assert.equal(world.asked.length, asked); assert.equal(over, 0); assert.equal(reply.source, 'Stopped'); assert.equal(voice.state.busy, false);
+  }
+});
+test('hush while the answer is being written: silence, and the answer still arrives on screen', async () => {
+  sim.fresh(); sim.set({ ai: { turns: [{ text: LONG }] } }); const p = sim.ask('Tell me.');
+  await sim.runTo(new Promise((r) => setTimeout(r, 2000))); voice.hush(); const at = sim.clock.now; const reply = await sim.runTo(p); await sim.runTo(new Promise((r) => setTimeout(r, 60_000)));
+  assert.ok(silentAfter(at)); assert.equal(reply.text, LONG);
+});
+test('a new question midway: the old answer falls silent at once and only the new one is said', async () => {
+  sim.fresh(); sim.set({ ai: { turns: [{ text: LONG }, { text: A }] } }); const p = sim.ask('Tell me.');
+  await sim.runTo(new Promise((r) => setTimeout(r, 2500))); const at = sim.clock.now, before = world.asked.length; let end; const done = new Promise((r) => { end = r; });
+  const q = sim.ask('What time is it?', end); await sim.runTo(Promise.all([p, q, done]));
+  assert.ok(world.heard.filter((h) => h.from < at).every((h) => h.to <= at + 1)); assert.equal(bare(world.asked.slice(before).map((a) => a.text).join(' ')), bare(A));
+});
+test('a voice that breaks off in the middle of a piece: another goes on from the sentence that was cut', async () => {
+  sim.fresh(); const text = A + B + C, long = [text, text.replace('five', 'six'), text.replace('five', 'two')].join(' ');
+  await evening({ ai: { turns: [{ text: long }] }, speech: { dieAfter: 4, dieOn: 1 } }, { engine: 'elevenlabs', keys: ['gemini', 'elevenlabs'] });
+  const all = said().split(' '), want = bare(plainSpoken(long)).split(' ');
+  // every sentence is there, in order; at most the one that was cut (and what came just before it) is heard again
+  let i = 0; for (const w of all) if (w === want[i]) i++; assert.equal(i, want.length, said()); assert.ok(world.asked.length <= 4);
+});
+test('a voice that fails outright hands over at once, and is not waited for again', async () => {
+  const r = await evening({ ai: { turns: [{ text: A + B }] }, speech: { fail: (k) => (k === 0 ? 404 : 0) } });
+  assert.match(said(), new RegExp(bare(A + B) + '$')); assert.ok(world.asked.length <= 4); assert.ok(r.first < 2200, `${r.first}`); assert.deepEqual(windows, []);
+});
+test('a question is only said once the whole answer is known', async () => {
+  const r = await evening({ ai: { every: 40, turns: [{ text: A + 'Shall I remind you at six about the shop and the umbrella? ' + C }] } });
+  assert.equal(said(), bare(A + 'Shall I remind you at six about the shop and the umbrella? ' + C)); assert.ok(r.at[1] >= 700 + 40 * 28, 'the second piece waited for the end');
+});
+test('no answer, or an error: nothing is said, and the next one is', async () => {
+  sim.fresh(); sim.set({ ai: { turns: [{ status: 404 }] } }); const e = await sim.runTo(sim.ask('Hello?')); assert.equal(e.source, 'error'); assert.deepEqual(world.asked, []); assert.equal(voice.state.busy, false);
+  await evening({ ai: { turns: [{ text: A }] } }); assert.equal(said(), bare(A));
+});
+test('the times of a spoken reply are kept as numbers, without a word of it', async () => {
+  await evening({ ai: { turns: [{ text: A + B }] } }); const t = sim.store.db.prefs.voiceTimes;
+  assert.equal(t.length, 1); for (const v of Object.values(t[0])) assert.equal(typeof v, 'number'); assert.ok(t[0].end <= t[0].ai && t[0].ai <= t[0].sentence && t[0].sentence <= t[0].ready && t[0].ready <= t[0].sound);
+});
+// (last: what waits for his OK stays waiting)
+test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
+  sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');
+  const r = await evening({ ai: { turns: [{ text: `I wrote to Bob. Shall I send it? [${ref}]` }] } });
+  assert.equal(r.requests, 1, r.asked.join(' | ')); assert.match(r.asked[0], /^I wrote to Bob\. Shall I send it\? Waiting for your OK: Send “the report is done” to Bob/);
+});

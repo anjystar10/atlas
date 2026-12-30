@@ -59,6 +59,8 @@ export function finishReply(text, raw = text) {
   const r = closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
   told = r.told; naming = null; return r.text;
 }
+/** Is something waiting that this reply may put to them? Then nothing of it is said before finishReply has it whole (R34). */
+export const mayAsk = () => !!naming || pending().some((p) => p.token);
 /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
 function notTold(p) {
   if (!p.token) return UPDATE_BOTH + ' Tell the user that.';

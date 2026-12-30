@@ -84,7 +84,10 @@ test('speech starts with a short piece, and never ends one on a title', () => {
   const p = say.pieces(t); assert.equal(p[0], 'Good evening, Anjy.'); assert.equal(p.join(' '), t);
   for (let i = 1; i < p.length; i++) assert.ok(p[i].length <= Math.max(110, p[i - 1].length * 2.5 * 1.3), 'each piece is ready before the one before it ends');
   assert.ok(!p.some((x) => /\bDr\.$/.test(x)));
-  assert.equal(say.pieces('Bitcoin is at $64,231, up 2.4% since this morning.')[0], 'Bitcoin is at $64,231,');
+  // a sentence is said whole, so its tune is right (King Anjy, 2026-12-30); an opener takes a short next sentence with it
+  for (const s of ['Bitcoin is at $64,231, up 2.4% since this morning.', 'Would you like me to call Tunde now, or shall I wait until he is back from Abeokuta?', 'If you leave before nine you will miss the worst of it, because the road is closed after that.', 'It is not the price of the flight that worries me, but the time it takes to get there and back.', 'For the weekend you still need rice, tomatoes, onions, pepper, and the big pot from the kitchen.']) assert.deepEqual(say.pieces(s), [s]);
+  assert.deepEqual(say.pieces('Sure. I moved it to four. Then we can talk about the rest.')[0], 'Sure. I moved it to four.');
+  const very = 'The meeting with the design team has moved to ten because two of them are flying in from Abuja in the morning; the room is still the one on the third floor next to the kitchen, and they have asked for the big screen and some water.'; assert.equal(say.pieces(very)[0], very.slice(0, very.indexOf(';') + 1));
   assert.deepEqual(say.pieces('Good evening, Anjy. You have three reminders tonight.'), ['Good evening, Anjy.', 'You have three reminders tonight.']); assert.deepEqual(say.pieces('Done.'), ['Done.']); assert.deepEqual(say.pieces(''), []);
   assert.equal(say.pieces('a'.repeat(500)).join(''), 'a'.repeat(500));
 });

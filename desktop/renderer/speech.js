@@ -3,6 +3,8 @@
 import { trustOf, unsureTokens, fixName, UNSURE } from './hearsure.js';
 import { LONGEST_MS, easyPause } from './hearlong.js';
 
+import { strongPauses } from './pauses.js';
+
 export const FRAME_MS = 20;
 
 /**
@@ -97,6 +99,8 @@ export const heardNote = (language, unsure) =>
 const ABBREV = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'e.g', 'i.e', 'no', 'approx', 'a.m', 'p.m']);
 const CLOSERS = '.!?…"\')”’';
 
+/** "Well… maybe": a pause inside a sentence, not its end. [i]: the last of the dots (or what closes after them). */
+const trails = (t, i) => /(?:…|\.{3})["')”’*_]*$/.test(t.slice(Math.max(0, i - 6), i + 1)) && /^\s+\p{Ll}/u.test(t.slice(i + 1, i + 9));
 /** Sentences of [text], without splitting after "Dr." or inside "3.5". */
 export function sentences(text) {
   const out = []; let sb = ''; const t = String(text || '').trim();
@@ -104,7 +108,7 @@ export function sentences(text) {
     const c = t[i]; sb += c;
     if ('.!?…'.includes(c)) {
       while (i + 1 < t.length && CLOSERS.includes(t[i + 1])) { i++; sb += t[i]; }
-      const atEnd = i + 1 >= t.length, spaceNext = !atEnd && /\s/.test(t[i + 1]);
+      const atEnd = i + 1 >= t.length, spaceNext = !atEnd && /\s/.test(t[i + 1]) && !trails(t, i);
       const lastWord = sb.replace(/[.!?…"')”’]+$/, '').split(' ').pop().toLowerCase();
       const abbrev = c === '.' && (ABBREV.has(lastWord) || (lastWord.length === 1 && /\p{L}/u.test(lastWord) && lastWord !== 'i' && lastWord !== 'a'));
       if (atEnd || (spaceNext && !abbrev)) { if (sb.trim()) out.push(sb.trim()); sb = ''; }
@@ -124,6 +128,7 @@ export function sentenceEnds(t) {
     while (i + 1 < t.length && (CLOSERS.includes(t[i + 1]) || t[i + 1] === '*' || t[i + 1] === '_')) i++;
     if (i + 1 >= t.length || !/[ \t]/.test(t[i + 1])) continue;   // a new line ends it by itself, above
     const word = t.slice(start, at).split(/\s/).pop().replace(/^[("'“‘*_]+/, '').toLowerCase();
+    if (trails(t, i) || (/(?:…|\.{3})["')”’*_]*$/.test(t.slice(start, i + 1)) && !t.slice(i + 1).trim())) continue;   // (what follows says whether it ends there)
     if (dot && (ABBREV.has(word) || (word.length === 1 && /\p{L}/u.test(word) && word !== 'i' && word !== 'a'))) continue;
     out.push(i + 1); start = i + 1;
   }
@@ -134,7 +139,8 @@ function splitLong(s, limit) {
   const out = []; let left = s;
   while (left.length > limit) {
     const w = left.slice(0, limit);
-    let cut = Math.max(w.lastIndexOf(', '), w.lastIndexOf('; '), w.lastIndexOf(': '));
+    let cut = (strongPauses(left).filter((n) => n <= limit && n >= limit / 3).pop() || 0) - 1;   // where a speaker would stop
+    if (cut < 0) cut = Math.max(w.lastIndexOf(', '), w.lastIndexOf('; '), w.lastIndexOf(': '));
     if (cut < limit / 3) cut = w.lastIndexOf(' ');
     if (cut < limit / 3) cut = limit - 1;
     out.push(left.slice(0, cut + 1).trim()); left = left.slice(cut + 1).trim();

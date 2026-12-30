@@ -276,6 +276,16 @@ function fillChat() {
   shown.forEach((m, i) => chat.appendChild(messageView(m, i === shown.length - 1)));
   if (chatMind) chatMind.energy = brain.convo.busy || listenCtl ? 1 : 0;
 }
+/** The answer being written, redrawn by itself as its words come (R34): the whole conversation needn't be. */
+let wordsDue = 0;
+function showWords() {
+  if (wordsDue) return;
+  wordsDue = setTimeout(() => {
+    wordsDue = 0; const chat = $('#chat'), m = db.chat[db.chat.length - 1]; if (!chat || !chat.lastElementChild || !m || m.user || !m.pending) return;
+    const p = $('#page'), atBottom = p.scrollTop + p.clientHeight >= p.scrollHeight - 260;
+    chat.lastElementChild.replaceWith(messageView(m, true)); if (atBottom) toLatest();
+  }, 60);
+}
 function messageView(m, last) {
   if (m.user) {
     const v = h('<div class="msg you"></div>');
@@ -582,10 +592,14 @@ async function submit(spoken = false, textOverride, given, can = null) {
   if (!textOverride) { ta.value = ''; autosize(); }
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
   host.orbState({ energy: 1 });
-  if ((spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.warmUp();
-  const reply = await brain.send(text, { spoken, attachments: att, can });
+  const aloud = () => (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false);
+  if (aloud()) voice.warmUp();
+  // >>> the voice starts while the answer is still being written (R34)
+  const live = aloud() ? voice.speakLive(() => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); }, { spoken }) : null;
+  const reply = await brain.send(text, { spoken, attachments: att, can, live });
   host.orbState({ energy: 0 });
-  if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.speak(reply.text, () => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); });
+  if (live) { if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) live.end(reply.text); else live.stop(); }
+  else if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) voice.speak(reply.text);   // turned on meanwhile
 }
 
 // ---- listening ----

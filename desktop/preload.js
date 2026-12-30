@@ -17,12 +17,14 @@ const shield = require('./inputshield').filter(window, () => performance.now(), 
 ipcRenderer.on('input-shield', (_e, on, id) => { shield(on === true); ipcRenderer.send('input-shield:ack', id); });
 if (ipcRenderer.sendSync('input-shield:state') === true) shield(true);
 
+const live = require('./netstream').client(ipcRenderer);   // (R34)
 contextBridge.exposeInMainWorld('atlasHost', {
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),
   // >>> secrets: how the saved AI keys and sync code stand (names and reasons only, never a value)
   secrets: { status: () => ipcRenderer.invoke('secrets:status') },
   fetch: (url, opts) => ipcRenderer.invoke('net:fetch', url, opts),
+  stream: live.stream, streamStop: live.stop,
   show: () => ipcRenderer.invoke('win:show'),
   windowShown: () => ipcRenderer.invoke('win:shown'),
   attention: (on) => ipcRenderer.invoke('win:attention', on),
