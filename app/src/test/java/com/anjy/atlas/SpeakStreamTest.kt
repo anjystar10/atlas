@@ -58,13 +58,13 @@ class SpeakStreamTest {
         override fun gap(ms: Long) { gap = maxOf(gap, ms) }
         override fun done() { dones.incrementAndGet(); over.countDown() }
         override fun cant(rest: String) { this.rest = rest; over.countDown() }
-        fun wait(s: Long = 20) = assertTrue("it never ended", over.await(s, TimeUnit.SECONDS))
+        fun finished(s: Long = 20) = assertTrue("it never ended", over.await(s, TimeUnit.SECONDS))
     }
     private fun bare(s: String) = s.filter { !it.isWhitespace() }
     private inner class Run(kind: SpeakKind = SpeakKind.CLOUD, val voice: Voice1 = Voice1(5, 20, 8)) {
         val out = Loud(); val tell = Heard(); val s = Speaker(kind, Plain::spoken, voice, out, tell)
         val heard get() = out.heard(voice.letterMs)
-        fun over(expect: String) { tell.wait(); assertEquals(bare(expect), bare(heard)); Thread.sleep(80); assertEquals("done comes once", 1, tell.dones.get()); assertEquals(0L, out.leftMs()) }
+        fun over(expect: String) { tell.finished(); assertEquals(bare(expect), bare(heard)); Thread.sleep(80); assertEquals("done comes once", 1, tell.dones.get()); assertEquals(0L, out.leftMs()) }
     }
 
     @Test fun nothingTwiceNothingLost() {
@@ -104,7 +104,7 @@ class SpeakStreamTest {
     }
     @Test fun noVoiceCanGoOn() {
         val r = Run(voice = Voice1(5, 10, 8) { t, _ -> if (t.contains("Three")) 0 else -1 })
-        r.s.feed("One. "); Thread.sleep(60); r.s.end("One. Two. Three. Four."); r.tell.wait()
+        r.s.feed("One. "); Thread.sleep(60); r.s.end("One. Two. Three. Four."); r.tell.finished()
         assertEquals(0, r.tell.dones.get()); assertEquals("One.Two.Three.Four.", bare(r.heard + r.tell.rest))
         assertEquals("and then five", "One two, and then five".substring(Speaker.resume("One two, and then five", 14)))
         assertEquals(0, Speaker.resume("One two three", 8))
@@ -132,7 +132,7 @@ class SpeakStreamTest {
     }
     private fun after(answer: String, kind: SpeakKind, whole: Boolean = false): Times {
         val t0 = now(); val r = Run(kind, Voice1(66, FIRST, FASTER, whole)); var words = 0L
-        write(answer) { if (words == 0L) words = now(); r.s.feed(it) }; r.s.end(answer); r.tell.wait(120)
+        write(answer) { if (words == 0L) words = now(); r.s.feed(it) }; r.s.end(answer); r.tell.finished(120)
         assertEquals(bare(answer), bare(r.heard)); assertEquals(1, r.tell.dones.get())
         return Times(words - t0, r.tell.words - t0, r.tell.audio - t0, r.out.firstAt - t0, maxOf(r.out.gap, r.tell.gap), r.voice.asked.size)
     }
