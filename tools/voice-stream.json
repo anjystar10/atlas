@@ -487,6 +487,223 @@
    }
   ]
  },
+ "early": {
+  "leastMs": 600,
+  "most": 4,
+  "grownMs": 700,
+  "after": [
+   {
+    "p90": 0,
+    "n": 0,
+    "endMs": 1300,
+    "after": 600
+   },
+   {
+    "p90": 900,
+    "n": 5,
+    "endMs": 1300,
+    "after": 600
+   },
+   {
+    "p90": 900,
+    "n": 20,
+    "endMs": 1650,
+    "after": 1000
+   },
+   {
+    "p90": 400,
+    "n": 20,
+    "endMs": 1100,
+    "after": 600
+   },
+   {
+    "p90": 1600,
+    "n": 30,
+    "endMs": 2700,
+    "after": 1700
+   },
+   {
+    "p90": 1000,
+    "n": 20,
+    "endMs": 1100,
+    "after": 700
+   },
+   {
+    "p90": 900,
+    "n": 20,
+    "endMs": 2640,
+    "after": 1000
+   }
+  ],
+  "talk": [
+   {
+    "about": "one sentence",
+    "after": 600,
+    "most": 900,
+    "steps": [
+     [
+      580,
+      1000
+     ],
+     [
+      600,
+      1000
+     ],
+     [
+      620,
+      1000
+     ],
+     [
+      1300,
+      1000
+     ]
+    ],
+    "starts": [
+     false,
+     true,
+     false,
+     false
+    ]
+   },
+   {
+    "about": "he goes on",
+    "after": 600,
+    "most": 900,
+    "steps": [
+     [
+      600,
+      1000
+     ],
+     [
+      20,
+      1200
+     ],
+     [
+      600,
+      1600
+     ],
+     [
+      700,
+      1600
+     ],
+     [
+      20,
+      2500
+     ],
+     [
+      880,
+      2600
+     ],
+     [
+      900,
+      2600
+     ],
+     [
+      900,
+      3000
+     ]
+    ],
+    "starts": [
+     true,
+     false,
+     false,
+     false,
+     false,
+     true,
+     false,
+     false
+    ]
+   },
+   {
+    "about": "one is still running",
+    "after": 600,
+    "most": 900,
+    "steps": [
+     [
+      600,
+      1000
+     ],
+     [
+      600,
+      3000,
+      true
+     ],
+     [
+      700,
+      3000
+     ]
+    ],
+    "starts": [
+     true,
+     false,
+     true
+    ]
+   },
+   {
+    "about": "a cough",
+    "after": 600,
+    "most": 900,
+    "steps": [
+     [
+      600,
+      200
+     ],
+     [
+      900,
+      280
+     ]
+    ],
+    "starts": [
+     false,
+     false
+    ]
+   },
+   {
+    "about": "halting: four at most",
+    "after": 600,
+    "most": 900,
+    "steps": [
+     [
+      900,
+      1000
+     ],
+     [
+      900,
+      2600
+     ],
+     [
+      900,
+      4200
+     ],
+     [
+      900,
+      5800
+     ],
+     [
+      900,
+      7400
+     ],
+     [
+      900,
+      9000
+     ],
+     [
+      900,
+      10600
+     ]
+    ],
+    "starts": [
+     true,
+     true,
+     true,
+     true,
+     false,
+     false,
+     false
+    ]
+   }
+  ]
+ },
  "thinking": {
   "ask": [
    {

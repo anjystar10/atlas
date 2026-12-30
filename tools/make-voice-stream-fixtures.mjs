@@ -9,6 +9,7 @@ const { strongPauses } = await import('../desktop/renderer/pauses.js');
 const { sentences: sentenceList, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } = await import('../desktop/renderer/speech.js');
 const { noThinking, thinkerId, afterThinking, refusesQuick, afterMiss, mustThink, thinker, afterAnswer, wordsReady } = await import('../desktop/renderer/thinking.js');
 const { reader } = await import('../desktop/renderer/streamread.js');
+const { Early, earlyAfter, EARLY_MS, EARLY_MOST, EARLY_GROWN_MS } = await import('../desktop/renderer/hearearly.js');
 const { maskSoFar } = await import('../desktop/renderer/keyecho.js');
 
 const long = 'Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist';
@@ -23,6 +24,9 @@ const sentences = [
 ];
 const cutAt = (s) => { const at = strongPauses(s); return [0, ...at].map((a, i) => s.slice(a, at[i] ?? s.length).trim()); };
 const longQuestion = 'Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?';
+// [quiet so far, speech so far, is one still running?]
+const talk = [{ about: 'one sentence', after: 600, steps: [[580, 1000], [600, 1000], [620, 1000], [1300, 1000]] }, { about: 'he goes on', after: 600, steps: [[600, 1000], [20, 1200], [600, 1600], [700, 1600], [20, 2500], [880, 2600], [900, 2600], [900, 3000]] }, { about: 'one is still running', after: 600, steps: [[600, 1000], [600, 3000, true], [700, 3000]] },
+  { about: 'a cough', after: 600, steps: [[600, 200], [900, 280]] }, { about: 'halting: four at most', after: 600, steps: Array.from({ length: 7 }, (_, i) => [900, 1000 + i * 1600]) }];
 const split = ['Well… maybe. Then we go.', 'Well... Maybe. Then', 'Really? Yes! Go.', 'Dr. Ade said 3.5 km. Fine.'];
 // "?", "!" and "…" are what the voice makes its tune from: they must get through
 const spoken = ['Really?', '**Really?**', 'He asked “why?”', 'Wait... what?', 'Stop!', '- Are you sure?\n- Yes!', 'It is *very* good.', 'Is it (still) on?', 'Done', 'So… yes.'];
@@ -82,6 +86,8 @@ writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   times: times.map((t) => ({ t, line: timesLine(t) })),
   daniel: { id: 'kokoro-bm_daniel', offer: DANIEL_OFFER, delete: DANIEL_DELETE, spoke: ['Gemini: 429', null].map((problem) => ({ problem, line: fallbackNote(problem) })),
     quiet: [['missing', ''], ['missing', 'Gemini: 429'], ['english', ''], ['failed', 'Gemini: 429'], ['english', '', true]].map(([why, problem, some = false]) => ({ why, problem, some, line: quietNote(why, problem, some) })) },
+  early: { leastMs: EARLY_MS, most: EARLY_MOST, grownMs: EARLY_GROWN_MS, after: [[0, 0, 1300], [900, 5, 1300], [900, 20, 1650], [400, 20, 1100], [1600, 30, 2700], [1000, 20, 1100], [900, 20, 2640]].map(([p90, n, endMs]) => ({ p90, n, endMs, after: earlyAfter(p90, n, endMs) })),
+    talk: talk.map(({ about, after, steps }) => { const e = new Early(after, 900); return { about, after, most: 900, steps, starts: steps.map(([quietMs, speechMs, busy]) => { e.busy = !!busy; return e.start({ quietMs, speechMs }); }) }; }) },
   thinking: { ask: bases.map(([base, model]) => ({ base, model, add: noThinking(base, model), id: thinkerId(base, model) })), streams: streams.map((s) => ({ ...s, ...streamed(s.chunks) })), inText: inText.map((t) => ({ t, answer: afterThinking(t) })),
     refuses: ['Reasoning is mandatory for this endpoint and cannot be disabled.', 'Unsupported parameter: chat_template_kwargs', 'Provider returned error', ''].map((message) => ({ message, named: refusesQuick(message) })),
     misses: [[false], [false, false], [false, false, false], [true], [true, false]].map((list) => { let was = null; for (const named of list) was = afterMiss(was, named, 1000); return { list, now: 1000, is: was, mustThink: mustThink(was, 2000), aDayLater: mustThink(was, 1000 + 24 * 3600_000) }; }),

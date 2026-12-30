@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
+import { Early, earlyAfter, EARLY_MS, EARLY_MOST, EARLY_GROWN_MS } from '../renderer/hearearly.js';
 import { strongPauses } from '../renderer/pauses.js';
 import { sentences, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
 import { noThinking, thinkerId, afterThinking, refusesQuick, afterMiss, mustThink, thinker, afterAnswer, wordsReady } from '../renderer/thinking.js';
@@ -17,6 +18,8 @@ test('the shared cases (tools/voice-stream.json)', () => {
   for (const c of F.pauses) { const at = strongPauses(c.s); assert.deepEqual([0, ...at].map((a, i) => c.s.slice(a, at[i] ?? c.s.length).trim()), c.pieces, c.s); }
   assert.deepEqual([F.daniel.offer, F.daniel.delete], [DANIEL_OFFER, DANIEL_DELETE]); for (const c of F.daniel.quiet) assert.equal(quietNote(c.why, c.problem, c.some), c.line); for (const c of F.daniel.spoke) assert.equal(fallbackNote(c.problem), c.line);
   for (const c of F.thinking.ask) { assert.deepEqual(noThinking(c.base, c.model), c.add, c.base); assert.equal(thinkerId(c.base, c.model), c.id); }
+  const E = F.early; assert.deepEqual([E.leastMs, E.most, E.grownMs], [EARLY_MS, EARLY_MOST, EARLY_GROWN_MS]); for (const c of E.after) assert.equal(earlyAfter(c.p90, c.n, c.endMs), c.after);
+  for (const c of E.talk) { const e = new Early(c.after, c.most); assert.deepEqual(c.steps.map(([quietMs, speechMs, busy]) => { e.busy = !!busy; return e.start({ quietMs, speechMs }); }), c.starts, c.about); }
   const T = F.thinking; for (const c of T.refuses) assert.equal(refusesQuick(c.message), c.named); for (const c of T.thinkers) assert.equal(thinker(c.model), c.thinks);
   for (const c of T.misses) { let was = null; for (const named of c.list) was = afterMiss(was, named, c.now); assert.deepEqual([was, mustThink(was, 2000), mustThink(was, c.now + 24 * 3600_000)], [c.is, c.mustThink, c.aDayLater]); }
   for (const c of T.forms) assert.deepEqual(c.marks.reduce((was, x) => afterAnswer(was, x), null), c.is); for (const c of T.ready) assert.equal(wordsReady(c.was, c.model, c.text, c.apart), c.ready, JSON.stringify(c));
