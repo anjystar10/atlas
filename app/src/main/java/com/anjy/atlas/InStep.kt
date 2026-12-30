@@ -161,7 +161,7 @@ object InStep {
             while (taken < line.length && (line[taken].isWhitespace() || line[taken] in ".,;:!?")) taken++   // a full stop a line's end added after what was already said
             val lead = line.substring(taken); val full = opening?.invoke(lead) ?: Speech.chunks(lead, limit, rest).first()
             // a voice that sends nothing until all of it is made: a very long first sentence is cut here too
-            val cut = if (whole && opening == null && taken == 0 && full.length > CLAUSE_AFTER && Speech.sentences(full).size == 1) Pauses.strong(full).lastOrNull { it <= CLAUSE_AFTER } else null
+            val cut = if (whole && opening == null && taken == 0 && full.length > CLAUSE_AFTER && Speech.sentences(full).size == 1) Pauses.strong(full).firstOrNull { it <= CLAUSE_AFTER } else null
             val text = if (cut != null) full.substring(0, cut).trim() else full
             val from = taken + maxOf(0, lead.indexOf(text)); taken = from + text.length
             return Take(text, from, taken)

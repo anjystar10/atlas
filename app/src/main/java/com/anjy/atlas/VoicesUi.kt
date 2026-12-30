@@ -137,12 +137,12 @@ internal fun MainActivity.offerDaniel() {
     if (!LocalVoice.offerDue(this)) return
     val v = LocalVoice.item(this, LocalVoice.DANIEL) ?: return; val store = LocalVoice.store(this); val bytes = store.missing(v) - store.begun(v)
     LocalVoice.offered(this)
-    sheet(null, "Download Daniel, the Backup Voice?", "Your other voices couldn't speak just now, so the reply was on the screen only. Daniel runs on this phone and steps in when that happens. ${VoiceFetch.mb(bytes)}, English only.",
+    sheet(null, VoiceRules.DANIEL_OFFER, "${VoiceRules.DANIEL_ABOUT} ${VoiceFetch.mb(bytes)}.",
         primaryLabel = "Download", onPrimary = { fetchVoice(v, bytes) }, secondaryLabel = "Not Now")
 }
 
 private fun MainActivity.deleteVoice(v: VoiceList.Item, inUse: Boolean) = sheet(null, "Delete ${v.name}?",
-    (if (v.id == LocalVoice.DANIEL) "Atlas will have no backup voice: when your other voices can't speak, the reply is on the screen only. " else "") + (if (inUse) "Atlas goes back to the voice it had before. " else "") + "You can download it again whenever you like.", primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
+    (if (v.id == LocalVoice.DANIEL) VoiceRules.DANIEL_DELETE + " " else "") + (if (inUse) "Atlas goes back to the voice it had before. " else "") + "You can download it again whenever you like.", primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
         LocalVoice.delete(applicationContext, v); render(keepScroll = true)
     }, secondaryLabel = "Keep")
 

@@ -19,16 +19,27 @@ object VoiceRules {
         else -> listOf(text)
     }
 
-    /** Why a reply is on the screen only, in one line. [backup]: Daniel is on this phone. [problem]: why he, or the last voice, couldn't. */
-    fun silence(english: Boolean, backup: Boolean, unfit: String?, problem: String?): String {
-        val why = problem?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""
-        return when {
-            !english -> "This reply is on the screen only: none of your voices could say it$why, and Daniel, the backup voice, speaks only English."
-            backup -> "This reply is on the screen only: Daniel, the backup voice, couldn't speak$why."
-            unfit != null -> "This reply is on the screen only: none of your voices could speak$why. $unfit"
-            else -> "This reply is on the screen only: none of your voices could speak$why. Download Daniel, the backup voice, in Me → Voices."
+    /** Why an answer isn't said aloud: Daniel, the backup voice, isn't here (or can't be: [unfit]), it's in a language he can't say, or he failed too. */
+    enum class Quiet { MISSING, ENGLISH, FAILED }
+    fun quiet(english: Boolean, backup: Boolean) = if (backup && !english) Quiet.ENGLISH else if (backup) Quiet.FAILED else Quiet.MISSING
+    /** The same in one line. [problem]: what went wrong with his own voice. [some]: a part of the answer was said. The PC's quietNote (tools/voice-stream.json). */
+    fun quietNote(why: Quiet, problem: String?, some: Boolean = false, unfit: String? = null): String {
+        val where = if (some) "The rest is on your screen" else "The answer is on your screen"
+        val own = if (problem.isNullOrBlank()) "Atlas has no voice to say it with" else "Atlas's voice didn't work ($problem)"
+        return when (why) {
+            Quiet.ENGLISH -> "$where: it isn't in English, the only language Daniel speaks."
+            Quiet.MISSING -> if (unfit != null) "$where: $own. Daniel, the backup voice, can't help here. $unfit" else "$where: $own, and the backup voice, Daniel, isn't downloaded (Me → Voice)."
+            Quiet.FAILED -> "$where: no voice could say it. Me → Voice → Test Each Voice shows why."
         }
     }
+    /** Daniel spoke for a voice of his: once every few hours, not every reply. */
+    fun fallbackNote(problem: String?): String =
+        if (problem.isNullOrBlank()) "Atlas's natural voice isn't available, so Daniel spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice)."
+        else "Atlas's natural voice didn't work ($problem), so Daniel spoke. Me → Voice → Test Each Voice shows why."
+    /** The offer of Daniel, once, when he is first needed; and the warning before he is deleted. */
+    const val DANIEL_OFFER = "Download a Backup Voice?"
+    const val DANIEL_ABOUT = "Atlas couldn't say that aloud. Daniel, a free British voice that runs on this device, can speak whenever Atlas's own voice can't, even offline. He speaks English only."
+    const val DANIEL_DELETE = "Daniel is Atlas's backup voice. Without him Atlas has none: when its own voice can't speak, answers stay on the screen."
 
     /**
      * Questions sent to the voice's process and not answered yet. None may outlive the process: an answer that can never come would count as

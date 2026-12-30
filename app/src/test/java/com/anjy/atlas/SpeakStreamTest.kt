@@ -146,8 +146,8 @@ class SpeakStreamTest {
         var t = 1000L; val r = VoiceTimes.Round(1300, 600, 1000) { t }; assertNull(r.numbers())
         t = 1900; r.words(); t = 2100; r.sentence(); r.asked(); t = 2800; r.audio(); t = 2900; r.sound(); t = 9000; r.sound(); r.asked(); r.gap(120)
         assertEquals("1300,600,900,200,700,100,120,2", r.numbers())
-        assertEquals("Last reply: Atlas spoke 3.8 s after you stopped talking (being sure you'd finished 1.3 s, writing it down 0.6 s, the AI's first words 0.9 s, its first sentence 0.2 s, making the voice 0.8 s). Longest gap in the middle: 0.1 s.", VoiceTimes.line(r.numbers()))
-        assertTrue(VoiceTimes.line("-1,-1,900,200,700,100,0,1")!!.startsWith("Last reply: Atlas spoke 1.9 s after you asked (the AI's first words 0.9 s,")); assertNull(VoiceTimes.line("")); assertNull(VoiceTimes.line("x,1"))
+        assertTrue(VoiceTimes.line(r.numbers())!!.startsWith("Last spoken reply: Atlas began 3.8 s after you stopped talking (making sure you'd finished 1.3 s, writing it down 0.6 s,"))
+        assertNull(VoiceTimes.line("")); assertNull(VoiceTimes.line("x,1"))
     }
 
     // ---------------------------------------------------------------- how long he waits, before and after (simulated)

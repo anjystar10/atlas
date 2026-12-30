@@ -39,6 +39,13 @@ object Voice {
         main.post { try { android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
     }
 
+    @Volatile private var notedAt = 0L
+    /** Daniel spoke for one of his voices: said once every few hours, not every reply. */
+    private fun noteDaniel(app: Context) {
+        if (!natural(app) || System.currentTimeMillis() - notedAt < 3 * 60 * 60_000L) return
+        notedAt = System.currentTimeMillis(); val msg = VoiceRules.fallbackNote(lastProblem)
+        main.post { try { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
+    }
     @Volatile private var localNotedAt = 0L
     /** The same for a voice on this phone (George) that failed or was too slow, whoever speaks instead. True when it's the one that failed. */
     private fun noteLocal(app: Context, who: String): Boolean {
@@ -247,20 +254,21 @@ object Voice {
         private val tick = object : Runnable { override fun run() { if (!dead && !done && speaking && mine == gen) { Conversation.voiceMoved(); main.postDelayed(this, 100) } } }
 
         /** Why [words] weren't said. */
-        private fun silence(words: String, problem: String?) = VoiceRules.silence(VoiceRules.english(words, Hear.lastLanguage), LocalVoice.backup(app) != null, LocalVoice.unfit(app), problem)
-        @Volatile private var backupProblem: String? = null
+        private fun silence(words: String, problem: String?, some: Boolean = false) = VoiceRules.quietNote(VoiceRules.quiet(VoiceRules.english(words, Hear.lastLanguage), LocalVoice.backup(app) != null), problem, some, LocalVoice.unfit(app))
+        @Volatile private var sounded = false
         private fun over() { done = true; times?.let { VoiceTimes.keep(app, it) }; Conversation.voiceMoved(); letGo(); ended(app, mine); onDone?.also { onDone = null }?.invoke() }
         private fun later(f: () -> Unit) { main.post { if (mine == gen && !dead) f() } }
 
         private inner class Told : Speaker.Tell {
             override fun firstWords() { times?.sentence() }
-            override fun asked() { times?.asked(); later { if (!busy) begin(app) } }
-            override fun firstAudio() { times?.audio() }
+            override fun asked() { times?.asked(); later { if (!busy) begin(app) }
+                if (!sounded && eng != LaptopVoice.ID) main.postDelayed({ if (!sounded && !done) later { LocalVoice.needed(app) } }, HOLD_MS) }   // it's slow to come: Daniel gets ready, in case it never does
+            override fun firstAudio() { sounded = true; times?.audio() }
             override fun gap(ms: Long) { times?.gap(ms) }
             override fun sound() { times?.sound(); later { speaking = true; main.removeCallbacks(tick); tick.run() } }
             override fun quiet() = later { ended(app, mine) }
             override fun done() = later { over() }
-            override fun cant(rest: String) = later { noteSilent(app, silence(rest, backupProblem ?: lastProblem)); over() }
+            override fun cant(rest: String) = later { noteSilent(app, silence(rest, lastProblem, some = sounded)); over() }
         }
 
         /** One piece spoken: the chosen voice first; if it fails, the next natural voice there's a key for. A voice that failed isn't asked again in this reply. */
@@ -283,15 +291,15 @@ object Voice {
                         if (got < 5) throw IllegalStateException("${engineName(e)} sent no audio")
                         if (i < parts.lastIndex) rest = parts.drop(i + 1).joinToString(" ")
                     }
-                    if (e == chosen) lastProblem = null else if (chosen == LocalVoice.ID) noteLocal(app, engineName(e))
+                    if (e == LocalVoice.BACKUP) noteDaniel(app) else if (e == chosen) lastProblem = null else if (chosen == LocalVoice.ID) noteLocal(app, engineName(e))
                     lastSpoke = "${current(app, e).label} (${engineName(e)})"; engineState[e] = "worked ${stamp()}"
                     return
                 } catch (ex: Exception) {
                     if (sink.gone) return   // hushed, not failed
                     Log.w(TAG, "natural voice failed ($e)", ex)
-                    why = "${engineName(e)}: ${ex.message ?: ex.javaClass.simpleName}"; lastProblem = why
+                    why = "${engineName(e)}: ${ex.message ?: ex.javaClass.simpleName}"; if (e != LocalVoice.BACKUP) lastProblem = why
                     engineState[e] = "failed ${stamp()}: ${ex.message ?: ex.javaClass.simpleName}"; failed.add(e)
-                    if (e == LocalVoice.BACKUP) backupProblem = ex.message ?: ex.javaClass.simpleName else LocalVoice.needed(app)   // Daniel gets ready: he may be next
+                    if (e != LocalVoice.BACKUP) LocalVoice.needed(app)   // Daniel gets ready: he may be next
                     if (got > 300) rest = rest.substring(Speaker.resume(rest, (got / 66).toInt())).trim()   // it broke off part-way: the next one goes on from there
                     if (rest.isEmpty()) return
                 }
