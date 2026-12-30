@@ -403,6 +403,11 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
     Shorten that wait by speaking in smaller pieces. The phone's speed, memory and battery are still to be measured, before building.
   - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
     light "AI system" sound. He compares before and after by ear.
+- [ ] **Spoken replies start without the wait** (King Anjy, 2026-12-30: "EXTREMELY important"), both devices: Atlas speaks as the answer is being written,
+  with no gaps, words on screen in step, and each part of the wait timed. Being built: R34 and R35.
+- [ ] **No more computer voice: Daniel takes its place** (King Anjy, 2026-12-30), both devices, with R34 and R35. Windows' and Android's own voices never
+  speak again; when his other voices can't, Daniel (Kokoro, on the device) does. This replaces the rule that no downloaded voice speaks unless he pressed Use,
+  for Daniel only. Daniel is a download of about 100 MB and speaks English only: without him, or in another language, the reply stays on screen and Atlas says why.
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
   too, on both devices. First research and a design (engines, his own words and names, text while he speaks), then a test
   on his own recordings. No second model rewrites his words (King Anjy, 2026-12-24).
