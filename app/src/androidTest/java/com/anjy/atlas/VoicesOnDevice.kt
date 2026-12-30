@@ -52,6 +52,8 @@ object VoicesOnDevice {
             if (LocalVoice.unfit(ctx) != null) {
                 check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx)); up(); picture("voices-small-phone")
             }
+            // the emulator's own network can look like mobile data, or not be up yet; then a download asks first, which is tried further down
+            val counted = LocalVoice.metered(ctx); note("the emulator's network costs money: $counted"); LocalVoice.mobile = { false }
             LocalVoice.roomy = true; fresh()
 
             check("Hear plays his sample, with nothing downloaded", tap("Hear George") && until(5_000) { Voice.speaking } && until(20_000) { !Voice.speaking && !Voice.busy } && LocalVoice.used(ctx) == null && !store.ready(george), Voice.lastProblem)
@@ -61,7 +63,7 @@ object VoicesOnDevice {
             up(); picture("voices-before")
             LocalVoice.fetcher = { server.fetch(it) }
             tap("Download George"); until(20_000) { LocalVoice.job == null }
-            check("a server without the file: nothing is there, and it says so", !store.ready(george) && LocalVoice.said[george.id]?.contains("404") == true && shows("404"), LocalVoice.said)
+            check("a server without the file: nothing is there, and it says so", !store.ready(george) && LocalVoice.said[george.id]?.contains("404") == true && shows("404"), "${LocalVoice.said}, the network costs money: $counted")
             // his own small file is right, the big one is damaged
             server.files["bm_george.bin"] = ByteArray(george.files[0].size.toInt()); fresh()
             tap("Download George"); until(30_000) { LocalVoice.job == null }
