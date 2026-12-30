@@ -54,6 +54,11 @@ class InStepTest {
         assertEquals(emptyList<String>(), strings(c.getJSONArray("done")).filter { !Claims.claims(it) }); assertEquals(emptyList<String>(), strings(c.getJSONArray("fine")).filter { Claims.claims(it) })
         for (x in c.getJSONArray("seen").items()) assertEquals(x.getString("show"), InStep.seenEarly(x.getString("raw")))
         for (x in c.getJSONArray("beforeTool").items()) assertEquals(x.getString("left"), InStep.beforeTool(x.getString("t")))
+        // typed chat: code, tables and long lists show line by line while they're written, whatever words are in them
+        val code = "Here it is:\n```kotlin\nval started = true\nstopped = false\nset(x)\n"; assertEquals(code.trim(), InStep.seenEarly(code)); assertEquals(code.trim(), InStep.seenEarly(code + "clo"))
+        val table = "| State | Count |\n|---|---|\n| Done | 3 |\n| Sent | 4 |\n"; assertEquals(table.trim(), InStep.seenEarly(table + "| Sav"))
+        val list = "What it has:\n1. Saved searches\n2. Changed files\n- Sent mail\n"; assertEquals(list.trim(), InStep.seenEarly(list + "- Boo"))
+        assertEquals("One.", InStep.seenEarly("One.\n- I've saved it.\n- Two\n")); assertEquals("```\na\n```", InStep.seenEarly("```\na\n```\nDone. Now "))
         // the tool that says a line at once is held to it too
         var dir: File? = File(".").absoluteFile; while (dir != null && !File(dir, "app/src/main/java").exists()) dir = dir.parentFile
         val src = File(dir!!, "app/src/main/java/com/anjy/atlas/Conversation.kt").readText()

@@ -68,7 +68,12 @@ object InStep {
      */
     fun seenEarly(raw: String): String {
         var was = 0
-        for (end in Speech.sentenceEnds(raw)) { if (Claims.claims(raw.substring(was, end))) break; was = end }
+        for (end in Speech.sentenceEnds(raw)) {
+            // code and tables say nothing about what Atlas did ("stopped = false", "| Done | 3 |"): they show line by line as they're written
+            val row = raw.substring(raw.lastIndexOf('\n', maxOf(0, end - 1)) + 1, end).trimStart(); val code = FENCES.findAll(raw.substring(0, end)).count() % 2 == 1 || row.startsWith("```")
+            if (!code && !row.startsWith("|") && Claims.claims(raw.substring(was, end), listed = ITEM.containsMatchIn(row))) break
+            was = end
+        }
         return showable(raw.substring(0, was))
     }
     /** The words before a tool call, without a claim and what follows it. */
@@ -78,6 +83,7 @@ object InStep {
         return text
     }
 
+    private val ITEM = Regex("""^(?:[-*•+]|\d+[.)])\s""")
     private val TAG = Regex("""<[|/a-z_]{0,45}$""")
     private val TOOL_CODE = Regex("""^```(?:tool_\w*|[a-z]*)?\n?\s*(?:$|[{\[]|\w*\(?$)""")
     private val FENCE_TOP = Regex("""^```\w*\n?""")

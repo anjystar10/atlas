@@ -40,10 +40,13 @@ object Claims {
     private val OPENER = Regex("""^(?:(?:ok|okay|sure|right|alright|all right|yes|yep|great|perfect|good|good news|there|there you go|there we go|well|so|now)\b[\s,.!:—–-]*)+""")
     private val QUOTE = Regex("[’‘`´]"); private val MARKS = Regex("[*_~#>]"); private val HEAD = Regex("""^[\s\-•\d.)("“]+""")
 
-    /** Does [sentence] say that something was done or found? */
-    fun claims(sentence: String): Boolean {
+    /**
+     * Does [sentence] say that something was done or found? [listed]: it's an item of a list, where bare words ("Saved searches", "Changed files")
+     * are how a list reads; there only a whole statement ("I've saved it", "it's done") counts.
+     */
+    fun claims(sentence: String, listed: Boolean = false): Boolean {
         val t = sentence.lowercase().replace(QUOTE, "'").replace(MARKS, "").replace(HEAD, "").trim(); if (t.isEmpty()) return false
         if (ALWAYS.any { it.containsMatchIn(t) }) return true
-        return listOf(t, t.replace(OPENER, "")).any { x -> STATED.any { r -> val m = r.find(x); m != null && !UNLESS.containsMatchIn(x.substring(0, m.range.last + 1)) } }
+        return listOf(t, t.replace(OPENER, "")).any { x -> (if (listed) STATED.dropLast(2) else STATED).any { r -> val m = r.find(x); m != null && !UNLESS.containsMatchIn(x.substring(0, m.range.last + 1)) } }
     }
 }
