@@ -5152,3 +5152,76 @@ The code, its notes and its tests were read. Both workflows are green on this co
 
 Partial review of fix-real-hand 2f718475 (no REVIEWED line yet): 3 open (R31-R1 high, fix not independently confirmed; R31-R2 medium; R31-R3 low)
 
+
+## R34: Atlas starts talking sooner, the PC (`fix-voice-delay`)
+
+Pass at `83804c64` (`DONE`), 2026-12-30, against `origin/main` (0.12.6). All changed product code was read, and the changed tests; the shared fixture file was run, not read line by line. "Run" means the branch's real `brain.js`, `voice.js`, `aware.js` and `netstream.js` with a pretend AI, pretend voices, a pretend clock and made-up keys. Nothing was heard: no sound, no Electron, no real service.
+
+### R34-R1 (medium): a key can be shown, and after Stop saved, but for its last character
+- `keyecho.js` `maskSoFar`. It first holds back an end that may begin a key, then looks for whole keys. When a key ends in the same character it begins with (capitals don't matter), that last character is held back as a new beginning, and the rest is no longer a whole key. About 1 random key in 31 is like this (647 of 20,000 made-up ones, run).
+- Run through `brain.send`, a service that quotes such a key, with a part ending where the key ends: 39 of its 40 characters on screen for 450 ms (nothing shorter replaces it: `streamread.js` waits for a longer text). With Stop in that moment they stay in the chat, which is saved and synced.
+- Rare, since a service has to quote the key inside an answer. But today's app doesn't do it. Fix: take whole keys out first, then hold back the end. Tried on a copy: 0 of 20,000. Add a test with such a key, cut at every place.
+- Status: open.
+
+### R34-R2 (medium): a "yes" to a half-written question can approve something else
+- `aware.js` `told` is only renewed by `finishReply`. Until then a yes still answers what the *previous* reply put to him. That was harmless while an unfinished answer was invisible; now its words are on screen as they come, and stay there after Stop.
+- Run: a message to Bob waits and was put to him. He asks about his week instead. The new answer is being written and asks something else; he types "yes" before it is finished. The message to Bob is sent.
+- Nothing is *spoken* early here, so that part holds. Fix: when a new message is sent, after `heard()` has taken what it answers, empty `told`; only a finished reply fills it again. Test: a yes typed, and one said, during an unfinished answer and after Stop, approves nothing.
+- Status: open.
+
+### R34-R3 (medium): with Fable, a first sentence of ordinary length now starts later than in 0.12.6
+- `voices/say.js` `cut`, `voice.js` `make`. Simulated with the builder's own stand-in (a voice about four times as fast as speech, already loaded, an AI that doesn't think), ms to the first sound:
+
+| first sentence, characters | 38 | 80 | 116 | 156 | 194 | 238 | 283 |
+|---|---|---|---|---|---|---|---|
+| 0.12.6 | 1595 | 2477 | 2192 | 2312 | 2420 | 2552 | 2696 |
+| this branch | 1499 | 2381 | 3131 | 3966 | 4752 | 5670 | 6606 |
+
+- 0.12.6 cut the first piece at a comma or a word near 60 characters. The branch says up to 300 whole, which is what he asked for (tune before speed), but the notes measure only a short first sentence and never say what a longer one costs. For him the thinking that is gone (about 6 s, simulated) still outweighs it.
+- Is 5.7 s for a very long sentence a sensible trade? For a rare one, yes. The common case, 100 to 200 characters, matters more: 3 to 5 s.
+- Fix that costs no tune: ask the AI, for spoken answers, to open with a short sentence (`manner` in `speech.js`), and allow the strong-pause cut from about 100 characters for a downloaded voice. Then put this table in the notes, and let him choose by ear.
+- Status: open.
+
+### R34-R4 (medium): one passing hiccup brings the thinking wait back for good
+- `brain.js`, `alwaysThinks`. Any 400 or 422, or one empty answer, counts as "this model won't go without thinking" if the second try works, and it is remembered with no end. Run: one `400 Provider returned error`, and separately one empty answer; the next spoken question no longer asked for no thinking.
+- So a real 400 can be mistaken for a refusal. The reply itself doesn't fail, but the very wait he reported returns, and nothing tells him.
+- Fix: remember it only when the error names the setting (reasoning, thinking, chat_template), or after several in a row, and forget it after a day.
+- Status: open.
+
+### R34-R5 (low): thinking with only its end marked is shown and said aloud, once per model
+- `brain.js` `heard`, `thinking.js`. Run: "hm. hm. hm…" was spoken, then "Let me start again." and the answer. From the next answer on it holds back. The builder's test knows this, but the notes say "never shown or said".
+- After that, such a model gets no early words at all unless it sends the mark again. Fix: hold back from the start for models that are known to think, or correct the notes. Status: open.
+
+### R34-R6 (low): a long question is still cut inside for a downloaded voice
+- `voices/say.js` `cut`: over 300 *spoken* characters it falls back to commas. Figures get there fast: a question of 172 written characters with prices, times and a date was cut into four pieces (run); one of 359 without figures into two. Fix: say the limit in the notes, and prefer the latest place that fits. Status: open.
+
+### R34-R7 (low): two ways a stream ends badly
+- `netstream.js`. Run against a local server: (a) a service that sends its whole answer and `[DONE]` but leaves the connection open: the finished answer is thrown away as "timed out" (after 180 s) and asked for again. (b) One that sends only "still working" lines never times out; before, 180 s was the limit for everything. Stop works in both.
+- Fix: end at `[DONE]` or its equivalent; count only real messages as life. Status: open.
+
+### R34-R8 (low): after the page reloads, an old stream's parts can land in a new one
+- `netstream.js` `client` numbers its requests from 1 again, and the main process keeps the old ones running. Run with a stand-in: "NEW" and "OLD" parts mixed. I found nothing in the app that reloads the page, so this is for later. Fix: a random start for the numbers. Status: open.
+
+### R34-R9 (low): Daniel is offered for an answer he can't say either
+- `voice.js` `fetchPart`, `why`. Fable in use, no Daniel, an answer in Russian (run): the line blames the missing backup and offers the download, but Daniel speaks English only. Fix: `english` when that was the reason. Status: open.
+
+### R34-R10 (low): very long answers are worked through again at every word
+- `streamread.js`, `keyecho.js`, `instep.js`. In 4-character parts: 0.1 s of work in all for 4,000 characters, 2.1 s for 20,000, 18 s for 60,000 (run, without drawing). Spread over the answer, so only very long ones would stutter. Fix: do it at most every 50 ms or so. Status: open.
+
+### R34-R11 (low): one check was loosened
+- `voices.test.mjs` used to assert that warming up leaves a downloaded voice alone when he isn't using it. That line is gone, and its replacement ("nothing warms him") allows one warm-up and passes on the old code too. By reading, the code is right. Fix: assert zero. The other changed expectations follow what he asked for. Status: open.
+
+### Looked for and not found
+- **Stop, hush, a new question, tool calls, a service dropping out, a voice failing midway:** 900 random evenings (Fable and ElevenLabs): nothing heard twice, dropped or after Stop, no two sounds at once, `onDone` once and never before the sound ended. When the answer is replaced he hears "Let me start again.", as designed.
+- **A request that appears mid-answer:** words already handed over are still said, and a question among them too, so "nothing is said early while something waits" isn't quite true. But a yes then approves nothing: that reply didn't put the request to him.
+- **Who may stream:** the same window check and the same http(s) addresses as `net:fetch`. The page reaches nothing new.
+- **No thinking:** sent only for spoken requests, only to OpenRouter and NVIDIA's own address.
+- **Daniel:** no path to Windows' voice is left, alarms don't use a voice, other downloaded voices speak only in use, his settings aren't written, and a download needs his real press.
+- **The test that failed once** ("after a delete, done or refused"): 33 runs, no failure, and I found no race by reading: a delete waits for the voice process to exit, and the branch doesn't touch `voices/index.js` or `shelf.js`. Most likely the test: it replaces the wait between tries with nothing, so a file Windows holds for a moment fails at once, where the app would wait. That cause is a guess; I couldn't make it happen.
+- **Do the new tests fail on the old code?** 20 of the 28 in `voicelive.test.mjs` do. The other 8 are guards for things that already worked.
+- **Tests run here:** instep, pcmplay, voicelive, netstream, voices: all pass. `keyecho.test.mjs` didn't finish within my time limit here. The branch's CI is green on this commit, the streaming check in the real page included.
+
+**Not verified:** anything by ear; his laptop's real speed with Fable (every number above is simulated); how NVIDIA or OpenRouter really answer the no-thinking setting, and whether Nemotron picks tools worse without it; real streams from any service.
+
+REVIEWED fix-voice-delay 83804c64: 11 open (R34-R1, R2, R3, R4 medium; R5 to R11 low)
+Verdict: **ship after R34-R1, R2 and R4, and after he has chosen about R3.**
