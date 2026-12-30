@@ -26,5 +26,8 @@ For King Anjy. About five minutes. This is the one thing the machines can't test
 | 9 | Me → Permissions: pick a freer level, then go back to yours. Do it once with a chat bubble or your screen dimmer on, if you use one. | It works each time, with no PIN. |
 | 10 | From the phone, approve something the PC asks. Then say yes by voice. | Both count. |
 
+**One PIN page is right:** if it says "Another app with accessibility access is on", an app on your phone that isn't a screen reader could draw over
+Atlas. Atlas's own access doesn't cause it. Android's Settings → Accessibility shows which one it is.
+
 **If Atlas says it "couldn't tell that this was your own hand", or asks for your PIN after your own tap, the check is refusing you.** Then this version doesn't go out,
 and the step number says what to fix.
