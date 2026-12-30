@@ -623,7 +623,10 @@ built.
 - [ ] **Answers as cards** that open beside the Mind (pictures, facts, sources), not only text.
 - [ ] **Show it heard you:** the picture reacts the moment you speak, and reply times are measured.
 - [ ] **Modes you can call by voice** that change the whole look for a while.
-- [ ] **Later:** news and live world map, 3D building by voice, hand gestures.
+- [ ] **Later:** news and live world map, 3D building by voice.
+- [ ] **Later: Atlas sees you through the camera** (King Anjy, 2026-12-30): it follows your movement, understands what's going on,
+  and lets you control things with gestures. Off by default, a clear sign whenever the camera is on, and a gesture never counts as
+  pressing Allow. Not planned for a version yet.
 
 ## 6. The finish line for 1.0: the best on your devices
 
