@@ -57,8 +57,26 @@ class VoiceFixTest {
         assertEquals(reply.replace(" ", ""), now.joinToString("").replace(" ", ""))
     }
 
-    @Test fun theFallbackNoteSaysWhy() {
-        assertTrue(Speech.fallbackNote("Gemini: limit reached").contains("Gemini: limit reached"))
-        assertTrue(Speech.fallbackNote(null).contains("key"))
+    /** King Anjy, 30 December 2026: Android's own voice never speaks again; Daniel is the backup, and silence always says why. */
+    @Test fun aReplyNobodyCouldSaySaysWhy() {
+        val none = VoiceRules.silence(true, false, null, "Gemini: limit reached.")
+        assertEquals("This reply is on the screen only: none of your voices could speak (Gemini: limit reached). Download Daniel, the backup voice, in Me → Voices.", none)
+        assertTrue(VoiceRules.silence(false, true, null, null).contains("only English"))
+        assertEquals("This reply is on the screen only: Daniel, the backup voice, couldn't speak (the phone is too hot).", VoiceRules.silence(true, true, null, "the phone is too hot"))
+        assertTrue(VoiceRules.silence(true, false, "This phone's processor is too old for voices that run on the phone.", null).let { "too old" in it && "Download" !in it })
+    }
+    @Test fun androidsOwnVoiceIsGone() {
+        var dir: java.io.File? = java.io.File(".").absoluteFile
+        while (dir != null && !java.io.File(dir, "app/src/main/java").exists()) dir = dir.parentFile
+        val all = java.io.File(dir!!, "app/src/main/java").walk().filter { it.extension == "kt" }.toList(); assertTrue(all.size > 100)
+        assertEquals(emptyList<String>(), all.filter { "android.speech.tts" in it.readText() }.map { it.name })
+        // he's in Atlas's list, runs on the phone, and only a press downloads him
+        assertTrue(java.io.File(dir, "tools/voices.json").readText().contains("\"${LocalVoice.DANIEL}\""))
+        assertEquals(listOf("VoicesUi.kt"), all.filter { "LocalVoice.download(" in it.readText() }.map { it.name })
+    }
+    @Test fun aLongPieceForAVoiceThatSendsItWholeIsCutUp() {
+        val long = (1..12).joinToString(" ") { "This is sentence number $it of a fairly ordinary spoken reply from Atlas." }
+        for (e in listOf(LocalVoice.BACKUP, LaptopVoice.ID)) { val p = VoiceRules.forEngine(e, long); assertTrue(p.size > 2); assertEquals(long, p.joinToString(" ")) }
+        assertEquals(listOf(long), VoiceRules.forEngine("gemini", long))
     }
 }

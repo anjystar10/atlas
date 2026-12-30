@@ -60,13 +60,13 @@ class SpeakStreamTest {
         override fun gap(ms: Long) { gap = maxOf(gap, ms) }
         override fun done() { dones.incrementAndGet(); over.countDown() }
         override fun cant(rest: String) { this.rest = rest; over.countDown() }
-        fun wait(s: Long = 20) = assertTrue("it never ended", over.await(s, TimeUnit.SECONDS))
+        fun finished(s: Long = 20) = assertTrue("it never ended", over.await(s, TimeUnit.SECONDS))
     }
     private fun bare(s: String) = s.filter { !it.isWhitespace() }
     private inner class Run(kind: SpeakKind = SpeakKind.CLOUD, val voice: Voice1 = Voice1(5, 20, 8)) {
         val out = Loud(); val tell = Heard(); val s = Speaker(kind, Plain::spoken, voice, out, tell)
         val heard get() = out.heard(voice.letterMs)
-        fun over(expect: String) { tell.wait(); assertEquals(bare(expect), bare(heard)); Thread.sleep(80); assertEquals("done comes once", 1, tell.dones.get()); assertEquals(0L, out.leftMs()) }
+        fun over(expect: String) { tell.finished(); assertEquals(bare(expect), bare(heard)); Thread.sleep(80); assertEquals("done comes once", 1, tell.dones.get()); assertEquals(0L, out.leftMs()) }
     }
 
     @Test fun nothingTwiceNothingLost() {
@@ -92,9 +92,9 @@ class SpeakStreamTest {
     }
     @Test fun theAiDropsOut() {
         // the same again: it goes on where it was
-        val a = Run(); a.s.feed("It is five. The"); Thread.sleep(150); a.s.again(); a.s.feed("It is"); a.s.end("It is five. The shop is open."); a.over("It is five. The shop is open.")
+        val a = Run(); a.s.feed("It is five. The"); Thread.sleep(600); a.s.again(); a.s.feed("It is"); a.s.end("It is five. The shop is open."); a.over("It is five. The shop is open.")
         // something else: said so, and all of it
-        val b = Run(); b.s.feed("It is five. The"); Thread.sleep(150); b.s.again(); b.s.feed("Five sharp. The"); b.s.end("Five sharp. The shop is open."); b.over("It is five. Let me start again. Five sharp. The shop is open.")
+        val b = Run(); b.s.feed("It is five. The"); Thread.sleep(600); b.s.again(); b.s.feed("Five sharp. The"); b.s.end("Five sharp. The shop is open."); b.over("It is five. Let me start again. Five sharp. The shop is open.")
         // before any of it was heard: he never knows
         val c = Run(voice = Voice1(5, 400, 8)); c.s.feed("It is five. The"); Thread.sleep(100); c.s.again(); c.s.end("Five sharp."); c.over("Five sharp.")
     }
@@ -106,10 +106,16 @@ class SpeakStreamTest {
     }
     @Test fun noVoiceCanGoOn() {
         val r = Run(voice = Voice1(5, 10, 8) { t, _ -> if (t.contains("Three")) 0 else -1 })
-        r.s.feed("One. "); Thread.sleep(60); r.s.end("One. Two. Three. Four."); r.tell.wait()
+        r.s.feed("One. "); Thread.sleep(600); r.s.end("One. Two. Three. Four."); r.tell.finished()
         assertEquals(0, r.tell.dones.get()); assertEquals("One.Two.Three.Four.", bare(r.heard + r.tell.rest))
-        assertEquals("and then five", "One two, and then five".substring(Speaker.resume("One two, and then five", 14)))
-        assertEquals(0, Speaker.resume("One two three", 8))
+        assertEquals(0, Speaker.resume("One two, and then five.", 14)); assertEquals("Two three.", "One. Two three.".substring(Speaker.resume("One. Two three.", 9)))
+        assertEquals("it was five.", "The meeting was moved to ten because of the rain; it was five.".let { it.substring(Speaker.resume(it, 58)) })
+    }
+    @Test fun aShortOpenerTakesTheNextSentenceWithIt() {
+        val r = Run(); r.s.feed("Sure. "); Thread.sleep(150); r.s.feed("Sure. I moved it to four. Then"); Thread.sleep(100); r.s.end("Sure. I moved it to four. Then we can talk."); r.over("Sure. I moved it to four. Then we can talk.")
+        assertEquals("Sure. I moved it to four.", r.voice.asked[0])
+        // but it doesn't wait long for it
+        val t0 = now(); val s = Run(); s.s.feed("Sure. "); Thread.sleep(900); assertEquals("Sure.", s.voice.asked.single()); assertTrue(s.out.firstAt - t0 < 700); s.s.end("Sure."); s.over("Sure.")
     }
     @Test fun fewRequests() {
         // Gemini allows few: a short reply that is all there a moment after its first sentence is one request, as before
@@ -161,7 +167,7 @@ class SpeakStreamTest {
     }
     private fun after(answer: String, kind: SpeakKind, whole: Boolean = false): Times {
         val t0 = now(); val r = Run(kind, Voice1(66, FIRST, FASTER, whole)); var words = 0L
-        write(answer) { if (words == 0L) words = now(); r.s.feed(it) }; r.s.end(answer); r.tell.wait(120)
+        write(answer) { if (words == 0L) words = now(); r.s.feed(it) }; r.s.end(answer); r.tell.finished(120)
         assertEquals(bare(answer), bare(r.heard)); assertEquals(1, r.tell.dones.get())
         return Times(words - t0, r.tell.words - t0, r.tell.audio - t0, r.out.firstAt - t0, maxOf(r.out.gap, r.tell.gap), r.voice.asked.size)
     }

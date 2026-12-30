@@ -5,8 +5,6 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
 import org.json.JSONArray
@@ -16,8 +14,9 @@ import java.util.Locale
 
 /**
  * Atlas's voice. A voice downloaded to this phone, if the user chose one ([LocalVoice]). Else a natural,
- * human-sounding voice when there is a key for one, in this order: Atlas's own voice designed on ElevenLabs, then Gemini's speech model (Atlas's voice designed there), then OpenAI's, else the best voice
- * installed on the phone. Every one of them gets the same "AI system" finish ([AudioFinish]) unless it's switched off
+ * human-sounding voice when there is a key for one, in this order: Atlas's own voice designed on ElevenLabs, then Gemini's speech model (Atlas's voice designed there), then OpenAI's. When none
+ * of them can speak, Daniel does ([LocalVoice.backup], once he's downloaded); without him the reply is on the screen only, and
+ * Atlas says why. Android's own voice is never used (King Anjy, 30 December 2026). Every one of them gets the same "AI system" finish ([AudioFinish]) unless it's switched off
  * in Me → Voice. Speaking is cut off when Atlas starts listening.
  */
 object Voice {
@@ -25,31 +24,19 @@ object Voice {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var gen = 0
     private var player: MediaPlayer? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var pending: Triple<String, Int, (() -> Unit)?>? = null
     /** Why the natural voice last failed (shown in Me), or null. */
     @Volatile var lastProblem: String? = null; private set
-    /** Who actually spoke last, for Me → Voice ("Atlas (Gemini)", "the phone's voice"). */
+    /** Who actually spoke last, for Me → Voice ("Atlas (Gemini)", "Daniel (the backup voice…)"). */
     @Volatile var lastSpoke: String? = null; private set
     /** True while Atlas's voice is actually playing (the Atlas Mind moves with it). */
     @Volatile var speaking = false; private set
     /** What each voice did last time it was asked ("worked 14:02" / "failed 14:02: …"), for Me → Voice. */
     val engineState = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun stamp() = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date())
-    /** When the "the phone's voice spoke instead" note was last shown (once every few hours, not every reply). */
-    @Volatile private var notedAt = 0L
-    /**
-     * Says once (every few hours) that the phone's voice is speaking instead of a natural one, and why: before, a natural
-     * voice that failed every time was silently replaced by the phone's robotic one, so nothing ever seemed to change.
-     */
-    private fun noteFallback(app: Context) {
-        if (noteLocal(app, "the phone's voice")) return
-        if (!natural(app) || System.currentTimeMillis() - notedAt < 3 * 60 * 60_000L) return
-        notedAt = System.currentTimeMillis()
-        val msg = Speech.fallbackNote(lastProblem)
-        Log.w(TAG, "fallback to the phone's voice: ${lastProblem ?: "no natural voice"}")
-        main.post { try { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
+    /** No voice said it: the reply stays on the screen, and one line says why. Each time, so silence is never a riddle. */
+    private fun noteSilent(app: Context, why: String) {
+        lastSpoke = null; Log.w(TAG, "nothing could be said: $why"); LocalVoice.wanted(app)
+        main.post { try { android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
     }
 
     @Volatile private var localNotedAt = 0L
@@ -99,7 +86,7 @@ object Voice {
     )
 
     fun natural(ctx: Context) = Store.getFlag(ctx, "voice_natural", true)
-    /** His own hand on the switch. Off means the phone's own voice, so a downloaded one stops being used too. */
+    /** His own hand on the switch. Off means Daniel, the backup voice, so another downloaded one stops being used too. */
     fun setNatural(ctx: Context, on: Boolean) { Store.setFlag(ctx, "voice_natural", on); if (!on) LocalVoice.use(ctx, null) }
     /** The "AI system" finish on every spoken reply (on unless switched off in Me → Voice). */
     fun finish(ctx: Context) = Store.getFlag(ctx, "voice_finish", true)
@@ -114,7 +101,7 @@ object Voice {
 
     /** The natural voices, best first (Atlas Voice from the laptop when it's linked and running it). */
     val ENGINES = VoiceRules.ENGINES
-    fun engineName(eng: String?) = when (eng) { LocalVoice.ID -> "on this phone"; LaptopVoice.ID -> "Atlas Voice (laptop)"; ElevenLabs.ID -> "ElevenLabs"; "gemini" -> "Gemini"; "openai" -> "OpenAI"; else -> "the phone" }
+    fun engineName(eng: String?) = when (eng) { LocalVoice.ID -> "on this phone"; LocalVoice.BACKUP -> "the backup voice, on this phone"; LaptopVoice.ID -> "Atlas Voice (laptop)"; ElevenLabs.ID -> "ElevenLabs"; "openai" -> "OpenAI"; else -> "Gemini" }
     /**
      * The voices that can speak now, best first: the one on this phone if he uses one, and the services (none when Natural Voice is off). His own
      * settings are never changed by a voice on the phone, so when it can't speak, or he stops using it, everything is as he had it.
@@ -123,7 +110,7 @@ object Voice {
         if (!natural(ctx)) emptyList() else (ENGINES - LocalVoice.ID).filter { if (it == LaptopVoice.ID) LaptopVoice.available(ctx) else Providers.key(ctx, it) != null }
     /**
      * Which natural voice speaks: the one on this phone if the user pressed Use on it; else Atlas Voice from the laptop whenever it can (unless another voice was picked while it
-     * was there), else the one chosen in Me → Voice if it can speak, else the best that can; null: the phone's voice.
+     * was there), else the one chosen in Me → Voice if it can speak, else the best that can; null: only Daniel, the backup, is left.
      */
     fun engine(ctx: Context): String? = VoiceRules.pick(engines(ctx), Store.getString(ctx, "voice_engine"), Store.getFlag(ctx, "voice_laptop_off", false))
     /** The same without the voice on this phone: who speaks for it when it can't. */
@@ -136,17 +123,18 @@ object Voice {
     }
     private fun list(engine: String?) = when (engine) { LaptopVoice.ID -> laptopChoices; "openai" -> openAiChoices; ElevenLabs.ID -> elevenChoices; else -> geminiChoices }
     fun current(ctx: Context, engine: String? = engine(ctx)): Choice {
+        if (engine == LocalVoice.BACKUP) return Choice("daniel", "Daniel", "British, clear and even", "", "")
         if (engine == LocalVoice.ID) LocalVoice.used(ctx).let { return Choice(it?.id ?: "", it?.name ?: "a voice on this phone", it?.about ?: "", "", "") }
         val id = Store.getString(ctx, "voice_${engine ?: "gemini"}")?.lowercase()
         return list(engine).firstOrNull { it.id == id } ?: list(engine).first()
     }
-    fun currentLabel(ctx: Context): String = engine(ctx)?.let { current(ctx, it).label } ?: "the phone's voice"
+    fun currentLabel(ctx: Context): String = engine(ctx)?.let { current(ctx, it).label } ?: "Daniel (the backup voice)"
     fun choices(ctx: Context): List<String> = if (engine(ctx) == LocalVoice.ID) listOf(currentLabel(ctx)) else list(engine(ctx)).map { it.label }
     fun setChoice(ctx: Context, engine: String, id: String) = Store.putString(ctx, "voice_$engine", id)
 
     /** Picks a voice by name (for Atlas's own settings). */
     fun choose(ctx: Context, name: String): String {
-        val eng = engine(ctx) ?: return "Natural voices need an ElevenLabs, Gemini or OpenAI key (Me); until then I use the phone's voice."
+        val eng = engine(ctx) ?: return "Natural voices need an ElevenLabs, Gemini or OpenAI key (Me); until then Daniel, the backup voice, speaks."
         if (eng == LocalVoice.ID) return "I speak with ${currentLabel(ctx)}, a voice on this phone. Only you can change that, in Me → Voices."
         val n = name.trim().lowercase()
         val c = list(eng).firstOrNull { it.id == n || it.label.lowercase() == n } ?: list(eng).firstOrNull { n.contains(it.id) }
@@ -187,13 +175,17 @@ object Voice {
         private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
         /** Which voice says it. (One on the phone speaks only English: another language goes to the voices that know it.) */
-        private fun voiceFor(words: String) = only ?: engine(app).let { if (it == LocalVoice.ID && !VoiceRules.english(words, Hear.lastLanguage)) other(app) else it }
+        private fun voiceFor(words: String): String? {
+            only?.let { return it }
+            val english = VoiceRules.english(words, Hear.lastLanguage)
+            return engine(app).let { if (it == LocalVoice.ID && !english) other(app) else it } ?: LocalVoice.BACKUP.takeIf { english && LocalVoice.backup(app) != null }
+        }
         private fun start(e: String): Speaker {
             hush()
             synchronized(Voice) { mine = ++gen; now = this }
             begin(app); eng = e
             if (e == LaptopVoice.ID) { Link.init(app); link.set(true); Link.setActive(true) }   // the line stays open for the whole reply, not once for each piece
-            val ear: (String) -> String = if (e == LocalVoice.ID) ({ t -> Voice.clean(VoiceNumbers.keepSigns(t)) }) else ({ t -> Voice.clean(t) })
+            val ear: (String) -> String = if (onPhone(e)) ({ t -> Voice.clean(VoiceNumbers.keepSigns(t)) }) else ({ t -> Voice.clean(t) })
             return Speaker(SpeakKind.of(e), ear, ::make, SpeechOut(speechAttrs), Told()).also { speaker = it; if (dead) it.stop() }
         }
         private fun letGo() { if (link.getAndSet(false)) Link.setActive(false) }
@@ -204,7 +196,7 @@ object Voice {
             times?.words(); written = raw
             (speaker ?: run {
                 val m = InStep.settled(raw, clause = true).lastOrNull() ?: return
-                start(voiceFor(m.text) ?: return)   // no natural voice: the phone's own says it once it's whole
+                start(voiceFor(m.text) ?: return)   // no voice at all: that is said once, when the reply is whole
             }).feed(raw)
         }
         @Synchronized fun close(raw: String) {
@@ -215,7 +207,7 @@ object Voice {
         @Synchronized fun again() { if (!dead) speaker?.again() }
         @Synchronized fun line(text: String) {
             if (dead || clean(text).isEmpty()) return
-            val e = eng ?: voiceFor(clean(text)) ?: run { speak(app, text); return }
+            val e = eng ?: voiceFor(clean(text)) ?: return   // (the reply itself will say that nothing can speak)
             (speaker ?: start(e)).line(text)
         }
         @Synchronized fun end(text: String, done: (() -> Unit)?) {
@@ -225,7 +217,7 @@ object Voice {
             if (speaker == null) {
                 if (say.isEmpty()) { hush(); done?.let { main.post(it) }; return }
                 val e = voiceFor(say)
-                if (e == null) { hush(); synchronized(Voice) { mine = ++gen }; begin(app); noteFallback(app); main.post { if (mine == gen) system(app, say, mine, ::over) }; return }
+                if (e == null) { hush(); synchronized(Voice) { mine = ++gen; now = this }; noteSilent(app, silence(say, null)); later { over() }; return }
                 start(e)
             }
             speaker!!.end(text)
@@ -254,6 +246,9 @@ object Voice {
         }
         private val tick = object : Runnable { override fun run() { if (!dead && !done && speaking && mine == gen) { Conversation.voiceMoved(); main.postDelayed(this, 100) } } }
 
+        /** Why [words] weren't said. */
+        private fun silence(words: String, problem: String?) = VoiceRules.silence(VoiceRules.english(words, Hear.lastLanguage), LocalVoice.backup(app) != null, LocalVoice.unfit(app), problem)
+        @Volatile private var backupProblem: String? = null
         private fun over() { done = true; times?.let { VoiceTimes.keep(app, it) }; Conversation.voiceMoved(); letGo(); ended(app, mine); onDone?.also { onDone = null }?.invoke() }
         private fun later(f: () -> Unit) { main.post { if (mine == gen && !dead) f() } }
 
@@ -265,23 +260,29 @@ object Voice {
             override fun sound() { times?.sound(); later { speaking = true; main.removeCallbacks(tick); tick.run() } }
             override fun quiet() = later { ended(app, mine) }
             override fun done() = later { over() }
-            override fun cant(rest: String) = later { noteFallback(app); system(app, rest, mine, ::over) }   // the phone's own voice says the rest
+            override fun cant(rest: String) = later { noteSilent(app, silence(rest, backupProblem ?: lastProblem)); over() }
         }
 
         /** One piece spoken: the chosen voice first; if it fails, the next natural voice there's a key for. A voice that failed isn't asked again in this reply. */
         private fun make(text: String, before: String?, after: String?, sink: Speaker.Sink) {
             val chosen = eng!!; var rest = text; var why: String? = null
-            for (e in (listOf(chosen) + if (only != null) emptyList() else listOfNotNull(other(app)) + engines(app)).distinct()) {
+            for (e in (listOf(chosen) + if (only != null) emptyList() else listOfNotNull(other(app)) + engines(app) + LocalVoice.BACKUP).distinct()) {
                 if (sink.gone) return
+                if (e == LocalVoice.BACKUP && (LocalVoice.backup(app) == null || !VoiceRules.english(rest, Hear.lastLanguage))) continue
                 if (e in failed || (e == LocalVoice.ID && (chosen != e || !LocalVoice.available(app) || !VoiceRules.english(rest, null)))) continue   // it can't keep up, or it isn't its language
                 var got = 0L
                 try {
-                    sound(app, e, rest, before, after) { rate, pcm ->
-                        if (sink.gone) throw InterruptedException("stopped")
-                        val sp = Speech.rate(speed(app)) * (if (e == LaptopVoice.ID) LaptopVoice.PACE else 1f)   // cloned replies come out brisker than the designed voice
-                        got += pcm.size / 2 * 1000L / rate; sink.sound(rate, sp, pcm)
+                    val parts = VoiceRules.forEngine(e, rest)
+                    for ((i, part) in parts.withIndex()) {
+                        got = 0L
+                        sound(app, e, part, parts.getOrNull(i - 1) ?: before, parts.getOrNull(i + 1) ?: after) { rate, pcm ->
+                            if (sink.gone) throw InterruptedException("stopped")
+                            val sp = Speech.rate(speed(app)) * (if (e == LaptopVoice.ID) LaptopVoice.PACE else 1f)   // cloned replies come out brisker than the designed voice
+                            got += pcm.size / 2 * 1000L / rate; sink.sound(rate, sp, pcm)
+                        }
+                        if (got < 5) throw IllegalStateException("${engineName(e)} sent no audio")
+                        if (i < parts.lastIndex) rest = parts.drop(i + 1).joinToString(" ")
                     }
-                    if (got < 5) throw IllegalStateException("${engineName(e)} sent no audio")
                     if (e == chosen) lastProblem = null else if (chosen == LocalVoice.ID) noteLocal(app, engineName(e))
                     lastSpoke = "${current(app, e).label} (${engineName(e)})"; engineState[e] = "worked ${stamp()}"
                     return
@@ -290,6 +291,7 @@ object Voice {
                     Log.w(TAG, "natural voice failed ($e)", ex)
                     why = "${engineName(e)}: ${ex.message ?: ex.javaClass.simpleName}"; lastProblem = why
                     engineState[e] = "failed ${stamp()}: ${ex.message ?: ex.javaClass.simpleName}"; failed.add(e)
+                    if (e == LocalVoice.BACKUP) backupProblem = ex.message ?: ex.javaClass.simpleName else LocalVoice.needed(app)   // Daniel gets ready: he may be next
                     if (got > 300) rest = rest.substring(Speaker.resume(rest, (got / 66).toInt())).trim()   // it broke off part-way: the next one goes on from there
                     if (rest.isEmpty()) return
                 }
@@ -298,6 +300,7 @@ object Voice {
         }
     }
 
+    private fun onPhone(e: String) = e == LocalVoice.ID || e == LocalVoice.BACKUP
     /** No sound this long after the words came: they're shown without it. */
     private const val HOLD_MS = 2_500L
     /** The end of the word [at] falls in. */
@@ -322,7 +325,7 @@ object Voice {
     }
 
     /** How a reply is cut up for [eng]: a voice on this phone makes smaller pieces, since it makes them itself. */
-    private fun pieces(eng: String, say: String) = if (eng == LocalVoice.ID) VoiceRules.pieces(say) else Speech.chunks(say, Speech.NATURAL_FIRST, Speech.NATURAL_REST)
+    private fun pieces(eng: String, say: String) = if (onPhone(eng)) VoiceRules.pieces(say) else Speech.chunks(say, Speech.NATURAL_FIRST, Speech.NATURAL_REST)
 
     /**
      * A voice memo: [text] spoken in the chosen natural voice into one audio file in [dir] (WAV from Gemini, MP3 from
@@ -333,7 +336,7 @@ object Voice {
         val say = clean(text)
         if (say.isEmpty()) return null
         dir.mkdirs()
-        val eng = engine(app).let { if (it == LocalVoice.ID && !(LocalVoice.mayMakeFiles(app) && VoiceRules.english(say, Hear.lastLanguage))) other(app) else it } ?: return null
+        val eng = engine(app).let { if (it == LocalVoice.ID && !(LocalVoice.mayMakeFiles(app) && VoiceRules.english(say, Hear.lastLanguage))) other(app) else it } ?: LocalVoice.BACKUP.takeIf { LocalVoice.backup(app) != null && LocalVoice.mayMakeFiles(app) && VoiceRules.english(say, Hear.lastLanguage) } ?: return null
         // spoken in pieces (the voice services take a few hundred words at a time), joined into one WAV with the finish
         val pcm = java.io.ByteArrayOutputStream()
         var rate = 24000
@@ -366,20 +369,19 @@ object Voice {
     }
 
     /**
-     * Me → Voice → Test Each Voice: each natural voice says a line in turn (or says exactly why it can't), then the
-     * phone's own voice. [onDone] gets one line per voice. The way to see, in seconds, which voice really speaks.
+     * Me → Voice → Test Each Voice: each natural voice says a line in turn (or says exactly why it can't), then
+     * Daniel, the backup. [onDone] gets one line per voice. The way to see, in seconds, which voice really speaks.
      */
     fun testAll(ctx: Context, onDone: (String) -> Unit) {
         val app = ctx.applicationContext
         hush()
         val mine = ++gen
         begin(app)
-        val list = ENGINES
+        val list = ENGINES + LocalVoice.BACKUP
         val lines = mutableListOf<String>()
         fun step(i: Int) {
             if (mine != gen) return
             if (i >= list.size) {
-                lines.add("The phone's voice: always there (the fallback when the others fail)" + if (!natural(app)) ". Natural Voice is off, so it speaks every reply." else "")
                 ended(app, mine)
                 main.post { onDone(lines.joinToString("\n")) }
                 return
@@ -387,6 +389,7 @@ object Voice {
             val e = list[i]
             val missing = when {
                 e == LocalVoice.ID -> if (LocalVoice.available(app)) null else LocalVoice.problem ?: "none in use (Me → Voices)"
+                e == LocalVoice.BACKUP -> if (LocalVoice.backup(app) != null) null else LocalVoice.unfit(app) ?: "Daniel isn't downloaded (Me → Voices)"
                 e == LaptopVoice.ID -> if (LaptopVoice.available(app)) null else "not running (set it up on the laptop: Me → Voice)"
                 Providers.keys(app, e).none { !it.bad } -> "no key added"
                 else -> null
@@ -421,8 +424,6 @@ object Voice {
         try { player?.stop() } catch (_: Exception) {}
         try { player?.release() } catch (_: Exception) {}
         player = null
-        try { tts?.stop() } catch (_: Exception) {}
-        main.post { doneFor.keys.removeAll { !it.startsWith("atlas-$gen-") } }
         focusCtx?.let { focus(it, false) }
     }
 
@@ -460,6 +461,7 @@ object Voice {
     /** One piece of speech from [eng] as (sample rate, 16-bit mono PCM). Blocking (network). */
     private fun rawSpeech(ctx: Context, eng: String, text: String, before: String?, after: String?): Pair<Int, ByteArray> = when (eng) {
         LocalVoice.ID -> LocalVoice.speech(ctx, text, before == null)
+        LocalVoice.BACKUP -> LocalVoice.speech(ctx, text, before == null, LocalVoice.backup(ctx) ?: throw IllegalStateException("Daniel isn't downloaded"))
         LaptopVoice.ID -> LaptopVoice.speech(ctx, text, Hear.lastLanguage)
         ElevenLabs.ID -> ElevenLabs.RATE to elevenSpeech(ctx, text, before, after)
         "openai" -> 24000 to openAiSpeech(ctx, text)
@@ -673,7 +675,7 @@ object Voice {
 
     // ---- OpenAI's speech endpoint, returns raw 24 kHz 16-bit PCM ("pcm" format) ----
     // (OpenAI has marked gpt-4o-mini-tts for shutdown on 6 January 2027, pointing to its Realtime API instead; until then this
-    // endpoint works. If it starts failing, the phone's voice takes over by itself and Me says why.)
+    // endpoint works. Once it fails, the next voice takes over by itself and Me says why.)
     private fun openAiSpeech(ctx: Context, text: String): ByteArray {
         val key = Providers.key(ctx, "openai")!!
         val c = current(ctx, "openai")
@@ -687,142 +689,5 @@ object Voice {
             if (con.responseCode !in 200..299) throw IllegalStateException(Providers.explain("OpenAI voice", con.responseCode, con.errorStream?.use { String(it.readBytes()) } ?: "", listOf(key)))
             return con.inputStream.use { it.readBytes() }
         } finally { con.disconnect() }
-    }
-
-    // ---- the phone's own voice: the best quality English voice installed ----
-    private fun system(ctx: Context, text: String, mine: Int, onDone: (() -> Unit)?) {
-        val t = tts
-        if (t == null || !ttsReady) {
-            pending = Triple(text, mine, onDone)
-            if (t == null) tts = TextToSpeech(ctx) { st ->
-                ttsReady = st == TextToSpeech.SUCCESS
-                if (ttsReady) { pickVoice(ctx); listen() } else { lastProblem = "the phone has no working voice installed"; tts = null }
-                main.post { pending?.let { (p, m, d) -> pending = null; if (m == gen) { if (ttsReady) say(ctx, p, m, d) else d?.invoke() } } }
-            }
-            return
-        }
-        say(ctx, text, mine, onDone)
-    }
-
-    private val doneFor = mutableMapOf<String, () -> Unit>()
-
-    private fun listen() {
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            // "synth-…": a piece being made into a file for the finish (it plays later, through [play])
-            override fun onStart(id: String?) { if (id?.startsWith("synth-") != true) speaking = true }
-            override fun onDone(id: String?) { main.post { doneFor.remove(id)?.let { if (id?.startsWith("synth-") != true) speaking = false; it() } } }
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) { onDone(id) }
-            override fun onError(id: String?, errorCode: Int) { onDone(id) }
-            override fun onStop(id: String?, interrupted: Boolean) { if (id?.startsWith("synth-") != true) speaking = false }
-        })
-    }
-
-    private fun say(ctx: Context, text: String, mine: Int, onDone: (() -> Unit)?) =
-        if (finish(ctx)) sayFinished(ctx, text, mine, onDone) else sayPlain(ctx, text, mine, onDone)
-
-    /**
-     * The phone's voice with the finish: each piece is made into a file first (a short first piece, so it starts
-     * quickly; the next is made while one plays), finished, then played like the natural voices. If the phone's voice
-     * can't make files, or makes a kind the finish can't read, it simply speaks the rest as it is.
-     */
-    private fun sayFinished(ctx: Context, text: String, mine: Int, onDone: (() -> Unit)?) {
-        phoneLanguage(ctx)
-        val t = tts ?: run { sayPlain(ctx, text, mine, onDone); return }
-        val app = ctx.applicationContext
-        val parts = Speech.chunks(text)
-        val got = arrayOfNulls<Any>(parts.size)      // a File, or FAILED
-        var next = 0
-        var playing = false
-        var fellBack = false
-        lateinit var pump: () -> Unit
-        val rest = {
-            if (!fellBack) { fellBack = true; got.forEach { (it as? File)?.delete() }; sayPlain(app, parts.drop(next).joinToString(" "), mine, onDone) }
-        }
-        fun synth(i: Int) {
-            if (mine != gen || i >= parts.size) return
-            val raw = File(app.cacheDir, "speech-phone-${System.nanoTime()}.wav")
-            val id = "synth-$mine-$i"
-            doneFor[id] = {
-                Thread {
-                    val f = try {
-                        val b = raw.readBytes()
-                        val pcm = Speech.wavPcm16Mono(b)
-                        when {
-                            pcm == null && b.size > 200 -> File(app.cacheDir, "speech-${System.nanoTime()}.wav").apply { writeBytes(b) }   // as it is
-                            pcm == null || pcm.second.size < 200 -> null
-                            else -> File(app.cacheDir, "speech-${System.nanoTime()}.wav").apply { writeBytes(wav(AudioFinish.apply(pcm.second, pcm.first), pcm.first)) }
-                        }
-                    } catch (e: Exception) { Log.w(TAG, "phone voice finish", e); null } finally { raw.delete() }
-                    main.post {
-                        if (mine != gen || fellBack) { f?.delete(); return@post }
-                        got[i] = f ?: FAILED
-                        if (f != null) synth(i + 1)
-                        pump()
-                    }
-                }.start()
-            }
-            try {
-                t.setSpeechRate(1f)   // the player sets the speed, as for the natural voices
-                if (t.synthesizeToFile(parts[i], android.os.Bundle(), raw, id) != TextToSpeech.SUCCESS) { doneFor.remove(id); got[i] = FAILED; pump() }
-            } catch (e: Exception) { Log.w(TAG, "phone voice to file", e); doneFor.remove(id); got[i] = FAILED; pump() }
-        }
-        pump = pump@{
-            if (playing || fellBack || mine != gen || next >= parts.size) return@pump
-            val r = got[next] ?: return@pump
-            if (r !is File) { rest(); return@pump }
-            playing = true
-            play(app, r, mine, onEnd = { playing = false; got[next] = null; next++; if (next >= parts.size) { speaking = false; if (mine == gen) onDone?.invoke() } else pump() },
-                fallback = { playing = false; rest() })
-        }
-        if (lastSpoke?.startsWith("the phone's voice") != true) lastSpoke = "the phone's voice"
-        Log.i(TAG, "speaking with the phone's voice (natural voice: ${lastProblem ?: if (engine(ctx) == null) "none available" else "failed"})")
-        synth(0)
-    }
-
-    private val FAILED = Any()
-    /** The language the phone's voice is set to (null: its best English voice, see [pickVoice]). */
-    private var phoneLang: String? = null
-    /** The phone's voice speaks the language the user last spoke in, when the phone has that language; else English. */
-    private fun phoneLanguage(ctx: Context) {
-        val t = tts ?: return
-        val want = Hear.lastLanguage?.takeIf { it != "en" }
-        if (want == phoneLang) return
-        try {
-            if (want != null && t.isLanguageAvailable(Locale(want)) >= TextToSpeech.LANG_AVAILABLE) { t.setLanguage(Locale(want)); phoneLang = want }
-            else if (phoneLang != null) { phoneLang = null; pickVoice(ctx) }
-        } catch (e: Exception) { Log.w(TAG, "phone voice language", e) }
-    }
-
-    /** The phone's voice takes a limited length at a time, so a long reply is queued in pieces; [onDone] follows the last. */
-    private fun sayPlain(ctx: Context, text: String, mine: Int, onDone: (() -> Unit)?) {
-        phoneLanguage(ctx)
-        val t = tts
-        val fail = { speaking = false; onDone?.let { main.post { if (mine == gen) it() } }; Unit }
-        if (t == null) { fail(); return }
-        try {
-            t.setSpeechRate(Speech.rate(speed(ctx)))
-            val max = (TextToSpeech.getMaxSpeechInputLength() - 200).coerceIn(400, 1500)
-            val parts = Speech.chunks(text, first = max, rest = max)
-            parts.forEachIndexed { i, p ->
-                val id = "atlas-$mine-$i"
-                if (i == parts.lastIndex && onDone != null) doneFor[id] = { if (mine == gen) onDone() }
-                if (t.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { doneFor.remove(id); fail(); return }
-            }
-            if (lastSpoke?.startsWith("the phone's voice") != true) lastSpoke = "the phone's voice"
-        } catch (e: Exception) { Log.w(TAG, "phone voice", e); fail() }
-    }
-
-    private fun pickVoice(ctx: Context) {
-        val t = tts ?: return
-        try {
-            // the phone's best English voice, preferring a British one for Atlas
-            val voices = t.voices?.filter { it.locale.language == "en" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) } ?: return
-            // British first (as long as it isn't a rough-quality voice), then a man's voice where the phone's voice
-            // engine names them (Google's British male voices), then quality; needing the network counts against
-            val best = voices.maxWithOrNull(compareBy({ it.locale.country == "GB" && it.quality >= android.speech.tts.Voice.QUALITY_NORMAL },
-                { Speech.britishMale(it.name) }, { it.quality }, { if (it.isNetworkConnectionRequired) 0 else 1 }, { -it.latency }))
-            if (best != null) { t.voice = best; lastSpoke = "the phone's voice (${best.locale.displayCountry})" }
-            t.setPitch(0.94f)   // a touch lower and calmer
-        } catch (e: Exception) { Log.w(TAG, "voice choice", e) }
     }
 }

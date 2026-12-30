@@ -16,7 +16,7 @@ class InStepTest {
     private fun JSONArray.items() = (0 until length()).map { getJSONObject(it) }
 
     @Test fun whatMayBeSaid() {
-        assertEquals(cases.getString("again"), InStep.AGAIN); assertEquals(cases.getInt("clauseAfter"), InStep.CLAUSE_AFTER); assertEquals(cases.getInt("clauseLeast"), InStep.CLAUSE_LEAST)
+        assertEquals(cases.getString("again"), InStep.AGAIN); assertEquals(cases.getInt("clauseAfter"), InStep.CLAUSE_AFTER); assertEquals(cases.getInt("opener"), InStep.OPENER); assertEquals(cases.getLong("openerWaitMs"), InStep.OPENER_WAIT_MS)
         val list = cases.getJSONArray("settled").items(); assertTrue(list.size > 30)
         val wrong = list.mapNotNull { c -> val got = InStep.settled(c.getString("raw"), c.getBoolean("clause")).lastOrNull()?.text ?: ""; if (got == c.getString("say")) null else "${c.getString("raw")} -> $got" }
         assertEquals(emptyList<String>(), wrong)
@@ -24,6 +24,26 @@ class InStepTest {
     @Test fun whatMayBeShown() {
         val wrong = cases.getJSONArray("shown").items().mapNotNull { c -> val got = InStep.showable(c.getString("raw")); if (got == c.getString("show")) null else "${c.getString("raw")} -> $got" }
         assertEquals(emptyList<String>(), wrong)
+    }
+    @Test fun whereASentenceMayBeCut() {
+        fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
+        for (c in cases.getJSONArray("pauses").items()) { val s = c.getString("s"); val at = listOf(0) + Pauses.strong(s) + s.length; assertEquals(strings(c.getJSONArray("pieces")), at.zipWithNext { a, b -> s.substring(a, b).trim() }) }
+        for (c in cases.getJSONArray("split").items()) assertEquals(strings(c.getJSONArray("out")), Speech.sentences(c.getString("s")))
+    }
+    /** What a voice makes its tune from gets through, all the way to the sounds of a voice on the phone. */
+    @Test fun questionsAndWondersReachTheVoice() {
+        for (c in cases.getJSONArray("said").items()) assertEquals(c.getString("said"), Plain.spoken(c.getString("t")))
+        for (t in listOf("Really?", "Stop!", "Wait… what?", "He asked “why?”")) for (m in "?!…") assertEquals("$t $m", t.count { it == m }, VoiceNumbers.words(Plain.spoken(t)).count { it == m })
+    }
+    @Test fun noPieceOfAnyVoiceEndsInTheMiddleOfASentence() {
+        val asked = cases.getJSONArray("pauses").items().map { it.getString("s") }
+        val answer = "Sure. " + asked.joinToString(" ") + " Do you want the blue one, the green one, or the red one that Ada liked? It isn't the price that worries me, but the time."
+        val ends = Speech.sentences(answer).toSet()
+        for (k in listOf(SpeakKind.CLOUD, SpeakKind.GEMINI, SpeakKind.WHOLE, SpeakKind.LAPTOP, SpeakKind.PHONE)) {
+            val s = InStep.Script(); s.end(answer); val got = mutableListOf<String>()
+            while (true) got.add((s.take(if (got.isEmpty()) k.first else k.rest, k.rest, k.whole, if (got.isEmpty()) k.opening else k.next) ?: break).text)
+            assertEquals(answer, got.joinToString(" ")); for (p in got) assertTrue(p, Speech.sentences(p).all { it in ends })
+        }
     }
     @Test fun scripts() {
         for (c in cases.getJSONArray("scripts").items()) {
@@ -65,7 +85,7 @@ class InStepTest {
         val s = InStep.Script(); s.feed("Let me look. I will "); s.take(900); s.close("Let me look. I will open it.", keep = false)
         assertEquals("", s.left); s.end("It is five."); assertEquals("It is five.", s.take(900)?.text)
         // but never half a sentence
-        val t = InStep.Script(); val long = "I am going to look at your calendar for tomorrow, then at the weather in the town where the first of the meetings is, and tell you"
-        t.feed("$long "); assertTrue(t.take(900)!!.text.endsWith(",")); t.close("$long. Another one.", keep = false)
-        assertTrue(t.left, t.left.endsWith("tell you.")); }
+        val t = InStep.Script(); val long = "I am going to look at your calendar for tomorrow and at the weather in the town where the first of the meetings is; the second one is here, so the road will be the same as always and there is nothing to look up for it"
+        t.feed("$long "); assertTrue(t.take(900)!!.text.endsWith(";")); t.close("$long. Another one.", keep = false)
+        assertTrue(t.left, t.left.endsWith("look up for it.")); }
 }

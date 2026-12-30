@@ -16,7 +16,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -954,6 +953,7 @@ class MainActivity : Activity() {
         AvatarService.setAppInFront(this, true)
         if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
+        LocalVoice.onOffer = { if (resumedNow && !isDestroyed) offerDaniel() }; body.postDelayed({ if (resumedNow && !isDestroyed) offerDaniel() }, 600)
         Conversation.listen(onChat)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
         Sync.listen(onSync); Sync.syncSoon(this, 500); Sync.setForeground(this, true)
@@ -975,7 +975,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         ticker.removeCallbacks(tick); returnedFromSystem = true
         pausedAt = System.currentTimeMillis()
-        resumedNow = false
+        resumedNow = false; LocalVoice.onOffer = null
         PermissionCenter.atlasInFront = false   // >>> background first
         Connections.asker = null   // >>> connections: nothing on screen to ask with
         Trading.asker = null   // >>> trading
@@ -2668,12 +2668,12 @@ class MainActivity : Activity() {
         val eng = Voice.engine(this)
         vc.add(text(when {
             eng == LocalVoice.ID -> "${Voice.currentLabel(this)}, on this phone: no key, no internet (choose it under Voices above)."
-            !Voice.natural(this) -> "Using the phone's own voice."
+            !Voice.natural(this) -> if (LocalVoice.backup(this) != null) "Daniel speaks, the voice on this phone. English only: replies in other languages are on the screen only." else "Off means Daniel speaks, and he isn't on this phone yet: replies are on the screen only until you download him under Voices above."
             eng == LaptopVoice.ID -> "Atlas Voice: Atlas's own designed voice, made on your laptop's graphics card and sent here while they're linked."
             eng == ElevenLabs.ID -> "Atlas's own voice, designed for it on ElevenLabs from a description (uses your ElevenLabs key; made once, then kept)."
             eng == "gemini" -> "A human-sounding voice from Gemini (uses your Gemini key)."
             eng == "openai" -> "A human-sounding voice from OpenAI (uses your OpenAI key)."
-            else -> "Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then Atlas uses the phone's best voice."
+            else -> "Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then " + if (LocalVoice.backup(this) != null) "Daniel speaks, the backup voice on this phone." else "replies are on the screen only, unless you download Daniel, the backup voice, under Voices above."
         } + (Voice.lastSpoke?.let { "\nLast reply was spoken by $it." } ?: "")
           + (VoiceTimes.line(Store.getString(this, VoiceTimes.KEY))?.let { "\n$it" } ?: "")
           + (Voice.lastProblem?.let { "\nThe natural voice failed last time ($it), so another voice stood in." } ?: ""), 13f, MUTED), 6)

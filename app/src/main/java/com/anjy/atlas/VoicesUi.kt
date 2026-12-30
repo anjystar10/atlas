@@ -28,8 +28,10 @@ internal fun MainActivity.voicesCard(): View {
         c.add(secondary(if (names.isEmpty()) "Teach It Names" else "Names It Knows (${names.size})") { teachNames() }, 12)
     }
     val unfit = LocalVoice.unfit(this)
+    c.add(text(if (LocalVoice.backup(this) != null) "Daniel is Atlas's backup: when your other voices can't speak, he does."
+        else "Atlas has no backup voice. With Daniel downloaded, he speaks when your other voices can't; without him, those replies are on the screen only.", 14f, MUTED), 8)
     // his own first, then by name: none is put forward over the voice Atlas already has (King Anjy, 2026-12-24)
-    val mine = list.voices.filter { store.started(it) || LocalVoice.job?.id == it.id || LocalVoice.said.containsKey(it.id) }.sortedBy { it.name }
+    val mine = list.voices.filter { store.started(it) || LocalVoice.job?.id == it.id || LocalVoice.said.containsKey(it.id) || it.id == LocalVoice.DANIEL }.sortedBy { it.name }
     (if (showAll) mine + (list.voices - mine.toSet()).sortedBy { it.name } else mine).forEachIndexed { i, v ->
         c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
         c.add(voiceRow(v, list, store, used, unfit), 12)
@@ -52,7 +54,7 @@ private fun MainActivity.voiceRow(v: VoiceList.Item, list: VoiceList, store: Voi
     words.addView(text(v.name, 16f, FG, if (inUse) SEMI else MED))
     words.addView(text("${v.accent} ${if (v.man) "man" else "woman"}. ${v.about}.", 13f, MUTED))
     top.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-    if (inUse) top.addView(text("In Use", 13f, ACCENT, SEMI))
+    if (inUse || (ready && v.id == LocalVoice.DANIEL)) top.addView(text(if (inUse) "In Use" else "Backup", 13f, ACCENT, SEMI))
     col.addView(top)
 
     val unfit = if (ready) null else tooSmall
@@ -123,15 +125,24 @@ private fun MainActivity.useVoice(v: VoiceList.Item) {
 private fun MainActivity.fetchVoice(v: VoiceList.Item, bytes: Long) {
     fun go(agreed: Boolean) { LocalVoice.download(this, v, agreed) {
         val why = LocalVoice.said[v.id]
-        if (why != null) showBanner(why, MISS) else if (LocalVoice.store(this).ready(v)) showBanner("${v.name} is here. Press Use to have Atlas speak with it.", DONE)
+        if (why != null) showBanner(why, MISS) else if (LocalVoice.store(this).ready(v)) showBanner(if (v.id == LocalVoice.DANIEL) "Daniel is here. He speaks when your other voices can't; press Use to hear him always." else "${v.name} is here. Press Use to have Atlas speak with it.", DONE)
         again()
     }; render(keepScroll = true) }
     if (LocalVoice.metered(this)) sheet(null, "Download on Mobile Data?", "${v.name} is ${VoiceFetch.mb(bytes)}, and you're not on Wi-Fi.", primaryLabel = "Download", onPrimary = { go(true) }, secondaryLabel = "Not Now")
     else go(false)
 }
 
+/** The offer of Daniel, once, the first time he was needed. His own press downloads him, like any voice. */
+internal fun MainActivity.offerDaniel() {
+    if (!LocalVoice.offerDue(this)) return
+    val v = LocalVoice.item(this, LocalVoice.DANIEL) ?: return; val store = LocalVoice.store(this); val bytes = store.missing(v) - store.begun(v)
+    LocalVoice.offered(this)
+    sheet(null, "Download Daniel, the Backup Voice?", "Your other voices couldn't speak just now, so the reply was on the screen only. Daniel runs on this phone and steps in when that happens. ${VoiceFetch.mb(bytes)}, English only.",
+        primaryLabel = "Download", onPrimary = { fetchVoice(v, bytes) }, secondaryLabel = "Not Now")
+}
+
 private fun MainActivity.deleteVoice(v: VoiceList.Item, inUse: Boolean) = sheet(null, "Delete ${v.name}?",
-    (if (inUse) "Atlas goes back to the voice it had before. " else "") + "You can download it again whenever you like.", primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
+    (if (v.id == LocalVoice.DANIEL) "Atlas will have no backup voice: when your other voices can't speak, the reply is on the screen only. " else "") + (if (inUse) "Atlas goes back to the voice it had before. " else "") + "You can download it again whenever you like.", primaryLabel = "Delete", primaryColor = MISS, onPrimary = {
         LocalVoice.delete(applicationContext, v); render(keepScroll = true)
     }, secondaryLabel = "Keep")
 

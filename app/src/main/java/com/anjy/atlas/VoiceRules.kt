@@ -12,6 +12,24 @@ object VoiceRules {
      */
     fun pick(have: List<String>, chosen: String?, laptopOff: Boolean) = if (LocalVoice.ID in have) LocalVoice.ID else LaptopVoice.choose(have, chosen, laptopOff)
 
+    /** [text] as [engine] is given it. A piece meant for a voice whose sound streams is long; one that sends it whole gets it in parts, so it starts soon. */
+    fun forEngine(engine: String, text: String): List<String> = when {
+        (engine == LocalVoice.ID || engine == LocalVoice.BACKUP) && text.length > MOST -> pieces(text)
+        engine == LaptopVoice.ID && text.length > 340 -> Speech.chunks(text, 140, 320)
+        else -> listOf(text)
+    }
+
+    /** Why a reply is on the screen only, in one line. [backup]: Daniel is on this phone. [problem]: why he, or the last voice, couldn't. */
+    fun silence(english: Boolean, backup: Boolean, unfit: String?, problem: String?): String {
+        val why = problem?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""
+        return when {
+            !english -> "This reply is on the screen only: none of your voices could say it$why, and Daniel, the backup voice, speaks only English."
+            backup -> "This reply is on the screen only: Daniel, the backup voice, couldn't speak$why."
+            unfit != null -> "This reply is on the screen only: none of your voices could speak$why. $unfit"
+            else -> "This reply is on the screen only: none of your voices could speak$why. Download Daniel, the backup voice, in Me → Voices."
+        }
+    }
+
     /**
      * Questions sent to the voice's process and not answered yet. None may outlive the process: an answer that can never come would count as
      * "still at work", and the voice would never be put away (R21-R18).
@@ -34,26 +52,31 @@ object VoiceRules {
     const val MAX_THREADS = 4
     fun threads(bigCores: Int) = bigCores.coerceIn(2, MAX_THREADS)
 
-    private val CLAUSE = Regex("""[,;:.!?…]["'”’)]*\s""")
-    private val JOIN = Regex("""\s(?=(?:and|but|because|so|which|while|when|if|then)\s)""")
-    private val TITLE = Regex("""(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.\s$""", RegexOption.IGNORE_CASE)
-    /** The shortest opening worth saying alone (a word or two by itself sounds clipped), and the longest. */
-    private const val FIRST_MIN = 16
-    private const val FIRST_MAX = 90
-    private const val SECOND = 160
+    /** A first sentence longer than this is cut at a strong pause, if it has one. */
+    private const val LONG_SENTENCE = InStep.CLAUSE_AFTER
+    /** An opener ("Sure.") takes the next sentence with it when both are this short: a longer one would keep him waiting. */
+    private const val FIRST = 60
     private const val REST = 220
+    /** The most the voice is given in one piece. */
+    private const val MOST = 300
 
     /**
-     * [text] in pieces to make one after another: only its first clause first, so the voice starts as soon as it can; then a sentence or
-     * two at a time, each made while the one before plays.
+     * [text] in pieces to make one after another. A piece ends where a sentence ends, so the voice gets its tune right (King Anjy,
+     * 30 December 2026): first the first whole sentence, so it starts soon; then a sentence or two at a time, each made while the one
+     * before plays. Only a very long sentence is cut, where a speaker would stop ([Pauses]).
      */
     fun pieces(text: String): List<String> {
         val t = text.trim(); if (t.isEmpty()) return emptyList()
-        fun cut(r: Regex, min: Int, max: Int) = r.findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..max && !TITLE.containsMatchIn(t.substring(0, it)) && VoiceNumbers.safeCut(t, it) }
-        val at = if (t.length <= FIRST_MAX / 2) null else cut(CLAUSE, FIRST_MIN, 60) ?: cut(JOIN, 30, FIRST_MAX) ?: cut(CLAUSE, 60, FIRST_MAX)
-        if (at == null || t.length - at < 4) return Speech.chunks(t, SECOND, REST)
-        return listOf(t.substring(0, at).trim()) + Speech.chunks(t.substring(at).trim(), SECOND, REST)
+        val all = Speech.sentences(t); var first = all[0]; var used = 1
+        if (first.length < InStep.OPENER && all.size > 1 && first.length + 1 + all[1].length <= FIRST) { first += " " + all[1]; used = 2 }
+        val cut = if (first.length > LONG_SENTENCE) Pauses.strong(first).lastOrNull { it <= LONG_SENTENCE && VoiceNumbers.safeCut(first, it) } else null
+        val rest = all.drop(used).joinToString(" ")
+        if (cut != null) return listOf(first.substring(0, cut).trim()) + later((first.substring(cut) + " " + rest).trim())
+        val opening = Speech.chunks(first, MOST, MOST)
+        return opening + later(rest)
     }
+    /** The pieces after the first. */
+    fun later(text: String): List<String> = Speech.chunks(text, REST, REST, MOST)
 
     /** Why a phone can't run these voices, or null. (Android counts a "4 GB" phone as about 3,700 MB.) */
     fun unfit(ramMb: Long, abi: String): String? = when {
@@ -83,7 +106,7 @@ object VoiceRules {
         }
     }
     /** How long to wait for a piece once the voice is loaded, by its length (speech runs at about 70 ms a letter): a hung engine is given up on. */
-    fun waitMs(first: Boolean, chars: Int) = if (first) 8_000L else (chars * 200L).coerceIn(8_000L, 20_000L)
+    fun waitMs(first: Boolean, chars: Int) = (chars * (if (first) 88L else 200L)).coerceIn(8_000L, 20_000L)
     const val LOAD_WAIT_MS = 20_000L
 
     /**

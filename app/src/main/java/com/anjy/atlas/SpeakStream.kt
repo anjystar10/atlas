@@ -12,17 +12,21 @@ class SpeakKind(
     val aheadMs: Long, val soonMs: Long,
     /** Its own way of choosing the first piece from whole sentences, if it has one. */
     val opening: ((String) -> String)? = null,
+    /** The same for the pieces after it. */
+    val next: ((String) -> String)? = null,
+    /** It sends a piece only once all of it is made. */
+    val whole: Boolean = false,
 ) {
     companion object {
         /** Sound that arrives as it's made: a long piece starts as soon as a short one, so there's no need for many requests. */
         val CLOUD = SpeakKind(0, Speech.NATURAL_REST, Speech.NATURAL_REST, 2, 9_000, 4_000)
         val GEMINI = SpeakKind(250, Speech.NATURAL_REST, Speech.NATURAL_REST, 2, 9_000, 4_000)
         /** OpenAI's comes whole too, and one request at a time (it closes on 6 January 2027; then the next voice speaks). */
-        val WHOLE = SpeakKind(0, Speech.NATURAL_FIRST, Speech.NATURAL_REST, 1, 20_000, 20_000)
+        val WHOLE = SpeakKind(0, Speech.NATURAL_FIRST, Speech.NATURAL_REST, 1, 20_000, 20_000, whole = true)
         /** Each piece comes whole, so the first is short; no limit on how many. */
-        val LAPTOP = SpeakKind(0, 140, 320, 1, 20_000, 20_000)
-        val PHONE = SpeakKind(0, 90, 220, 1, 30_000, 30_000) { VoiceRules.pieces(it).first() }
-        fun of(engine: String?) = when (engine) { LocalVoice.ID -> PHONE; LaptopVoice.ID -> LAPTOP; "gemini" -> GEMINI; "openai" -> WHOLE; else -> CLOUD }
+        val LAPTOP = SpeakKind(0, 140, 320, 1, 20_000, 20_000, whole = true)
+        val PHONE = SpeakKind(0, 60, 220, 1, 30_000, 30_000, { VoiceRules.pieces(it).first() }, { VoiceRules.later(it).first() }, whole = true)
+        fun of(engine: String?) = when (engine) { LocalVoice.ID, LocalVoice.BACKUP -> PHONE; LaptopVoice.ID -> LAPTOP; "gemini" -> GEMINI; "openai" -> WHOLE; else -> CLOUD }
     }
 }
 
@@ -164,10 +168,10 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
         if (ready.isEmpty() || asking >= kind.atOnce) return 0
         if (!first) { val soon = if (ended) kind.aheadMs else kind.soonMs; val a = aheadMs(); if (a > soon) return a - soon }
         else if (!ended && !resting) {
-            val need = if (ready.length < 40) kind.graceMs * 2 else kind.graceMs; val waited = now() - readyAt
+            val need = if (script.opener) InStep.OPENER_WAIT_MS else kind.graceMs; val waited = now() - readyAt
             if (waited < need) return need - waited
         }
-        val p = script.take(if (first) kind.first else kind.rest, kind.rest, if (first) kind.opening else null) ?: return 0
+        val p = script.take(if (first) kind.first else kind.rest, kind.rest, kind.whole, if (first) kind.opening else kind.next) ?: return 0
         ask(p); return -1
     }
     private fun ask(t: InStep.Take) {
@@ -234,11 +238,16 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
         private const val HEAD_MS = 200L
         /**
          * A voice broke off after about [chars] letters of [text]: where the next voice picks it up. At the start of the
-         * phrase it broke off in, as a person would, so nothing is lost and at most a phrase is heard again.
+         * sentence it broke off in (or a strong pause in it), as a person would: nothing is lost, and its tune is right.
          */
         fun resume(text: String, chars: Int): Int {
             if (chars >= text.length) return text.length
-            return Regex("""[,;:.!?…]["'”’)]*\s""").findAll(text).map { it.range.last + 1 }.lastOrNull { it <= chars } ?: 0
+            var from = 0; var best = 0
+            for (s in Speech.sentences(text)) {
+                from = text.indexOf(s, from); if (from > chars) break
+                best = from + (Pauses.strong(s).lastOrNull { from + it <= chars } ?: 0); from += s.length
+            }
+            return best
         }
     }
 }
