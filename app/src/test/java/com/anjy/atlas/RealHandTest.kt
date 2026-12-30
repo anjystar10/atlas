@@ -12,9 +12,13 @@ class RealHandTest {
     private val src = File("src/main/java").walk().filter { it.extension == "kt" }.associate { it.name to it.readText().replace("\r\n", "\n") }
 
     @Test fun onlyWhatIsKnownToBeRealIs() {
-        assertEquals(By.HAND, RealHand.judge(0, true)); assertEquals("no device behind it", By.MADE, RealHand.judge(0, false))
-        assertEquals("an accessibility service made it", By.MADE, RealHand.judge(0x800, true)); assertEquals(By.MADE, RealHand.judge(0x801, true))
-        assertEquals("another app's window over it", By.COVERED, RealHand.judge(1, true)); assertEquals("a chat bubble somewhere else over Atlas: his finger is still his", By.HAND, RealHand.judge(2, true)); assertEquals(By.COVERED, RealHand.judge(3, true))
+        fun judge(flags: Int, device: Boolean, exploring: Boolean = false) = RealHand.judge(flags, device, exploring)
+        assertEquals(By.HAND, judge(0, true)); assertEquals("no device behind it", By.MADE, judge(0, false)); assertEquals("a service's gesture", By.MADE, judge(0x800, false))
+        // seen on Android 13: every touch of a real finger has this mark while any service that may make gestures is on, Atlas's own too
+        assertEquals("his finger, through Android's filter", By.HAND, judge(0x800, true)); assertEquals(By.COVERED, judge(0x801, true))
+        assertEquals("a screen reader makes presses of its own from his last touch", By.MADE, judge(0x800, true, exploring = true)); assertEquals(By.HAND, judge(0, true, exploring = true))
+        assertEquals("another app's window over it", By.COVERED, judge(1, true)); assertEquals("a chat bubble somewhere else over Atlas: his finger is still his", By.HAND, judge(2, true)); assertEquals(By.COVERED, judge(3, true))
+        assertTrue("not known yet: as if one were on", src.getValue("RealHand.kt").contains("manager?.isTouchExplorationEnabled ?: true"))
     }
     @Test fun onePressIsOneClickWhereItWas() {
         val p = RealHand.Presses(); fun take(now: Long, l: Int = 100) = p.take(l, 100, l + 100, 200, now)
