@@ -45,7 +45,8 @@ object RealHand {
     /** Whose touch or key it is. [device]: is there a real input device behind it? Anything not known to be real isn't. */
     fun judge(flags: Int, device: Boolean): By = when {
         !device || flags and FROM_ACCESSIBILITY != 0 -> By.MADE
-        flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0 -> By.COVERED
+        // the touch went through another app's window. (A bubble or a dimmer that covers another part of Atlas sets only the "partially" mark: that isn't over his finger)
+        flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0 -> By.COVERED
         else -> By.HAND
     }
     private fun real(id: Int) = id > 0 && InputDevice.getDevice(id)?.isVirtual == false
@@ -90,6 +91,7 @@ object RealHand {
 
     /** [v] is a yes. Its press is judged by [yes]; apps that aren't assistive tools don't even see it (Android 14 and later). */
     fun <V : View> needs(v: V): V {
+        if (v.getTag(R.id.needs_hand) == false) { v.setOnTouchListener(null); v.setOnKeyListener(null) }   // (a pop-up's yes that gets a rule of its own: asked once, not twice)
         v.setTag(R.id.needs_hand, true); watch(v)
         if (Build.VERSION.SDK_INT >= 34) v.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
         return v
@@ -111,6 +113,7 @@ object RealHand {
     }
     const val COVERED = "Another app is showing something over Atlas, so nothing was allowed. Close it, then tap again."
     const val NO_LOCK = "Atlas couldn't tell that this was your own finger, so nothing was allowed. Tap it yourself, answer on your laptop, or set a screen lock so Atlas can ask for it."
+    const val NOT_TYPED = "Atlas couldn't tell that you wrote this yourself, so it gave no more budget. Write and send it with your own finger."
     const val STRANGER = "Another app tried to use Atlas's screen, and Atlas didn't let it. If that was you, tap with your finger."
     private var told = 0L
     private fun say(c: Context, s: String) { val now = SystemClock.uptimeMillis(); if (now - told < 2_000) return; told = now; Toast.makeText(c, s, Toast.LENGTH_LONG).show() }

@@ -176,14 +176,14 @@ object Threads {
      * The user (or a bot) says something in [threadId]. From the user: it answers a bot's open question, redirects the
      * bot's current work (a bot's own conversation), or starts a new mission; in a group chat, @mentions decide.
      */
-    fun post(threadId: String, from: String, text: String, fresh: Boolean = false): ThreadRules.Msg? {
+    fun post(threadId: String, from: String, text: String, fresh: Boolean = false, /** His own hand wrote and sent it (RealHand.typed). */ his: Boolean = true): ThreadRules.Msg? {
         val t = get(threadId) ?: return null
         val roster = roster()
         val m = add(t, from, text, mentions = ThreadRules.mentionsIn(text, roster))
         if (from == ThreadRules.USER) {
             val asking = openQuestions(t)
             val target = asking.firstOrNull { it.second in m.mentions } ?: if (asking.size == 1 && (m.mentions.isEmpty() || t.direct)) asking[0] else null
-            if (target != null) { Bots.answer(target.first, m.text); return m }
+            if (target != null) { if (!Bots.answer(target.first, m.text, his)) add(t, ThreadRules.ATLAS, RealHand.NOT_TYPED, kind = "note"); return m }
             if (t.direct) {
                 val busy = activeMission(t.id)
                 if (busy != null && busy.state == BotRules.AWAITING_APPROVAL) {

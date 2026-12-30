@@ -271,7 +271,12 @@ object Bots {
         return true
     }
 
-    fun answer(id: String, text: String) {
+    /** [his]: his own hand wrote and sent it (RealHand.typed). Only that gives a bot more budget; false: it wasn't, and nothing was answered. */
+    fun answer(id: String, text: String, his: Boolean = true): Boolean {
+        if (!his && job(id)?.budgetStop == true && !Crew.refused(text)) return false
+        answered(id, text); return true
+    }
+    private fun answered(id: String, text: String) {
         if (rust("answer") { it.answer(id, text) }) return
         val j = job(id) ?: return
         if (j.state != BotRules.AWAITING_ANSWER || text.isBlank()) return

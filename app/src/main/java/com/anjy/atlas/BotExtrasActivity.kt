@@ -258,7 +258,8 @@ class BotExtrasActivity : Activity() {
             c.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 listOf("ask" to "Ask", "allow" to "Always", "deny" to "Never").forEachIndexed { i, (k, l) ->
-                    addView(chip(l, m == k) { BotExtras.setMode(cat.id, k) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                    val set = { BotExtras.setMode(cat.id, k) }
+                    addView(chip(l, m == k) { set() }.also { if (k == "allow" && m != k) RealHand.guard(it) { set() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             add(c, 10)

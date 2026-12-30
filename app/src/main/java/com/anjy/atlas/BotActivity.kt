@@ -139,7 +139,9 @@ class BotActivity : Activity() {
         else -> ACCENT
     }
 
-    private fun input(hint: String, onSend: (String) -> Unit): View {
+    private fun input(hint: String, onSend: (String) -> Unit): View = inputHis(hint) { t, _ -> onSend(t) }
+    /** (and: did his own hand write and send it?) */
+    private fun inputHis(hint: String, onSend: (String, Boolean) -> Unit): View {
         val field = EditText(this).apply {
             tag = "draft"; setText(draft); this.hint = hint; setHintTextColor(MUTED); setTextColor(FG); textSize = 15f; typeface = body
             background = null; setPadding(0, dp(4), 0, dp(4)); minLines = 2; maxLines = 6
@@ -148,10 +150,12 @@ class BotActivity : Activity() {
         }
         val c = card()
         c.addView(field, LinearLayout.LayoutParams(-1, -2))
-        c.addView(button("Send", primary = true) {
-            val t = field.text.toString().trim()
-            if (t.isNotEmpty()) { draft = ""; field.setText(""); onSend(t) }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        lateinit var send: View
+        send = button("Send", primary = true) {
+            val t = field.text.toString().trim(); val his = RealHand.typed(field, send)
+            if (t.isNotEmpty()) { draft = ""; field.setText(""); onSend(t, his) }
+        }
+        c.addView(send, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         return c
     }
 
@@ -245,7 +249,7 @@ class BotActivity : Activity() {
                     addView(text("It asks:", 13f, WARN, semi))
                     addView(text(j.question ?: "", 17f, FG, body), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                 }, 14)
-                add(input("Your answer") { Bots.answer(j.id, it) }, 10)
+                add(inputHis("Your answer") { t, his -> if (!Bots.answer(j.id, t, his)) android.widget.Toast.makeText(this, RealHand.NOT_TYPED, android.widget.Toast.LENGTH_LONG).show() }, 10)
             }
             BotRules.NEEDS_REVIEW -> add(card().apply {
                 addView(text("Atlas was closed while the bot was doing: ${j.pending ?: "a step"}. It may or may not have happened. Check, then carry on or stop.", 15f, FG))
