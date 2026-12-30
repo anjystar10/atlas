@@ -127,7 +127,8 @@ internal fun MainActivity.switchRow(icon: String?, label: String, on: Boolean, e
         row.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         sw.set(next)
         look(next)
-        row.postDelayed({ busy = false; onChange(next) }, if (Prefs.reduceMotion(this)) 0L else 250L)
+        // (not the row's own timer: a page redrawn meanwhile takes the row away, and its timer never runs)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ busy = false; if (!isDestroyed) onChange(next) }, if (Prefs.reduceMotion(this)) 0L else 250L)
     }
     row.setOnClickListener {
         if (busy || !enabled) return@setOnClickListener

@@ -25,7 +25,7 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 - **Whatever lets Atlas, or another device, do more from now on** (`RealHand.guard`, `wider = true`): a freer level, "Let … Control This
   Phone", sharing keys, linking a device, a new connection or AI service, "Never Ask", trading accounts and limits, a sign-in that's allowed
   without asking, more budget for a bot, what a bot may do without asking or
-  touch at all, and what starts it by itself. Turning any of them down or off needs nothing.
+  touch at all, what starts it by itself (a trigger, a routine, Resume, Duplicate, a new bot), and taking away a standing rule. Turning any of them down or off needs nothing.
 - **A yes typed in the chat**: if another app put the words in, or pressed Send, the message still goes but approves nothing.
 
 ## What changed on 2026-12-30
@@ -37,11 +37,16 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 4. A pop-up's yes checked touches but not keys.
 5. **An independent review** found two more: a chat bubble or screen dimmer anywhere over Atlas would have blocked every yes (now only one right
    under his finger does), and bots' own permissions, access and triggers weren't covered.
-6. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
+6. **A second look** found four more places without the check (Connect Email, a service's address, Link a New Device, and what starts a bot by
+   itself), and that a bot's page could be older than the bot: it then saved the old copy over a newer change, and could take "more" for "the
+   same". Now each choice changes one thing, on the bot as it is at that moment, and "is this more?" is asked at the press.
+7. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
    looked for the words from before it.
 
 ## What is still possible
 
+- What another app writes into the chat still reaches Atlas as a message. It approves nothing, but Atlas may do what needs no yes, such as
+  adding a routine; the bot it starts still asks before anything risky.
 - An app can lie and say it's an assistive tool. It then gets as far as the PIN page, not past it. It can still read Atlas's screen on Android 13.
 - A keyboard app sees and writes everything typed with it. Only install one you trust.
 - An app could show something misleading and get him to tap Allow with his own finger. The covered check stops only what is over the button.
