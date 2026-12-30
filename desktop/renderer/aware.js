@@ -47,6 +47,7 @@ let heardText = '', heardAt = 0, heardTrust = TYPED;
 export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED } = {}) {
   heardTrust = trust;
   heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || told; atListen = null; naming = null;
+  told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
 /** The microphone just opened. */
 export function listening() { atListen = told; }

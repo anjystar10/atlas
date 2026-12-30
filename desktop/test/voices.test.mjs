@@ -76,8 +76,12 @@ test('cutting a reply into pieces never changes what is said', () => {
     const p = say.pieces(t), plain = (x) => x.replace(/[^\p{L}]+/gu, ' ').trim();
     assert.equal(p.join(' '), t.replace(/\s+/g, ' ').trim(), 'the written text is all there');
     assert.equal(plain(p.map(say.toWords).join(' ')), plain(say.toWords(t)));
-    for (const x of p) assert.ok(say.toWords(x).length <= 330, 'no piece is longer than the model can say: ' + x);
+    for (const x of p) assert.ok(say.toWords(x).length <= (/\?/.test(x) ? 420 : 330), 'no piece is longer than the model can say: ' + x);
   }
+});
+test('a question is never cut inside, as long as the voice can take it whole (R34-R6)', () => {
+  for (const q of ['Would you like me to buy 3 tickets at $64.50 each for 24 December 2026 at 7:05 pm, or the 2 at $120.75 for 31 December 2026 at 9:30 pm, or wait until the price falls under $45.99?', 'Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next?'])
+    for (const t of [q, 'It is done. ' + q, q + ' Tell me.']) assert.ok(say.pieces(t).some((p) => p.includes(q)), JSON.stringify(say.pieces(t)));
 });
 test('speech starts with a short piece, and never ends one on a title', () => {
   const t = 'Good evening, Anjy. You have three reminders tonight: call Tunde at seven, pay the water bill, and read the contract before Friday. Dr. Bello rang twice about the results and would like you to call him back before the end of the day if you can.';
@@ -472,14 +476,14 @@ test('when it fails, HIS voice is asked first, not the first in the list; if his
 test("when all his own voices fail, Daniel speaks, never another downloaded one he isn't using", () => withKeys(async () => {
   host.fetch = async () => ({ status: 500, text: '{}' }); const s = speaker(() => null);
   const fake = host.voices; for (const used of [false, true]) { start('gemini', true); both(); host.voices = fake; if (used) { voice.useDevice('one'); voice.stopDevice(); } backup.length = 0; s.said.length = 0; assert.deepEqual(voice.engines(), ['elevenlabs', 'gemini'], 'nor does it count as one of his'); await s.speak('Done.'); assert.deepEqual(backup, ['Done.']); assert.deepEqual(s.said, []); }
-  voice.useDevice('one'); await s.speak('Done.'); assert.ok(s.ops.includes('say'), '(and this test would see it)'); voice.stopDevice(); assert.deepEqual(s.said, ['Done.']); here('one'); s.said.length = 0; await s.speak('Done.'); assert.deepEqual(s.said, [], 'without Daniel nobody speaks'); assert.match(notes.at(-1), /^The answer is on your screen/);
+  voice.useDevice('one'); await s.speak('Done.'); assert.ok(s.ops.includes('say'), '(and this test would see it)'); voice.stopDevice(); assert.deepEqual(s.said, ['Done.']); here('one'); s.said.length = 0; s.ops.length = 0; voice.warmUp(); assert.ok(!s.ops.includes('warm'), 'one he is not using is never loaded'); await s.speak('Done.'); assert.deepEqual(s.said, [], 'without Daniel nobody speaks'); assert.match(notes.at(-1), /^The answer is on your screen/);
   assert.match(src('renderer/app.js'), /if \(eng === 'device'\) return 'Error: a downloaded voice is speaking, and only the user chooses those/);
 }));
 test('hushing while a long text is still being cut stops the cutting', async () => {
   const s = speaker(() => null); let cut; const was = host.voices; host.voices = (op, ...a) => (op === 'parts' ? new Promise((r) => { cut = () => r({ error: 'stopped' }); }) : was(op, ...a)); voice.speak(REPLY); await settle(); voice.hush(); assert.ok(s.ops.includes('stop')); cut(); await settle(); assert.deepEqual(backup, []); assert.deepEqual(s.said, []);
 });
 test('an answer in another language that no voice here can say stays on the screen, with a line; this one stays ready for the next', async () => {
-  const s = speaker((_n, t) => (/[А-я]/.test(t) ? 'this voice only speaks English' : null)); await s.speak('Привет, Анджи. У вас 3 встречи.'); assert.deepEqual(backup, []); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language Daniel speaks."]);
+  const s = speaker((_n, t) => (/[А-я]/.test(t) ? 'this voice only speaks English' : null)); await s.speak('Привет, Анджи. У вас 3 встречи.'); assert.deepEqual(backup, []); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language the voices here speak."]);
   await s.speak('Done.'); assert.deepEqual(s.said, ['Done.']);
 });
 test('hush stops the voice process too, at once', async () => {

@@ -12,8 +12,12 @@ import { strongPauses } from './pauses.js';
 
 /** Said before an answer that replaces one he has already heard part of (the AI dropped out, or the words changed). */
 export const AGAIN = 'Let me start again.';
-/** A first sentence longer than this may be cut where a speaker would stop (pauses.js); any shorter one is said whole. */
-export const CLAUSE_AFTER = 200;
+/**
+ * A first sentence longer than this may be cut where a speaker would stop (pauses.js), for a voice that sends nothing until
+ * all of a piece is made; any shorter one is said whole. Only a finished sentence is ever cut: before its end it may still
+ * turn out to be a question, and half a question is never said.
+ */
+export const CLAUSE_AFTER = 100;
 /** An opener shorter than this ("Sure.") waits this long (ms) for the next sentence, so they're said in one breath. */
 export const OPENER = 25, OPENER_WAIT = 400;
 
@@ -35,19 +39,16 @@ function steady(t, gap, clean) {
 /**
  * Where [raw], an answer still being written, can be said up to: [{ raw, say, text }] for each sentence that is
  * finished: [raw] counts the characters as written, [say] those spoken, and [text] is everything spoken so far. It stops before the first question: a question may
- * be one his "yes" would answer, so it is only said once the whole answer is known. [clause]: with no whole sentence yet,
- * a very long opening may be cut at a strong pause. [clean]: how text becomes speech.
+ * be one his "yes" would answer, so it is only said once the whole answer is known. [clean]: how text becomes speech.
  */
-export function settled(raw, { clause = false, clean = plainSpoken, from = [] } = {}) {
-  const out = from.slice(); const t = String(raw || ''); const start = out.length ? out[out.length - 1].raw : 0;
+export function settled(raw, { clean = plainSpoken, from = [] } = {}) {
+  const out = from.slice(); const t = String(raw || ''); const start = out.length ? out[out.length - 1].raw : 0; let was = start;
   for (const end of sentenceEnds(t)) {
     if (end <= start) continue;
-    if (/\?["')”’*_]*\s*$/.test(t.slice(0, end))) return out;
+    if (/[?？؟]/.test(t.slice(was, end))) return out;
+    was = end;
     const s = steady(t.slice(0, end), t[end] === '\n' ? '\n' : ' ', clean);
     if (s && (!out.length || s.length > out[out.length - 1].say)) out.push({ raw: end, say: s.length, text: s });
-  }
-  if (clause && !out.length && t.length > CLAUSE_AFTER && !t.includes('?')) {
-    for (const n of strongPauses(t).reverse()) { const end = t.slice(0, n).trimEnd().length, s = steady(t.slice(0, end), ' ', clean); if (s) { out.push({ raw: end, say: s.length, text: s }); break; } }
   }
   return out;
 }
@@ -90,14 +91,14 @@ export class Script {
   }
   feed(raw) {
     if (this.ended || this.held) return true;
-    const t = String(raw || ''), first = !this.line;
-    this.marks = settled(t, { clean: this.clean, clause: first, from: this.marks });
+    const t = String(raw || '');
+    this.marks = settled(t, { clean: this.clean, from: this.marks });
     const m = this.marks[this.marks.length - 1]; if (!m) return true;
     if (this.#put(m.text, false)) return true;
     this.held = true; return false;   // it reads differently now: nothing more until the whole answer is known
   }
   close(raw) {
-    const all = sentences(this.clean(raw)), q = all.findIndex((s) => /\?["')”’]*$/.test(s));
+    const all = sentences(this.clean(raw)), q = all.findIndex((s) => /[?？؟]/.test(s));
     if (!this.held) this.#put((q < 0 ? all : all.slice(0, q)).join(' '), true);
     const said = this.line.slice(this.done.length).trim();
     this.before = said; this.done = this.line; this.redo = false; this.marks = []; this.held = false;
@@ -122,7 +123,7 @@ export class Script {
     this.taken += /^[\s.,;:!?]*/.exec(this.line.slice(this.taken))[0].length;   // a full stop a line's end added after what was already said
     const lead = this.line.slice(this.taken), full = chunks(lead, limit, rest)[0];
     // a voice that sends nothing until all of it is made: a very long first sentence is cut here too
-    const cut = whole && !this.taken && full.length > CLAUSE_AFTER && sentences(full).length === 1 ? strongPauses(full).find((n) => n <= CLAUSE_AFTER) : 0;
+    const cut = whole && !this.taken && full.length > CLAUSE_AFTER && sentences(full).length === 1 ? strongPauses(full)[0] : 0;
     const text = cut ? full.slice(0, cut).trim() : full;
     const from = this.taken + lead.indexOf(text); this.taken = from + text.length;
     return { text, from, to: this.taken, last: this.ended && !this.left };

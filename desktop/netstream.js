@@ -9,8 +9,10 @@ const { mask, maskExact, secretsIn } = require('./keyecho');
 /**
  * [onPart](string of whole lines | Uint8Array). Resolves like netFetch; an answer that was streamed has `streamed: true`
  * and no body. A service that didn't stream (its answer isn't an event stream) is answered whole, in `text`.
- * [opts.timeout]: the longest wait for the start; [opts.idle] (else the same): for each next part.
+ * An answer that says it is finished ([DONE], message_stop) is, even if the service leaves the connection open.
+ * [opts.timeout]: the longest wait for the start; [opts.idle] (else the same): for each next part ("still working" lines are no part).
  */
+const DONE = /^data:\s*\[DONE\]\s*$|^event:\s*message_stop\s*$/m, REAL = /^data:(?!.*"type"\s*:\s*"ping").*\S/m;
 async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFetch = fetch) {
   const secrets = secretsIn(url, opts.headers), ctrl = new AbortController();
   let timer = 0, late = false;
@@ -26,12 +28,13 @@ async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFet
       return { ...base, text: r.ok ? maskExact(text, secrets) : mask(text, secrets) };
     }
     const dec = new TextDecoder(); let held = '';
+    const alive = () => wait(opts.idle || opts.timeout || 120000); alive();
     for await (const part of r.body) {
-      wait(opts.idle || opts.timeout || 120000);
-      if (!sse) { onPart(new Uint8Array(part)); continue; }
+      if (!sse) { alive(); onPart(new Uint8Array(part)); continue; }
       held += dec.decode(part, { stream: true });
       const at = held.lastIndexOf('\n') + 1; if (!at) continue;
-      onPart(maskExact(held.slice(0, at), secrets)); held = held.slice(at);
+      const now = held.slice(0, at); held = held.slice(at); if (REAL.test(now)) alive(); onPart(maskExact(now, secrets));
+      if (DONE.test(now) && !/^event:\s*message_stop\s*$/m.test(now.trimEnd().split('\n').at(-1))) { held = ''; break; }   // (its own data line is here too)
     }
     held += dec.decode(); if (held) onPart(maskExact(held, secrets) + '\n');
     return { ...base, streamed: true, text: null };
@@ -55,7 +58,7 @@ function serve(ipcMain, allowed, doFetch) {
 
 /** The page's side (preload.js): { stream(url, opts, onPart) → Promise, with its id given to [onId]; stop(id) }. */
 function client(ipcRenderer) {
-  const open = new Map(); let n = 0;
+  const open = new Map(); let n = Math.floor(Math.random() * 2 ** 40);   // (a page that starts again mustn't be handed an old request's parts: R34-R8)
   ipcRenderer.on('net:data', (_e, id, d) => { const s = open.get(id); if (!s) return; s.got++; try { s.onPart(d); } finally { s.check(); } });
   return {
     stream(url, opts, onPart, onId) {

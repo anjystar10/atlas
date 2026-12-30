@@ -168,6 +168,8 @@ function noteFallback() {
   const msg = fallbackNote(state.lastProblem);
   console.warn('[AtlasVoice] Daniel spoke instead:', state.lastProblem || 'no natural voice'); tell(msg);
 }
+/** Mostly in letters no voice here can say (they speak English only): downloading Daniel wouldn't help. */
+const foreign = (t) => { const all = t.match(/\p{L}/gu) || []; return all.length > 0 && all.filter((c) => !/\p{Script=Latin}/u.test(c)).length > all.length / 2; };
 /** Nobody can say this: one plain line why, every time (the answer is on the screen), and the first time an offer of Daniel. [some]: part of it was said. */
 function quiet(why, some, tried) {
   tell(quietNote(why, (tried && state.lastProblem) || '', some));
@@ -291,10 +293,10 @@ export function speakLive(onDone, { spoken = false } = {}) {
         else { failedAt = Date.now(); out.add(e); if (e !== 'elevenlabs' && [400, 404, 410].includes(err.code)) resting.set(e, Date.now() + REST_MS); }
         if (p === now && next) { script.back(next.from); next.dropped = true; if (next.stop) next.stop(); next.got.then((g) => { if (g.sound) g.sound.stop(); }); next = null; }   // the same voice says the rest, not one piece each
         if (!(english && e === 'backup')) state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
-        if (e === 'backup') p.why = english ? 'english' : 'failed';
+        if (english) p.why = 'english'; else if (e === 'backup') p.why = p.why || 'failed';
       }
     }
-    return { error: error || new Error('stopped'), why: p.why || (danielHere() ? 'failed' : 'missing') };
+    return { error: error || new Error('stopped'), why: p.why || (danielHere() ? 'failed' : foreign(p.text) ? 'english' : 'missing') };
   }
   /**
    * Asks for the next piece in time. With the whole answer known, or a voice that runs here, at once. Otherwise as late as

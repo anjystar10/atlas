@@ -104,29 +104,34 @@ export function sse(each) {
 
 /** Is this message a piece of the model's thinking? (Its words are never read here, so they can't reach the answer.) */
 function thinking(o) {
-  const d = ((o.choices || [])[0] || {}).delta; if (d) return !!(d.reasoning || d.reasoning_content || (Array.isArray(d.reasoning_details) && d.reasoning_details.length) || /^\s*<think>/.test(d.content || ''));
-  if (o.type === 'content_block_start') return /thinking/.test((o.content_block || {}).type || '');
-  return (((((o.candidates || [])[0] || {}).content || {}).parts) || []).some((p) => p.thought);
+  const d = ((o.choices || [])[0] || {}).delta; if (d) return d.reasoning || d.reasoning_content || (Array.isArray(d.reasoning_details) && d.reasoning_details.length) ? 'apart' : /^\s*<think>/.test(d.content || '') ? 'text' : '';
+  if (o.type === 'content_block_start') return /thinking/.test((o.content_block || {}).type || '') ? 'apart' : '';
+  return (((((o.candidates || [])[0] || {}).content || {}).parts) || []).some((p) => p.thought) ? 'apart' : '';
 }
 /**
  * Reads one answer. [style]: 'gemini', 'anthropic' or 'openai'; [secrets]: what the request was sent with;
- * [onText](text): this answer's words so far, with no key in them and no beginning of one. [onThink](): it began to think.
+ * [onText](text): this answer's words so far, with no key in them and no beginning of one. [onThink](apart): it began to think, in a field of its own or in the text.
  */
-export function reader(style, secrets, onText = () => {}, onThink = () => {}) {
+export function reader(style, secrets, onText = () => {}, onThink = () => {}, every = 50) {
   const a = style === 'gemini' ? gemini() : style === 'anthropic' ? claude() : openai();
-  let error = null, shown = '', thinks = false;
+  let error = null, shown = '', thinks = false, last = 0, due = 0;
+  // the words so far are worked out at most [every] so many ms: a long answer isn't gone through again at every word (R34-R10)
+  const show = () => { clearTimeout(due); due = 0; const now = maskSoFar(a.text(), secrets); if (now !== shown) { last = Date.now(); shown = now; onText(now); } };
   const lines = sse((o) => {
     if (!o) { if (a.end) a.end(); return; }
     if (o.error) { error = error || o; return; }
     if (error) return;
-    a.take(o); if (!thinks && thinking(o)) { thinks = true; onThink(); }
-    const now = maskSoFar(a.text(), secrets); if (now.length > shown.length) { shown = now; onText(now); }
+    a.take(o); const t = !thinks && thinking(o); if (t) { thinks = true; onThink(t === 'apart'); }
+    if (Date.now() - last >= every) show(); else if (!due) due = setTimeout(show, every);
   });
   return {
     part: lines.part,
+    /** The answer is complete, whether or not the connection is. */
+    get over() { return a.over || !!error; },
+    stop() { clearTimeout(due); due = 0; },
     /** { error, code } (what the service said), { cut: true } (it stopped before the end), { broken: true }, or { answer }. */
     done() {
-      lines.end();
+      clearTimeout(due); due = 0; lines.end(); clearTimeout(due); due = 0;
       if (error) return { error: error.error, code: errorCode(error.error) };
       if (!a.over) return { cut: true };
       const f = (t) => maskExact(t, secrets), answer = a.result(f);

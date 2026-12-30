@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
 import { strongPauses } from '../renderer/pauses.js';
-import { sentences, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
-import { noThinking, thinkerId, afterThinking } from '../renderer/thinking.js';
+import { sentences, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
+import { noThinking, thinkerId, afterThinking, refusesQuick, afterMiss, mustThink, thinker, afterAnswer, wordsReady } from '../renderer/thinking.js';
 import { reader } from '../renderer/streamread.js';
 import { maskSoFar, maskExact } from '../renderer/keyecho.js';
 const F = JSON.parse(readFileSync(new URL('../../tools/voice-stream.json', import.meta.url), 'utf8'));
@@ -17,11 +17,15 @@ test('the shared cases (tools/voice-stream.json)', () => {
   for (const c of F.pauses) { const at = strongPauses(c.s); assert.deepEqual([0, ...at].map((a, i) => c.s.slice(a, at[i] ?? c.s.length).trim()), c.pieces, c.s); }
   assert.deepEqual([F.daniel.offer, F.daniel.delete], [DANIEL_OFFER, DANIEL_DELETE]); for (const c of F.daniel.quiet) assert.equal(quietNote(c.why, c.problem, c.some), c.line); for (const c of F.daniel.spoke) assert.equal(fallbackNote(c.problem), c.line);
   for (const c of F.thinking.ask) { assert.deepEqual(noThinking(c.base, c.model), c.add, c.base); assert.equal(thinkerId(c.base, c.model), c.id); }
+  const T = F.thinking; for (const c of T.refuses) assert.equal(refusesQuick(c.message), c.named); for (const c of T.thinkers) assert.equal(thinker(c.model), c.thinks);
+  for (const c of T.misses) { let was = null; for (const named of c.list) was = afterMiss(was, named, c.now); assert.deepEqual([was, mustThink(was, 2000), mustThink(was, c.now + 24 * 3600_000)], [c.is, c.mustThink, c.aDayLater]); }
+  for (const c of T.forms) assert.deepEqual(c.marks.reduce((was, x) => afterAnswer(was, x), null), c.is); for (const c of T.ready) assert.equal(wordsReady(c.was, c.model, c.text, c.apart), c.ready, JSON.stringify(c));
+  assert.equal(manner(false), F.manner); for (const c of F.chunks) assert.deepEqual(chunks(c.t, c.limit, c.rest), c.out);
   for (const c of F.thinking.inText) assert.equal(afterThinking(c.t), c.answer);
-  for (const c of F.thinking.streams) { const text = []; let thought = false; const r = reader('openai', [], (t) => text.push(t), () => { thought = true; }); for (const x of c.chunks) r.part('data: ' + JSON.stringify(x) + '\n\n'); assert.deepEqual([text, thought, r.done().answer.choices[0].message.content], [c.text, c.thought, c.answer], c.about); }
+  for (const c of F.thinking.streams) { const text = []; let thought = false; const r = reader('openai', [], (t) => text.push(t), () => { thought = true; }, 0); for (const x of c.chunks) r.part('data: ' + JSON.stringify(x) + '\n\n'); assert.deepEqual([text, thought, r.done().answer.choices[0].message.content], [c.text, c.thought, c.answer], c.about); }
   for (const c of F.times) assert.equal(timesLine(c.t), c.line);
   for (const c of F.split) assert.deepEqual(sentences(c.s), c.out); for (const c of F.said) assert.equal(plainSpoken(c.t), c.said);
-  for (const c of F.settled) { const m = settled(c.raw, { clause: c.clause }).pop(); assert.equal(m ? m.text : '', c.say, c.raw); }
+  for (const c of F.settled) { const m = settled(c.raw).pop(); assert.equal(m ? m.text : '', c.say, c.raw); }
   for (const c of F.shown) assert.equal(showable(c.raw), c.show, c.raw);
   for (const c of F.keys) c.chunks.forEach((_, i) => assert.equal(maskSoFar(c.chunks.slice(0, i + 1).join(''), [c.key]), c.shown[i]));
   for (const c of F.scripts) {
@@ -52,6 +56,14 @@ test('however the words arrive, what is said is the finished answer: nothing twi
     else assert.equal(bare(said), bare(want), JSON.stringify(raw));
   }
   assert.ok(early > 1000, `${early} started early`); assert.ok(whole < 15, `${whole} had to begin again`);
+});
+test('nor one that ends as it begins, in any capitals, or one that is the start of another (R34-R1)', () => {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const some = (n) => Array.from({ length: n }, () => abc[rnd(abc.length)]).join('');
+  for (let n = 0; n < 400; n++) {
+    const c = some(1), body = some(20 + rnd(20)), key = n % 3 === 0 ? c + body + c : n % 3 === 1 ? c.toLowerCase() + body + c.toUpperCase() : body + body.slice(0, 3), longer = key + some(8), raw = `It is ${n % 2 ? key : longer}, so. It is ${key}`;
+    for (let a = 1; a <= raw.length; a++) { const seen = maskSoFar(raw.slice(0, a), [key, longer]).toLowerCase(); for (const k of [key, longer]) for (let at = 0; at + 6 <= k.length; at++) assert.ok(!seen.includes(k.slice(at, at + 6).toLowerCase()), `${key}: ${seen}`); }
+    assert.equal(maskSoFar(raw + '. ', [key, longer]), maskExact(raw + '. ', [key, longer]));
+  }
 });
 test('a key split anywhere is never shown, not even in part', () => {
   const key = 'zq9-Wk3Lm8Pt5Rv2Xy7Ab', raw = `Your key is ${key}, keep it safe.`;   // made up

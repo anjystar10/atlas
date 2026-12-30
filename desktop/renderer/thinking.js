@@ -19,3 +19,20 @@ export const thinkerId = (base, model) => `${hostOf(base)}|${model}`;
 
 /** Thinking some hosts leave in the text with only its end marked ("… so five.</think>It is five."): what comes after it. */
 export const afterThinking = (text) => { const t = String(text || ''), end = t.lastIndexOf('</think>'); return end >= 0 && !t.slice(0, end).includes('<think>') ? t.slice(end + 8).trimStart() : t; };
+
+/** Did the service turn the setting itself down? Anything else that went wrong once says nothing about the model. */
+export const refusesQuick = (message) => /reason|think|chat_template/i.test(String(message || ''));
+/** What is remembered of a model that wouldn't go without thinking: { misses in a row, until }. A refusal by name counts at once, any other failure after three in a row; it's forgotten after a day. */
+export const DAY = 24 * 3600_000, MISSES = 3;
+export const mustThink = (was, now) => !!was && now < (was.until || 0);
+export function afterMiss(was, named, now) { const n = named ? MISSES : ((was && !was.until && was.misses) || 0) + 1; return n >= MISSES ? { misses: 0, until: now + DAY } : { misses: n }; }
+
+/** Models known to think, by name. Until it has been seen how such a model's thinking arrives here, its first words are held back once. */
+export const thinker = (model) => /nemotron|deepseek|r1\b|qwq|qwen-?3|think|reason|glm|magistral|minimax|kimi|gpt-oss|gemma-?4/i.test(String(model || ''));
+/**
+ * How a model's thinking arrives: null (not seen yet), { apart: true } (never in the text) or { text: true, clean } (left in
+ * the text; [clean] answers in a row without any). [marked]: this finished answer had some in its text.
+ */
+export const afterAnswer = (was, marked) => (marked ? { text: true, clean: 0 } : was && was.text && was.clean < 4 ? { text: true, clean: was.clean + 1 } : { apart: true });
+/** May the words so far be shown and said? */
+export const wordsReady = (was, model, text, apartNow) => text.includes('</think>') || (was ? !was.text : apartNow || !thinker(model));

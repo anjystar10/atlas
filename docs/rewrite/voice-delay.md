@@ -9,11 +9,15 @@ answer that is still being written, what happens at a tool call or when the AI d
 The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) and `keyecho.js` (`maskSoFar`).
 
 - A sentence is said once nothing that may still come can change how it reads. A question waits for the whole answer.
-- While something waits for his OK, nothing is said early at all: the finished reply is said whole.
+- While something waits for his OK, nothing is said early: the finished reply is said whole. If a request comes up in the
+  middle of an answer, the whole sentences the voice already had are still said, and nothing more until the reply is
+  finished. A question is never said early, whole or in part, whether or not anything waits. And a yes answers nothing
+  until a finished reply has put the question to him: not one still being written, stopped or failed.
 - If the finished answer isn't the one he was hearing: "Let me start again." and then all of it.
 
 - A piece ends where a sentence ends, so the voice gets the tune right (King Anjy, 2026-12-30). Only a first sentence of
-  more than 200 characters is cut, at a strong pause, never in a question, choice, condition, contrast, quotation or list
+  more than 100 characters is cut (for voices that send nothing until a piece is all made), at a strong pause, and only once
+  it's finished; never in a question, choice, condition, contrast, quotation or list
   (`renderer/pauses.js`). An opener under 25 characters ("Sure.") waits up to 0.4 s for the next sentence.
 - "?", "!" and "…" reach every voice as written ("..." used to become one full stop).
 
@@ -32,11 +36,42 @@ His own case (Fable, a downloaded voice; a short answer; the voice loaded). Mill
 The voice not loaded: 2411 now. It loads while he talks, stays two minutes after it was last needed, and takes about
 490 MB at its peak (measured on his laptop for `docs/design/voices/PC.md`).
 
+### What a longer first sentence costs with Fable (review R34-R3)
+
+Whole sentences sound right but take longer to make. First sound in ms (simulated: voice loaded, brain doesn't think):
+
+| first sentence | 0.12.6 | first version (`83804c64`) | now |
+|---|---|---|---|
+| 41 characters | 1780 | 1564 | 1564 |
+| 81, with a strong pause | 1900 | 1684 | 2398 |
+| 128, with a strong pause | 2491 | 3382 | 2311 |
+| 177, with a strong pause | 2974 | 4401 | 2770 |
+| 240, with a strong pause | 3523 | 3901 | 3307 |
+| 85, nowhere to stop | 2698 | 2482 | 2530 |
+| 133, nowhere to stop | 2342 | 3483 | 3507 |
+| 186, nowhere to stop | 2510 | 4585 | 4633 |
+| 258, nowhere to stop | 2726 | 6087 | 6099 |
+
+So a long sentence with nowhere to stop still starts 1 to 3 s later than in 0.12.6, which cut it between two words. For
+that, spoken answers are now asked to open with a short, complete, useful sentence (`manner`): under about twelve words is
+40 to 70 characters, 1.6 to 2.2 s. Whether his brain does that every time can only be seen in use.
+
+Ways to make Fable's first piece itself faster, none built:
+
+1. More of the processor for the first piece only (8 threads, not 4). Free; the gain has to be measured on his laptop.
+2. Cut at an ordinary comma too. The voice reads a comma as "not finished", so the tune may be near enough. By ear.
+3. Allow the strong-pause cut from 75 characters instead of 100: the 81-character case goes back to about 1.7 s.
+4. The graphics card. It needs another engine file (about 18 MB) and competes with the laptop's hearing.
+
 ## Thinking models (`renderer/thinking.js`)
 
 - A spoken request asks for no thinking, only where the service documents how: OpenRouter (`reasoning.effort: "none"`) and
   NVIDIA's own address (`chat_template_kwargs.enable_thinking: false`, Nemotron models). Any other address gets nothing.
-- Refused (400 or 422), or an empty answer: asked once more without it, and that model is remembered (`alwaysThinks`).
+- Refused (400 or 422), or an empty answer: asked once more without it. It's remembered for a day (`mustThink`) when the
+  refusal names the setting, or after three failures in a row; one hiccup is not remembered.
+- Some hosts leave the thinking in the text with only its end marked. A model known to think has its first words held back
+  once, until it's seen how its thinking arrives (`thinkForm`), so that very first answer starts later. A model that isn't
+  known to think, and does this, could still show its thinking once.
 - Typed chat keeps its thinking. Thinking is never shown or said; Me times it by itself when the service sends it.
 - Not known: whether Nemotron 3 Ultra picks tools worse without thinking, and whether every OpenRouter host obeys.
   NVIDIA's model card says that with tools, the SGLang server needs thinking on to read both correctly.

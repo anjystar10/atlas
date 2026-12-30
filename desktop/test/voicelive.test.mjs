@@ -127,8 +127,7 @@ test('Natural Voice off: Daniel, with no note, and his own services are never as
   await sim.runTo(sim.ask('Hello', end).then(() => done)); assert.ok(world.asked.every((a) => a.by === DAN)); assert.equal(said(), bare(A + B)); assert.deepEqual(notes, []); assert.deepEqual(world.ops[0], ['warm', DAN]);
 });
 test('Daniel is not kept loaded: while his own voice works nothing warms him', async () => {
-  await evening({ ai: { turns: [{ text: A + B }] } }, { here: [DAN] }); voice.warmUp(); void 0;
-  const o = world.ops.filter(([op]) => op === 'warm').length; assert.ok(o <= 1);
+  await sim.pass(11 * 60_000); await evening({ ai: { turns: [{ text: A + B }] } }, { here: [DAN] }); voice.warmUp(); assert.deepEqual(world.ops.filter(([op]) => op === 'warm'), []);
 });
 test('no Daniel: the answer stays on the screen, one line says why, he is offered once, and the talk goes on', async () => {
   offers = 0; notes.length = 0; sim.fresh();
@@ -139,7 +138,7 @@ test('no Daniel: the answer stays on the screen, one line says why, he is offere
 });
 test('an answer Daniel cannot say, in another language, stays on the screen with a line; he is ready for the next', async () => {
   notes.length = 0; sim.fresh({ here: [DAN] }); voice.setNatural(false); let over = 0; sim.set({ ai: { turns: [{ text: 'Привет, Анджи. У вас три встречи.' }] }, speech: { local: 'this voice only speaks English' } });
-  await sim.runTo(sim.ask('Hello', () => { over++; })); await sim.runTo(new Promise((r) => setTimeout(r, 5000))); assert.equal(over, 1); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language Daniel speaks."]);
+  await sim.runTo(sim.ask('Hello', () => { over++; })); await sim.runTo(new Promise((r) => setTimeout(r, 5000))); assert.equal(over, 1); assert.deepEqual(notes, ["The answer is on your screen: it isn't in English, the only language the voices here speak."]);
   const p = voice.speak('Done.'); world.speech.local = null; await sim.runTo(p); assert.equal(world.asked.at(-1).got > 0, true);
 });
 // ---- a model that thinks before it answers (his is NVIDIA Nemotron 3 Ultra)
@@ -155,6 +154,14 @@ test('a spoken request asks a thinking model for no thinking; a typed one leaves
 test('a model that will not answer without thinking is asked once more, remembered, and the reply never fails', async () => {
   nemo({ refuses: true }); const r = await spokenTo([{ text: A + B }]); assert.equal(r.reply.text, (A + B).trim()); assert.equal(said(), bare(A + B)); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [true, false]);
   sim.router.bodies = []; await spokenTo([{ text: A }]); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [false]);
+  await sim.pass(25 * 3600_000); sim.router.bodies = []; await spokenTo([{ text: A }]); assert.equal('reasoning' in sim.router.bodies[0], true, 'a day later it is tried again');
+});
+test('one passing 400, or one empty answer, is no refusal: the next spoken question asks for no thinking again (R34-R4)', async () => {
+  for (const hiccup of ['Provider returned error', 'empty']) {
+    nemo({ first: [hiccup] }); const r = await spokenTo([{ text: A + B }]); assert.equal(r.reply.text, (A + B).trim(), hiccup);
+    sim.router.bodies = []; await spokenTo([{ text: A }]); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [true], hiccup);
+    nemo({ first: [hiccup, hiccup, hiccup] }); for (let i = 0; i < 3; i++) await spokenTo([{ text: A }]); sim.router.bodies = []; await spokenTo([{ text: A }]); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [false], 'three in a row are');
+  }
 });
 test('tools still work without thinking, at every step of the request', async () => {
   nemo(); const r = await spokenTo([{ text: 'Let me look.', tool: 'read_log', args: { limit: 2 } }, { text: A }]); assert.equal(r.reply.text, A.trim()); assert.equal(sim.router.bodies.length, 2); assert.ok(sim.router.bodies.every((b) => b.reasoning.effort === 'none' && b.tools.length > 10)); assert.equal(sim.router.bodies[1].messages.at(-1).role, 'tool');
@@ -165,13 +172,46 @@ test('an address of his own never gets a setting it has not shown it takes; NVID
     await spokenTo([{ text: A }]); assert.deepEqual(sim.router.bodies[0].chat_template_kwargs, want); assert.ok(!('reasoning' in sim.router.bodies[0]));
   }
 });
-test('thinking left in the text is not the answer: it is not in the reply, and from then on never said either', async () => {
-  nemo({ refuses: true, inText: true, think: 400 }); let r = await spokenTo([{ text: A + B }]); assert.equal(r.reply.text, (A + B).trim()); assert.ok(said().endsWith(bare(A + B)));
-  r = await spokenTo([{ text: A + B }]); assert.equal(said(), bare(A + B)); assert.equal(r.reply.text, (A + B).trim());
+test('thinking left in the text with only its end marked is never shown or said, not the first time either (R34-R5)', async () => {
+  nemo({ refuses: true, inText: true, think: 400 }); const was = brain.ui.words, on = []; brain.ui.words = (m) => on.push(m.text);
+  for (let i = 0; i < 2; i++) { const r = await spokenTo([{ text: A + B }]); assert.equal(said(), bare(A + B)); assert.equal(r.reply.text, (A + B).trim()); } brain.ui.words = was; assert.ok(on.length && on.every((t) => !/hm\./.test(t)), on[0]);
+  // a model that keeps its thinking apart is trusted once that has been seen, and starts early from then on
+  nemo({ refuses: true, think: 400 }); await spokenTo([{ text: LONG }]); const r = await spokenTo([{ text: LONG }]); assert.ok(r.first < 3000, `${r.first}`);
+});
+test('a language nobody here can say: Daniel is not blamed or offered (R34-R9)', async () => {
+  const RU = 'Привет, Анджи. У вас три встречи.'; offers = 0; notes.length = 0;
+  for (const setup of [{ here: ['kokoro-bm_fable'] }, { here: [] }]) { sim.fresh(setup); if (setup.here.length) sim.store.db.prefs.voiceDevice = setup.here[0]; voice.setNatural(setup.here.length > 0); sim.store.db.prefs.keys = { gemini: [], custom: [{ key: 'pretend' }] };
+    sim.set({ ai: { turns: [] }, speech: { local: 'this voice only speaks English' } }); if (setup.here.length) voice.useDevice(setup.here[0]); let over = 0; await sim.runTo(voice.speak(RU, () => { over++; })); assert.equal(over, 1); }
+  assert.equal(offers, 0); assert.equal(notes.length, 2); for (const n of notes) assert.match(n, /^The answer is on your screen: it isn't in English/);
+});
+test('a key that ends as it begins, quoted by the service, is never on screen, nor in the chat after Stop (R34-R1)', async () => {
+  sim.fresh(); const KEY = 'AIzaPretend0000000000000000000000000000a'; sim.store.db.prefs.keys = { gemini: [{ key: KEY }], elevenlabs: [{ key: 'pretend-elevenlabs' }] };
+  const text = `Your key is ${KEY}, keep it safe.`, was = brain.ui.words, on = []; brain.ui.words = (m) => on.push(m.text);
+  for (let ms = 700; ms < 960; ms += 6) { sim.store.db.chat = []; sim.set({ ai: { turns: [{ text }] } }); const p = sim.ask('?'); await sim.pass(ms); brain.stop(); const r = await sim.runTo(p); assert.ok(!r.text.includes('AIzaP'), `${ms}: ${r.text}`); }
+  brain.ui.words = was; assert.ok(on.length > 20 && on.every((t) => !t.includes('AIzaP')));
 });
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
   sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');
   const r = await evening({ ai: { turns: [{ text: `I wrote to Bob. Shall I send it? [${ref}]` }] } });
   assert.equal(r.requests, 1, r.asked.join(' | ')); assert.match(r.asked[0], /^I wrote to Bob\. Shall I send it\? Waiting for your OK: Send “the report is done” to Bob/);
+});
+test('a yes during an unfinished answer, or after Stop or an error, answers nothing; only a finished reply can be answered (R34-R2)', async () => {
+  for (const spoken of [false, true]) for (const how of ['unfinished', 'stopped', 'failed']) {
+    let sent = 0; const ref = aware.addAsk('Send “hello” to Bob', async () => { sent++; return 'sent'; }); await aware.brief();
+    assert.match(aware.finishReply(`Shall I? [${ref}]`), /Send “hello” to Bob/);
+    sim.fresh(); sim.set({ ai: { turns: [how === 'failed' ? { status: 404 } : { text: LONG + ' Shall I book the table?' }] } });
+    const p = brain.send('What is my week like?', {}); if (how !== 'failed') await sim.pass(1500); if (how === 'stopped') brain.stop(); if (how !== 'unfinished') await sim.runTo(p);
+    if (spoken) aware.listening(); aware.heard('yes', spoken ? { spoken: true, trust: 'sure' } : {});
+    const out = (await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out; assert.match(out, /not allowed/, `${how}, ${spoken ? 'said' : 'typed'}`); assert.equal(sent, 0); if (how === 'unfinished') { brain.stop(); await sim.runTo(p); }
+    // and a finished reply that puts it to him can be answered
+    await aware.brief(); aware.finishReply(`Shall I? [${ref}]`); aware.heard('yes'); await aware.run({ name: 'answer_approval', args: { ref, yes: true } }); assert.equal(sent, 1);
+  }
+});
+test('a request that comes up in the middle of an answer: no question is ever said early, whole or half', async () => {
+  const Q = 'I can send the fifty pounds to Bob for the taxi from last night right now, and I can add a note to it for you as well, shall I?!';
+  for (const wait of [null, 800, 1000, 1400]) {
+    sim.fresh(); sim.set({ ai: { every: 40, turns: [{ text: `${A}${Q} ${B}` }] } }); const p = sim.ask('?'); if (wait) { await sim.pass(wait); aware.addAsk(`Pay Bob £${wait}`, async () => 'x'); } await sim.pass(2600 - (wait || 0));
+    assert.ok(world.asked.every((a) => !/fifty|taxi/.test(a.text)), world.asked.map((a) => a.text).join(' | ')); brain.stop(); await sim.runTo(p);
+  }
 });

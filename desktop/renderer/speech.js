@@ -151,7 +151,8 @@ function splitLong(s, limit) {
 
 /** [text] cut into pieces to speak one after another: a short first piece so the voice starts quickly. */
 export function chunks(text, first = 140, rest = 320) {
-  const parts = sentences(text).flatMap((s) => (s.length <= rest ? [s] : splitLong(s, rest)));
+  // a question stays whole well past the limit: cut in two, neither half sounds like one (R34-R6)
+  const parts = sentences(text).flatMap((s) => (s.length <= (/[?？؟]/.test(s) ? Math.max(rest, NATURAL_REST) : rest) ? [s] : splitLong(s, rest)));
   const out = []; let sb = '';
   for (const p of parts) {
     const limit = out.length ? rest : first;
@@ -187,7 +188,10 @@ export const endsTalk = (text) => END.test(String(text || '').trim().replace(/^[
 /** How Atlas answers a spoken request (the same words as the phone's Speech.manner). */
 export const manner = (sir) => '- This message came by voice and your answer will be read aloud. ' +
   'Reply in the language the user spoke (if they mixed languages, the main one). ' +
-  'Keep it short: usually one or two sentences, three at most, the key fact first. No lists, no formatting, no links, no emoji; ' +
+  'Keep it short: usually one or two sentences, three at most, the key fact first. ' +
+  'Make the first sentence short (under about twelve words) and complete, and let it already tell them something they asked for: ' +
+  'it is read aloud while you write the rest. Never open with a filler such as “Sure” or “Let me see”. ' +
+  'No lists, no formatting, no links, no emoji; ' +
   'say numbers, times and units the way a person says them. ' +
   'Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, ' +
   'with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. ' +
@@ -282,11 +286,12 @@ export const fallbackNote = (problem, sys = 'Daniel') => (problem
   : `Atlas's natural voice isn't available, so ${sys} spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice).`);
 /**
  * Why an answer isn't said aloud, in one line; it's on the screen. [why]: 'missing' (Daniel, the backup voice, isn't here),
- * 'english' (it's in a language he can't say) or 'failed'. [problem]: what went wrong with his own voice. [some]: a part of it was said.
+ * 'english' (it's in a language no voice here can say) or 'failed'. [problem]: what went wrong with his own voice. [some]: a part of it was said.
  */
 export const quietNote = (why, problem = '', some = false) => {
+  // (whoever is or isn't here: every voice on this device speaks English only)
   const where = some ? 'The rest is on your screen' : 'The answer is on your screen';
-  return why === 'english' ? `${where}: it isn't in English, the only language Daniel speaks.`
+  return why === 'english' ? `${where}: it isn't in English, the only language the voices here speak.`
     : why === 'missing' ? `${where}: ${problem ? `Atlas's voice didn't work (${problem})` : 'Atlas has no voice to say it with'}, and the backup voice, Daniel, isn't downloaded (Me → Voice).`
     : `${where}: no voice could say it. Me → Voice → Test Each Voice shows why.`;
 };

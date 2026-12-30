@@ -15,3 +15,16 @@ for (const [name, text] of [['short', SHORT], ['long', LONG]]) for (const think 
   const h = sim.world.heard, t = sim.voice.lastTimes && sim.voice.lastTimes(), a = sim.world.asked[0]; let gap = 0; for (let i = 1; i < h.length; i++) gap = Math.max(gap, h[i].from - h[i - 1].to);
   console.log(`Fable ${warm ? 'warm' : 'cold'}, ${name}, brain ${think ? 'thinks 6 s' : 'does not think'}: first AI text ${Math.round((t ? t.ai : a.at) - t0)}, first sentence ${Math.round((t ? t.sentence : a.at) - t0)}, speech ready ${Math.round(a.got - t0)}, first sound ${Math.round(h[0].from - t0)}, longest gap ${Math.round(gap)}`);
 }
+// what the length of the first sentence costs with Fable, loaded, and a brain that doesn't think (review R34-R3): as he may well say it, with a place to stop, without one, and a question
+const REST = ' Then you are free until two. After that Tunde wants to go over the budget.';
+const FIRST = {
+  'with a strong pause': ['It is a quarter past nine now, my friend.', 'Your first meeting is at nine with Tunde, and it should be over by half past ten.', 'Your first meeting tomorrow is at nine with the whole design team, and it should be over by half past ten if they start on time.', 'Your first meeting tomorrow is at nine with the whole design team on the third floor, and it should be over by half past ten, because Tunde needs the same room for his own call.',
+    'Your first meeting tomorrow is at nine with the whole design team on the third floor of the old building, and it should be over by half past ten, because Tunde needs the same room for his own call with the people from Abuja about the money.'],
+  'with nowhere to stop': ['It is a quarter past nine in the morning.', 'Your first meeting is at nine with Tunde and the two new people from the design team.', 'Your first meeting tomorrow is at nine with Tunde and the two new people from the design team on the third floor of the old building.', 'Your first meeting tomorrow is at nine with Tunde and the two new people from the design team on the third floor of the old building right next to the big kitchen with the broken window.',
+    'Your first meeting tomorrow is at nine with Tunde and the two new people from the design team on the third floor of the old building right next to the big kitchen with the broken window that nobody has come to repair since the storm at the end of last month.'],
+};
+for (const [kind, list] of Object.entries(FIRST)) for (const s of list) {
+  const F = 'kokoro-bm_fable'; sim.fresh({ here: [F] }); sim.store.db.prefs.voiceDevice = F; sim.set({ ai: { turns: [{ text: s + REST }] } }); sim.world.warm = 1; const t0 = sim.clock.now;
+  let end; const done = new Promise((r) => { end = r; }); await sim.runTo(sim.ask('?', end).then(() => done)); const h = sim.world.heard; let gap = 0; for (let i = 1; i < h.length; i++) gap = Math.max(gap, h[i].from - h[i - 1].to);
+  console.log(`first sentence ${kind}, ${s.length} characters: first sound ${Math.round(h[0].from - t0)}, longest gap ${Math.round(gap)}, first piece ${sim.world.asked[0].text.length} characters`);
+}

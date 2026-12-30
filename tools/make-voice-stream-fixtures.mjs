@@ -6,8 +6,8 @@ globalThis.window = { atlasHost: {} };
 const { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } = await import('../desktop/renderer/instep.js');
 const { plainSpoken } = await import('../desktop/renderer/plain.js');
 const { strongPauses } = await import('../desktop/renderer/pauses.js');
-const { sentences: sentenceList, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } = await import('../desktop/renderer/speech.js');
-const { noThinking, thinkerId, afterThinking } = await import('../desktop/renderer/thinking.js');
+const { sentences: sentenceList, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } = await import('../desktop/renderer/speech.js');
+const { noThinking, thinkerId, afterThinking, refusesQuick, afterMiss, mustThink, thinker, afterAnswer, wordsReady } = await import('../desktop/renderer/thinking.js');
 const { reader } = await import('../desktop/renderer/streamread.js');
 const { maskSoFar } = await import('../desktop/renderer/keyecho.js');
 
@@ -22,6 +22,7 @@ const sentences = [
   'Three things are waiting for you there; the bill for the water; the letter from the school; the car.', 'It rained, and we stayed in.', 'What I would do first is call the bank and ask them; they know, and they are open until five.',
 ];
 const cutAt = (s) => { const at = strongPauses(s); return [0, ...at].map((a, i) => s.slice(a, at[i] ?? s.length).trim()); };
+const longQuestion = 'Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?';
 const split = ['Well… maybe. Then we go.', 'Well... Maybe. Then', 'Really? Yes! Go.', 'Dr. Ade said 3.5 km. Fine.'];
 // "?", "!" and "…" are what the voice makes its tune from: they must get through
 const spoken = ['Really?', '**Really?**', 'He asked “why?”', 'Wait... what?', 'Stop!', '- Are you sure?\n- Yes!', 'It is *very* good.', 'Is it (still) on?', 'Done', 'So… yes.'];
@@ -30,7 +31,7 @@ const texts = [
   ['Done!) Next'], ['“It works.” She'], ['**Done.** Next'], ['First line\nSecond'], ['# Plan\n- One thing\n- Two'], ['1. Wake up. 2'], ['1. Wake up\n2. Eat'],
   ['Wait... what is it'], ['Shall I send it? It is'], ['It is ready. Shall I send it? I can'], ['See https://a.com/x. Then'], ['See [the page. Now](https://a.com) for'], ['See [this](https://a.com). Then'],
   ['Here: ```js\nlet a = 1. \n'], ['Here you go.\n```js\nlet a = 1;\n```\nThat is all. And'], ['<think>He wants. The'], ['<think>He wants.</think>It is five. And'],
-  ['remember(text="x. y'], ['wait(just a sec). Then'], ['Up 5% today. More'], ['| Name | Age |\n|---|---|\n| Bo | 5 |\n'], ['(What I did: a. b'], ['Yes, it is. No'], [long], [long, true], [long.slice(0, 150), true], ['Shall I tell you that ' + long, true], ['If you like, ' + long, true], ['Well... maybe. Then'], ['Well... '], ['Well... Then'], ['Stop! Now'],
+  ['remember(text="x. y'], ['wait(just a sec). Then'], ['Up 5% today. More'], ['| Name | Age |\n|---|---|\n| Bo | 5 |\n'], ['(What I did: a. b'], ['Yes, it is. No'], [long], ['Shall I send it?! It is'], ['Shall I send it? 🙂 It is'], ['It is ready. 送りますか？ Then'], ['Well... maybe. Then'], ['Well... '], ['Well... Then'], ['Stop! Now'],
 ];
 const shown = ['Hello the', 'Logged it [3f2a', 'Logged it [3f2a9c1e-1111-4222-8333-444455556666] now', 'a <|im', 'a < b', '<think>hm', '<think>hm</think>Hi', 'Hi (What I d', 'Hi (Wha', 'Hi (Whatever', 'Hi\nset_reminder(ti', 'Hi\n```json\n{"na', 'Hi\n```js\nlet a = 1;', 'Hi\n```', 'Take #12'];
 // [op, text] in order; "heard": how much of the piece handed over was really said when the AI dropped out (all, or none)
@@ -55,7 +56,7 @@ const streams = [
   { about: 'thinking in "reasoning_content" (NVIDIA)', chunks: [d({ reasoning_content: 'He wants the time.' }), d({ content: 'It is five.' }, 'stop')] },
   { about: 'no thinking', chunks: [d({ content: 'It is five.' }, 'stop')] },
 ];
-const streamed = (chunks) => { const text = []; let thought = false; const r = reader('openai', [], (t) => text.push(t), () => { thought = true; }); for (const c of chunks) r.part('data: ' + JSON.stringify(c) + '\n\n'); return { text, thought, answer: r.done().answer.choices[0].message.content }; };
+const streamed = (chunks) => { const text = []; let thought = false; const r = reader('openai', [], (t) => text.push(t), () => { thought = true; }, 0); for (const c of chunks) r.part('data: ' + JSON.stringify(c) + '\n\n'); return { text, thought, answer: r.done().answer.choices[0].message.content }; };
 const inText = ['He wants the time.</think>It is five.', '<think>He wants the time.</think>It is five.', 'It is five.', 'Hm.</think>\n\nIt is five.', 'Hm.</think>'];
 const run = (ops) => {
   const s = new Script(); let last = null; const out = [];
@@ -66,20 +67,27 @@ const run = (ops) => {
   }
   return out;
 };
-const key = 'sk-test-ABCDEFGH12345678';   // made up
+const key = 'sk-test-ABCDEFGH12345678', same = 'q9Wk3Lm8Pt5Rv2Xy7AbQ';   // made up; the second ends as it begins
 const keys = [
   { chunks: ['Your key is sk-te', 'st-ABCDEFGH12', '345678, keep it. '] }, { chunks: ['Your key is sk-te', 'a time'] }, { chunks: ['SK-TEST-abcdefgh1234', '5678'] }, { chunks: ['no key here. '] },
-].map(({ chunks }) => ({ key, chunks, shown: chunks.map((_, i) => maskSoFar(chunks.slice(0, i + 1).join(''), [key])) }));
+ { key: same, chunks: ['Your key is q9Wk3Lm8Pt5Rv2Xy7Ab', 'Q', ', keep it. '] },
+].map(({ key: k = key, chunks }) => ({ key: k, chunks, shown: chunks.map((_, i) => maskSoFar(chunks.slice(0, i + 1).join(''), [k])) }));
 
 writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   about: 'Speaking while the answer is being written. settled: raw (so far) -> what may already be said. shown: raw -> what may already be on screen. scripts: Script ops; each take gives the next piece (or null), each end says whether it continued what was said. keys: a key split over chunks -> the text after each chunk.',
   again: AGAIN, clauseAfter: CLAUSE_AFTER, opener: OPENER, openerWaitMs: OPENER_WAIT,
   pauses: sentences.map((s) => ({ s, pieces: cutAt(s) })), split: split.map((s) => ({ s, out: sentenceList(s) })), said: spoken.map((t) => ({ t, said: plainSpoken(t) })),
-  settled: texts.map(([raw, clause = false]) => { const m = settled(raw, { clause }).pop(); return { raw, clause, say: m ? m.text : '' }; }),
+  settled: texts.map(([raw]) => { const m = settled(raw).pop(); return { raw, say: m ? m.text : '' }; }),
   shown: shown.map((raw) => ({ raw, show: showable(raw) })),
   times: times.map((t) => ({ t, line: timesLine(t) })),
   daniel: { id: 'kokoro-bm_daniel', offer: DANIEL_OFFER, delete: DANIEL_DELETE, spoke: ['Gemini: 429', null].map((problem) => ({ problem, line: fallbackNote(problem) })),
     quiet: [['missing', ''], ['missing', 'Gemini: 429'], ['english', ''], ['failed', 'Gemini: 429'], ['english', '', true]].map(([why, problem, some = false]) => ({ why, problem, some, line: quietNote(why, problem, some) })) },
-  thinking: { ask: bases.map(([base, model]) => ({ base, model, add: noThinking(base, model), id: thinkerId(base, model) })), streams: streams.map((s) => ({ ...s, ...streamed(s.chunks) })), inText: inText.map((t) => ({ t, answer: afterThinking(t) })) },
+  thinking: { ask: bases.map(([base, model]) => ({ base, model, add: noThinking(base, model), id: thinkerId(base, model) })), streams: streams.map((s) => ({ ...s, ...streamed(s.chunks) })), inText: inText.map((t) => ({ t, answer: afterThinking(t) })),
+    refuses: ['Reasoning is mandatory for this endpoint and cannot be disabled.', 'Unsupported parameter: chat_template_kwargs', 'Provider returned error', ''].map((message) => ({ message, named: refusesQuick(message) })),
+    misses: [[false], [false, false], [false, false, false], [true], [true, false]].map((list) => { let was = null; for (const named of list) was = afterMiss(was, named, 1000); return { list, now: 1000, is: was, mustThink: mustThink(was, 2000), aDayLater: mustThink(was, 1000 + 24 * 3600_000) }; }),
+    thinkers: ['nvidia/nemotron-3-ultra-550b-a55b', 'deepseek-r1', 'gemini-3.8-flash', 'gpt-6-sol'].map((model) => ({ model, thinks: thinker(model) })),
+    forms: [[false], [true], [true, false], [true, false, false, false, false], [true, false, false, false, false, false]].map((marks) => ({ marks, is: marks.reduce((was, x) => afterAnswer(was, x), null) })),
+    ready: [[null, 'nemotron', 'hm', false], [null, 'nemotron', 'hm', true], [null, 'gpt-6', 'hm', false], [{ apart: true }, 'nemotron', 'hm', false], [{ text: true, clean: 0 }, 'x', 'hm', false], [{ text: true, clean: 0 }, 'x', 'hm</think>It', false]].map(([was, model, text, apart]) => ({ was, model, text, apart, ready: wordsReady(was, model, text, apart) })) },
+  manner: manner(false), chunks: [longQuestion, longQuestion.replace('?', '.')].map((t) => ({ t, limit: 220, rest: 320, out: chunks(t, 220, 320) })),
   scripts: scripts.map((s) => ({ ...s, out: run(s.ops) })), keys,
 }, null, 1) + '\n');

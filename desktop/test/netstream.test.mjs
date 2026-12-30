@@ -26,6 +26,18 @@ test('a connection that drops, hangs or is stopped says so', async () => {
   assert.equal((await netStream('https://a.test', { idle: 30 }, () => {}, null, answer(['data: a\n', 'hang']))).error, 'timed out');
   const c = new AbortController(); setTimeout(() => c.abort(), 20); assert.equal((await netStream('https://a.test', {}, () => {}, c.signal, answer(['data: a\n', 'hang']))).error, 'stopped');
 });
+test('a finished answer counts even when the connection is left open; a service that only says it is still working times out (R34-R7)', async () => {
+  let got = ''; const t0 = Date.now(), r = await netStream('https://a.test', { idle: 5000 }, (p) => { got += p; }, null, answer(['data: {"a":1}\n\n', 'data: [DONE]\n\n', 'hang'])); assert.ok(r.ok && r.streamed); assert.match(got, /DONE/); assert.ok(Date.now() - t0 < 2000);
+  assert.ok((await netStream('https://a.test', { idle: 5000 }, () => {}, null, answer(['event: message_stop\ndata: {"type":"message_stop"}\n\n', 'hang']))).ok);
+  const alive = (line) => Array.from({ length: 200 }, () => line);
+  for (const line of [': OPENROUTER PROCESSING\n\n', 'event: ping\ndata: {"type": "ping"}\n\n']) assert.equal((await netStream('https://a.test', { timeout: 60, idle: 60 }, () => {}, null, answer(alive(line)))).error, 'timed out');
+});
+test('after the page starts again, parts of an old request never land in a new one (R34-R8)', async () => {
+  const main = new EventEmitter(), handlers = {}, pages = []; const sender = { id: 1, isDestroyed: () => false, send: (ch, ...a) => pages.at(-1).emit(ch, {}, ...a) };
+  serve({ handle: (n, f) => { handlers[n] = f; }, on: (n, f) => main.on(n, f) }, () => true, async (u, o) => answer(Array.from({ length: 20 }, () => `data: ${u}\n`))(u, o));
+  const open = () => { const page = new EventEmitter(); pages.push(page); return client({ on: (n, f) => page.on(n, f), send() {}, invoke: async (n, ...a) => handlers[n]({ sender }, ...a) }); };
+  open().stream('https://old.test', {}, () => {}); let got = ''; await open().stream('https://new.test', {}, (d) => { got += d; }); assert.ok(!got.includes('old'), got); assert.equal(got.split('\n').length - 1, 20);
+});
 /** Two processes with a slow post between them: messages in order, the answer to a request by another way. */
 function processes(doFetch, allowed = () => true) {
   const main = new EventEmitter(), page = new EventEmitter(), handlers = {};
@@ -39,7 +51,7 @@ test('the answer counts as ended only when every part has arrived; stop ends it;
   assert.equal((await processes(() => assert.fail(), () => false).stream('https://a.test', {}, () => assert.fail())).error, 'not allowed');
 });
 
-const feed = (style, events, text = [], secrets = [KEY]) => { const r = reader(style, secrets, (t) => text.push(t)); const s = events.map((e) => (typeof e === 'string' ? e : `event: ${e.type || 'x'}\r\ndata: ${JSON.stringify(e)}\r\n\r\n`)).join(''); for (let i = 0; i < s.length; i += 7) r.part(s.slice(i, i + 7)); return r.done(); };
+const feed = (style, events, text = [], secrets = [KEY]) => { const r = reader(style, secrets, (t) => text.push(t), () => {}, 0); const s = events.map((e) => (typeof e === 'string' ? e : `event: ${e.type || 'x'}\r\ndata: ${JSON.stringify(e)}\r\n\r\n`)).join(''); for (let i = 0; i < s.length; i += 7) r.part(s.slice(i, i + 7)); return r.done(); };
 const part = (...parts) => ({ candidates: [{ content: { role: 'model', parts } }] });
 test('Gemini: parts joined, thoughts left out, every signature kept where it stood', () => {
   const text = []; const { answer: a } = feed('gemini', [part({ text: 'Hm', thought: true }), part({ text: 'It is ' }), part({ text: 'five.' }), part({ functionCall: { name: 'read_log', args: { limit: 2 } }, thoughtSignature: 'S1' }), part({ functionCall: { name: 'forget', args: {} } }), { candidates: [{ content: { parts: [{ text: '', thoughtSignature: 'S2' }] }, finishReason: 'STOP' }] }], text);
@@ -66,4 +78,9 @@ test('OpenAI and the others like it: text and tool calls by index, or without on
 test('a key split over messages is never handed on, not even its beginning, and is out of the finished answer', () => {
   const text = []; const { answer: a } = feed('openai', [...`Your key is ${KEY}, keep it.`.match(/.{1,3}/g).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }], text);
   for (const t of text) assert.ok(!t.includes(KEY.slice(0, 4)), t); assert.equal(a.choices[0].message.content, 'Your key is [key], keep it.');
+});
+test('a very long answer is not worked through again at every word (R34-R10)', () => {
+  const text = 'This is one more sentence of a very long answer. '.repeat(1200); let seen = 0; const r = reader('openai', [KEY], (t) => { seen = t.length; }); const t0 = performance.now();
+  for (const w of text.match(/[\s\S]{1,4}/g)) r.part(`data: ${JSON.stringify({ choices: [{ delta: { content: w } }] })}\n\n`); const ms = performance.now() - t0;
+  assert.ok(ms < 1500, `${Math.round(ms)} ms of work for ${text.length} characters`); r.part('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'); assert.equal(r.done().answer.choices[0].message.content, text); void seen;
 });

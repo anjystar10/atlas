@@ -5,7 +5,7 @@ import { plainReply, plainMemory } from './plain.js';
 import { mask, maskExact, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { reader } from './streamread.js';   // >>> the answer as it's being written (R34)
 import { showable } from './instep.js';
-import { noThinking, thinkerId, afterThinking } from './thinking.js';   // spoken requests don't wait for a model to think
+import { noThinking, thinkerId, afterThinking, refusesQuick, mustThink, afterMiss, thinker, afterAnswer, wordsReady } from './thinking.js';   // spoken requests don't wait for a model to think
 import { manner, heardNote } from './speech.js';
 import { lastHeard, trustFor } from './voice.js';
 import * as fitRules from './fit.js';
@@ -205,17 +205,19 @@ const wholeOnly = new Set();
 async function ask(p, url, headers, body, service, timeout, onText, to = null, onThink = () => {}) {
   if (!onText || !host.stream || wholeOnly.has(p.id)) return post(url, headers, body, service, timeout);
   const secrets = secretsIn(url, headers), read = reader(p.style, secrets, onText, onThink), run = convo.stopFlag;
-  let abort = null;
+  let abort = null, over = 0;
   const r = await host.stream(to || url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(to ? body : { ...body, stream: true }), timeout: timeout || 180000 },
-    (part) => { if (run === convo.stopFlag) read.part(part); }, (id) => { abort = convo.abort = () => host.streamStop(id); });
-  if (convo.abort === abort) convo.abort = null;
+    (part) => { if (run !== convo.stopFlag) return; read.part(part); if (read.over && !over && abort) over = setTimeout(abort, 1000); },   // (the answer is all here: a connection left open isn't waited for)
+    (id) => { abort = convo.abort = () => host.streamStop(id); });
+  clearTimeout(over); read.stop(); if (convo.abort === abort) convo.abort = null;
   const fail = (code, text, after) => { const f = new Failure(explain(service, code, text, secrets), code); f.retryAfterMs = retryHint(text, after); f.body = mask(text, secrets).slice(0, 2000); return f; };
-  if (r.status === 0) throw new Failure(r.error === 'timed out' ? `${service} took too long to answer.` : `Couldn't reach ${service}${r.error ? ' (' + scrubKeys(mask(r.error, secrets)) + ')' : ''}.`, 0, true);
-  if (!r.ok) {
+  const whole = r.status === 0 && run === convo.stopFlag && read.over;
+  if (r.status === 0 && !whole) throw new Failure(r.error === 'timed out' ? `${service} took too long to answer.` : `Couldn't reach ${service}${r.error ? ' (' + scrubKeys(mask(r.error, secrets)) + ')' : ''}.`, 0, true);
+  if (!r.ok && !whole) {
     if (r.status === 400 && /\bstream/i.test(r.text || '')) { wholeOnly.add(p.id); return post(url, headers, body, service, timeout); }
     throw fail(r.status, r.text || '', r.retryAfter);
   }
-  if (!r.streamed) { try { return JSON.parse(r.text); } catch { throw new Failure(`${service} sent back something unreadable.`); } }
+  if (!r.streamed && !whole) { try { return JSON.parse(r.text); } catch { throw new Failure(`${service} sent back something unreadable.`); } }
   const got = read.done();
   if (got.error) throw fail(got.code, JSON.stringify({ error: got.error }));
   if (got.cut) throw new Failure(`Couldn't reach ${service} (it stopped halfway through its answer).`, 0, true);
@@ -309,29 +311,30 @@ export function session(p, key, history, user, media, tools = TOOLS, { spoken = 
       if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/anjystar10/atlas'; headers['X-Title'] = 'Atlas'; }
       let r;
       // >>> a spoken request asks for no thinking where the service has a way to; one that won't have it is asked again without, and that's remembered
-      const id = thinkerId(base, model), quick = spoken && !(pref('alwaysThinks', []) || []).includes(id) ? noThinking(base, model) : null;
-      // thinking left in the text with only its end marked: from a model known to do that, nothing is shown or said before that end
-      const inText = (pref('thinksInText', []) || []).includes(id), heard = onText && ((t) => { if (!inText || t.includes('</think>')) { const a = afterThinking(t); if (a) onText(a); } });
-      const send = (more) => ask(p, `${base}/chat/completions`, headers, { ...body, ...more }, p.name, p.local ? 600000 : 180000, heard, null, onThink);
+      const id = thinkerId(base, model), of = (name, key) => (pref(name, {}) || {})[key], note = (name, key, v) => { const all = { ...(pref(name, {}) || {}) }; delete all[key]; if (v) all[key] = v; setPref(name, Object.fromEntries(Object.entries(all).slice(-50))); };
+      let quick = spoken && !mustThink(of('mustThink', id), Date.now()) ? noThinking(base, model) : null;
+      // thinking left in the text with only its end marked: nothing of it is shown or said, the first time either (thinking.js)
+      let apart = false; const how = () => id + (quick ? '|quick' : ''), heard = onText && ((t) => { if (wordsReady(of('thinkForm', how()), model, t, apart)) { const a = afterThinking(t); if (a) onText(a); } }), thought = (field) => { if (field) apart = true; if (onThink) onThink(); };
+      const send = (more) => ask(p, `${base}/chat/completions`, headers, { ...body, ...more }, p.name, p.local ? 600000 : 180000, heard, null, thought);
       const empty = (x) => { const m = ((x.choices || [])[0] || {}).message; return !m || (!(m.tool_calls || []).length && !afterThinking(typeof m.content === 'string' ? m.content : '').trim()); };
       try {
-        let refused = false;
+        let miss = null;   // { named }: it didn't answer without thinking
         if (quick) {
-          try { r = await send(quick); refused = empty(r); }
-          catch (e) { if (!(e instanceof Failure) || ![400, 422].includes(e.code) || keyProblem(e.message)) throw e; refused = true; }
+          try { r = await send(quick); if (empty(r)) miss = { named: false }; else if (of('mustThink', id)) note('mustThink', id, null); }
+          catch (e) { if (!(e instanceof Failure) || ![400, 422].includes(e.code) || keyProblem(e.message)) throw e; miss = { named: refusesQuick(e.body || e.message) }; }
         }
-        if (!quick || refused) { r = await send({}); if (refused && !empty(r)) setPref('alwaysThinks', [...new Set([...(pref('alwaysThinks', []) || []), id])].slice(-50)); }
+        if (!quick || miss) { quick = null; r = await send({}); if (miss && !empty(r)) note('mustThink', id, afterMiss(of('mustThink', id), miss.named, Date.now())); }
       }
       // <<<
       catch (e) {
         // a local model that can't use tools (Ollama: "gemma3 does not support tools") still answers in words
         if (!(p.local && e instanceof Failure && e.code === 400 && /support(s)? tools/i.test(e.message))) throw e;
-        delete body.tools; r = await ask(p, `${base}/chat/completions`, headers, body, p.name, 600000, heard, null, onThink);
+        delete body.tools; r = await ask(p, `${base}/chat/completions`, headers, body, p.name, 600000, heard, null, thought);
       }
       const choice = (r.choices || [])[0]; const m = choice && choice.message;
       if (!m) throw new Failure(`${p.name} sent back an empty answer.`);
       const whole = typeof m.content === 'string' ? m.content : '', text = afterThinking(whole);
-      if (text !== whole && !inText) setPref('thinksInText', [...new Set([...(pref('thinksInText', []) || []), id])].slice(-50));
+      if (whole.trim() && (thinker(model) || text !== whole)) { const was = of('thinkForm', how()), now = afterAnswer(was, text !== whole); if (JSON.stringify(was) !== JSON.stringify(now)) note('thinkForm', how(), now); }
       const calls = (m.tool_calls || []).map((tc, i) => { let args = {}; try { args = JSON.parse(tc.function.arguments || '{}'); } catch {} return { name: tc.function.name, args, id: tc.id || 'call_' + i }; });
       const keep = { role: 'assistant', content: !text && calls.length ? null : text }; if (m.tool_calls) keep.tool_calls = m.tool_calls;
       messages.push(keep);
