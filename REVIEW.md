@@ -5290,3 +5290,24 @@ Verdict: **don't ship yet: ship after R34-R12 and R34-R13.** Without `db108afb` 
 
 REVIEWED fix-voice-delay 0f97b9a0: 3 open (R34-R16, R17, R18 low)
 Verdict: **ship.** No high or medium finding is open on this branch.
+
+### R34 at `0a025428`, 2026-12-30: short pass (`0f97b9a0..0a025428` only)
+
+"Run" as before: the real modules with stand-ins, nothing heard.
+
+- **My 88 sentences:** 32 still get through (52 before). About orders or sending: "Your order is in.", "The order's in.", "The message went to Bob.", "The message went out to Bob.", "I was able to send it.", "I'm sending it now, done." (also "Bob has it now.", "He'll have it now."). None is about a payment. The harmless ones held are the same 5 of 50.
+- **What is spoken is as strict as before, or stricter.** 400,000 random sentences: 79,474 counted as claims before, and every one still does. `settled` doesn't use the list rule.
+- **Checked once: safe.** The verdict is kept under the sentence's whole text and whether it's a list item, and depends on nothing else, so a sentence that grows is a new one. 3,000 random texts, read letter by letter, gave the same answer from the kept verdict as from a first look.
+- **No test was weakened.** With the old sample ("paid $3.50") 994 of 1,500 random answers start early, just under the unchanged limit of 1,000; with the new one 1,062. That sentence now waits by design. All of the old claim samples are still there; 34 claims and 13 ordinary sentences were added.
+- **R34-R17 closed** (run: `detail` is read, "reasoning tokens 0" no longer counts). **R34-R18:** code and logs now show as they're written; the rest is in the notes and accepted as it is.
+
+### R34-R16 (low, still open): "money always waits" isn't true yet, and a symbol in front hides a claim
+- **Money:** the rule needs a money word *and* a word from its list of outcomes. These still get through, spoken: "Your order is in.", "Filled at 21,400.", "Both filled.", "The trade is live.", "You're long one NQ.", "You now own two shares of Apple.", "Fifty pounds went to Bob.", "The money is with Bob.", "Transfer's through." (run).
+- **A symbol first:** "✅ Email sent to Bob.", "👍 Done.", "→ …", "+ …", "[x] …" and "Status: sent." are spoken early, though the same words alone are held. So is a table row, "| Email to Bob | Sent |", read as "Email to Bob, Sent." This isn't new, but AIs do like a tick. A claim inside code is never read out: it becomes "There's some code on screen."
+- **On screen only:** "- Payment made" and "- Order filled" show in a list before the tool ran, and go away when it is called.
+- Fix: strip everything before the first letter, and look at each table cell and at what follows a colon; let a money word alone be enough to wait, and add filled, executed, long, short, flat and own; hold bare money items in lists on screen too. Price answers would then wait for the end of a short reply. Status: open.
+
+**Not verified:** as in the last pass.
+
+REVIEWED fix-voice-delay 0a025428: 1 open (R34-R16 low)
+Verdict: **ship.**
