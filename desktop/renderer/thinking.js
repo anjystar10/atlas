@@ -21,13 +21,20 @@ export const thinkerId = (base, model) => `${hostOf(base)}|${model}`;
 export const afterThinking = (text) => { const t = String(text || ''), end = t.lastIndexOf('</think>'); return end >= 0 && !t.slice(0, end).includes('<think>') ? t.slice(end + 8).trimStart() : t; };
 
 /**
- * Did the service turn the setting itself down, by name? Only its message is read (and, behind OpenRouter, the host's own),
- * not the names of the fields around it. Anything else that went wrong once says nothing about the model.
+ * Did the service turn the setting itself down, by name? Only its message is read ("message" or "detail", and, behind
+ * OpenRouter, the host's own), not the names of the fields around it, and a word of refusal must stand beside the name:
+ * "context length exceeded; reasoning tokens 0" is none. Anything else that went wrong once says nothing about the model.
  */
 export function refusesQuick(body) {
   const text = String(body || ''); let said = text;
-  if (/^\s*[{[]/.test(text)) { try { const o = JSON.parse(text), e = o.error && typeof o.error === 'object' ? o.error : o; said = [typeof o.error === 'string' ? o.error : '', e.message, e.metadata && e.metadata.raw].filter((x) => typeof x === 'string').join(' '); } catch { said = (/"message"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(text) || [])[1] || ''; } }
-  return /\breasoning(?:[._ ]effort)?\b|\bthinking\b|\b(?:enable_thinking|chat_template(?:_kwargs)?)\b/i.test(said);
+  if (/^\s*[{[]/.test(text)) {
+    try {
+      const o = JSON.parse(text), e = o.error && typeof o.error === 'object' ? o.error : o, list = [].concat(o.detail || [], e === o ? [] : e.detail || []);
+      said = [o.error, e.message, e.metadata && e.metadata.raw, ...list.map((d) => (d && typeof d === 'object' ? `${[].concat(d.loc || []).join(' ')} ${d.msg || ''}` : d))].filter((x) => typeof x === 'string').join('\n');
+    } catch { said = (/"(?:message|detail)"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(text) || [])[1] || ''; }
+  }
+  return said.replace(/reasoning[ _]tokens?/gi, '').split(/[;\n]|\.\s/).some((c) => /\breasoning(?:[._ ]effort)?\b|\bthinking\b|\b(?:enable_thinking|chat_template(?:_kwargs)?)\b/i.test(c)
+    && /\b(?:not|cannot|can't|doesn't|isn't|un(?:supported|known|recogni[sz]ed|expected)|invalid|mandatory|required|must|extra|forbidden)\b/i.test(c));
 }
 /** What is remembered of a model that wouldn't go without thinking: { misses in a row, until }. A refusal by name counts at once, any other failure after three in a row; it's forgotten after a day. */
 export const DAY = 24 * 3600_000, MISSES = 3;

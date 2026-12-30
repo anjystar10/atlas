@@ -551,7 +551,41 @@
    "I can see three new emails.",
    "Logged.",
    "I just deleted the old one.",
-   "Everything has been cancelled."
+   "Everything has been cancelled.",
+   "Payment made.",
+   "The payment went through.",
+   "Your payment of $50 to Bob was successful.",
+   "Trade executed.",
+   "Order placed.",
+   "Order filled at 64,200.",
+   "Your order was not filled.",
+   "Position closed.",
+   "I closed the position.",
+   "The position is closed.",
+   "Transfer complete.",
+   "Bought 0.1 BTC.",
+   "Sold!",
+   "Two contracts of NQ bought at market.",
+   "The money is with Bob: transfer confirmed.",
+   "Stop-loss set at 62,000.",
+   "All positions are closed now.",
+   "Your withdrawal has been processed.",
+   "If you check, the payment was made.",
+   "No problem, it's sent.",
+   "No worries, it's booked.",
+   "No problem it's sent.",
+   "Don't worry, your table is booked.",
+   "Not to worry — it's done.",
+   "To confirm, your table is booked.",
+   "The note to Bob has been sent.",
+   "Your message to Tunde is sent.",
+   "As you wanted, the file is saved.",
+   "Message delivered.",
+   "App closed.",
+   "Change made.",
+   "Download complete.",
+   "Bob has your message.",
+   "Your request went through."
   ],
   "fine": [
    "Your next meeting is at nine.",
@@ -594,7 +628,20 @@
    "The set menu costs twenty pounds.",
    "It never works before nine.",
    "It is called the Third Mainland Bridge.",
-   "The film was made in 1994."
+   "The film was made in 1994.",
+   "The bank is closed on Sunday.",
+   "Bitcoin is at $64,231, up two percent.",
+   "The dollar is stronger this week.",
+   "You owe Bob twenty pounds.",
+   "Your balance is four hundred dollars.",
+   "The next bill comes on Friday.",
+   "No problem at all.",
+   "No, the shop opens at nine.",
+   "No meetings are scheduled for tomorrow.",
+   "You have nothing booked on Friday, so it is up to you.",
+   "I'll tell you when it's done, so relax.",
+   "If it is sent today, it arrives on Monday.",
+   "To get there by nine, leave at eight."
   ],
   "seen": [
    {
@@ -707,6 +754,31 @@
    },
    {
     "s": "- Your alert is set",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- Orders placed",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Payments made this month",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- The payment was made",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- Position closed",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Your order is filled",
     "bare": true,
     "listed": true
    }
@@ -1003,6 +1075,30 @@
    {
     "message": "{\"error\":{\"message\":\"Provider returned error\",\"metadata\":{\"raw\":\"enable_thinking must be true with tools\"}}}",
     "named": true
+   },
+   {
+    "message": "{\"detail\":\"enable_thinking is not supported\"}",
+    "named": true
+   },
+   {
+    "message": "{\"detail\":[{\"type\":\"extra_forbidden\",\"loc\":[\"body\",\"chat_template_kwargs\"],\"msg\":\"Extra inputs are not permitted\"}]}",
+    "named": true
+   },
+   {
+    "message": "{\"error\":{\"message\":\"maximum context length exceeded; reasoning tokens 0\"}}",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Invalid request: 9000 reasoning tokens is over the limit\"}}",
+    "named": false
+   },
+   {
+    "message": "{\"error\":\"This model does not support thinking.\"}",
+    "named": true
+   },
+   {
+    "message": "The service stopped while reasoning. Unsupported image type.",
+    "named": false
    }
   ],
   "misses": [

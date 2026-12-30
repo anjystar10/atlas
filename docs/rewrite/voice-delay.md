@@ -53,6 +53,13 @@ lines of code and table rows are never claims, and in a list only a whole statem
 searches"); what is spoken early stays strict. It knows English only. When in doubt it holds back ("The
 meeting was moved to ten" waits too).
 
+Money is held to more: a sentence about a payment, a trade or an order with any word of an outcome in it waits, even "was
+not filled", whether or not a trading tool is there. So "Bitcoin closed at $64,000" waits too.
+
+What still shows late (R34-R18): after a sentence like "I found three flights", the rest of a typed answer appears only once
+all of it is written. So does Chinese or Japanese, whose full stop has no space after it, until a new line. And some ways of
+saying "done" will always get past a list of patterns; the wording is the first guard.
+
 First sound with Fable in ms, simulated; the first sentences are about the same length:
 
 | answer | ordinary first sentence | one that says it's done |
