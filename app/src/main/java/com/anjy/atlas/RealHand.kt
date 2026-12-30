@@ -39,12 +39,16 @@ import android.widget.Toast
  */
 object RealHand {
     enum class By { HAND, COVERED, MADE }
-    /** MotionEvent.FLAG_IS_ACCESSIBILITY_EVENT, which Android sets but doesn't publish: an accessibility service made it. */
+    /**
+     * MotionEvent.FLAG_IS_ACCESSIBILITY_EVENT, which Android sets but doesn't publish. It doesn't say that a service made the touch, only that it
+     * went through Android's accessibility filter: with any service on that may make gestures (Atlas's own is one), every touch of his real finger
+     * has it (AOSP, MotionEventInjector.onMotionEvent). What such a service makes comes from no real device (KeyCharacterMap.VIRTUAL_KEYBOARD).
+     */
     private const val FROM_ACCESSIBILITY = 0x800
 
-    /** Whose touch or key it is. [device]: is there a real input device behind it? Anything not known to be real isn't. */
-    fun judge(flags: Int, device: Boolean): By = when {
-        !device || flags and FROM_ACCESSIBILITY != 0 -> By.MADE
+    /** Whose touch or key it is. [device]: is there a real input device behind it? Anything not known to be real isn't. [exploring]: a screen reader handles touches itself, and may press with a copy of his last one. */
+    fun judge(flags: Int, device: Boolean, exploring: Boolean): By = when {
+        !device || (exploring && flags and FROM_ACCESSIBILITY != 0) -> By.MADE
         // the touch went through another app's window. (A bubble or a dimmer that covers another part of Atlas sets only the "partially" mark: that isn't over his finger)
         flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0 -> By.COVERED
         else -> By.HAND
@@ -52,8 +56,9 @@ object RealHand {
     private fun real(id: Int) = id > 0 && InputDevice.getDevice(id)?.isVirtual == false
     /** On an emulator in a test, nobody's finger is there: only a test inside Atlas's own process can set this (RealHandTest looks that nothing else does). */
     @Volatile internal var standIn: ((MotionEvent) -> By?)? = null
-    fun by(e: MotionEvent): By = standIn?.invoke(e) ?: judge(e.flags, real(e.deviceId))
-    private fun by(e: KeyEvent): By = if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) By.MADE else judge(e.flags and FROM_ACCESSIBILITY, real(e.deviceId))
+    fun by(e: MotionEvent): By = standIn?.invoke(e) ?: judge(e.flags, real(e.deviceId), manager?.isTouchExplorationEnabled ?: true)
+    @Volatile private var manager: AccessibilityManager? = null
+    private fun by(e: KeyEvent): By = if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) By.MADE else judge(e.flags and FROM_ACCESSIBILITY, real(e.deviceId), true)
 
     /** The last touch, or the last key that presses a button: one press is one click, in the place where it was. */
     class Presses {
@@ -176,7 +181,7 @@ object RealHand {
     }
     private val WRITES = setOf(AccessibilityNodeInfo.ACTION_SET_TEXT, AccessibilityNodeInfo.ACTION_PASTE)
     private val WORKS = WRITES + setOf(AccessibilityNodeInfo.ACTION_CLICK, AccessibilityNodeInfo.ACTION_LONG_CLICK, android.R.id.accessibilityActionImeEnter)   // (its number: the object doesn't exist in a test without a phone)
-    private fun watch(v: View) { val d = v.accessibilityDelegate; if (d !is Watch) v.accessibilityDelegate = Watch(d) }
+    private fun watch(v: View) { if (manager == null) manager = v.context.applicationContext?.getSystemService(AccessibilityManager::class.java); val d = v.accessibilityDelegate; if (d !is Watch) v.accessibilityDelegate = Watch(d) }
     private fun watchAll(v: View) { if (v.isClickable || v.isLongClickable || v is android.widget.EditText) watch(v); if (v is ViewGroup) for (i in 0 until v.childCount) watchAll(v.getChildAt(i)) }
     /** Everything that can be pressed or written in under [root], now and after each time it's laid out anew. */
     fun watchWindow(root: View) { if (root.getTag(R.id.needs_hand) != null) return; root.setTag(R.id.needs_hand, true); watchAll(root); root.viewTreeObserver.addOnGlobalLayoutListener { watchAll(root) } }

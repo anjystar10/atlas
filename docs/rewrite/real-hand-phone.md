@@ -6,7 +6,7 @@ The PC's half is [real-hand.md](real-hand.md) (R31). Branch `duet-real-hand-phon
 
 Android lets two kinds of helper apps press things for you: one with **accessibility access** can press buttons on the screen, and one
 that may **read notifications** can press the buttons on them. Atlas's Allow couldn't tell such a press from his finger. Android does
-mark the difference on each touch: which screen or keyboard it came from, whether an accessibility service made it, and whether
+mark the difference on each touch: which screen or keyboard it came from (one a service makes comes from none), and whether
 another app's window was over it. So Atlas now reads those marks before a yes counts (`RealHand.kt`).
 
 | The press | What happens |
@@ -40,7 +40,11 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 6. **A second look** found four more places without the check (Connect Email, a service's address, Link a New Device, and what starts a bot by
    itself), and that a bot's page could be older than the bot: it then saved the old copy over a newer change, and could take "more" for "the
    same". Now each choice changes one thing, on the bot as it is at that moment, and "is this more?" is asked at the press.
-7. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
+7. **The test on real Android found the worst one.** Android has a mark that sounds like "an accessibility service made this touch". In fact it
+   is on every touch of a real finger while any service that may make gestures is on, Atlas's own control of the phone included (AOSP,
+   `MotionEventInjector.onMotionEvent`). So with it on, Atlas would have asked for his PIN at every Allow, and with a stranger's service on it
+   would have ignored his finger. Now the touch screen it came from decides. The mark counts only while a screen reader handles touches itself.
+8. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
    looked for the words from before it.
 
 ## What is still possible
