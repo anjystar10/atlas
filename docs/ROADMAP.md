@@ -567,6 +567,15 @@ built.
   - **It never widens what Atlas may do alone:** what asks today still asks, approvals stay his own hand, and Atlas can't press its own yes buttons.
   - First a pitch in pictures, then his pick (his rule: pitch the UI before building). One list of actions, written once in the Rust core, for the
     voice, the chat, the buttons and both devices.
+- [ ] **Search settings, and Atlas changes its own settings when asked** (King Anjy, 2026-12-30: "very important"). The first part of "Inside Atlas" above, on both devices.
+  - **Search:** a box at the top of Me. Everyday words find a setting ("dark" finds Theme) and open it at its place.
+  - **By asking:** "turn on Hey Atlas", "open my trading settings", "which settings are off?". Atlas changes it, says what it changed, and offers Undo.
+  - Today `change_setting` covers 11 settings on the PC and a similar short list on the phone, and nothing can be searched.
+  - One list of every setting (name, everyday words, where it is, its values, who may change it) drives the search, the chat and the voice. A test fails when
+    a setting isn't on it.
+  - **Still his own hand:** trading limits and LIVE, keys and sign-ins, approval levels, what bots may do, linking devices, deleting, Erase Atlas. Atlas
+    opens the right place and he presses. Bots can't change settings at all, as today.
+  - After 0.12.7, which decides what counts as his own hand. Pictures first, then his pick.
 - [ ] **The Atlas Brain: everything Atlas knows as one 3D structure (King Anjy, 2026-12-24), first part of the 3D HUD's version 3, after 0.12.6.**
   Inspired by the "second brain" in Zubair Trabzada's JARVIS videos: hundreds of glowing balls in colours by kind, joined by lines, floating
   in space; you fly in, and touching or asking for one brings it and what it's linked to forward. Atlas's own version, not a copy:
