@@ -112,8 +112,8 @@ class SpeakStreamTest {
         assertEquals("it was five.", "The meeting was moved to ten because of the rain; it was five.".let { it.substring(Speaker.resume(it, 58)) })
     }
     @Test fun aShortOpenerTakesTheNextSentenceWithIt() {
-        val r = Run(); r.s.feed("Sure. "); Thread.sleep(150); r.s.feed("Sure. I moved it to four. Then"); Thread.sleep(100); r.s.end("Sure. I moved it to four. Then we can talk."); r.over("Sure. I moved it to four. Then we can talk.")
-        assertEquals("Sure. I moved it to four.", r.voice.asked[0])
+        val r = Run(); r.s.feed("Sure. "); Thread.sleep(150); r.s.feed("Sure. The shop opens at four. Then"); Thread.sleep(100); r.s.end("Sure. The shop opens at four. Then we can talk."); r.over("Sure. The shop opens at four. Then we can talk.")
+        assertEquals("Sure. The shop opens at four.", r.voice.asked[0])
         // but it doesn't wait long for it
         val t0 = now(); val s = Run(); s.s.feed("Sure. "); Thread.sleep(900); assertEquals("Sure.", s.voice.asked.single()); assertTrue(s.out.firstAt - t0 < 700); s.s.end("Sure."); s.over("Sure.")
     }
