@@ -70,6 +70,9 @@ test('a voice that breaks off in the middle of a piece: another goes on from the
   // every sentence is there, in order; at most the one that was cut (and what came just before it) is heard again
   let i = 0; for (const w of all) if (w === want[i]) i++; assert.equal(i, want.length, said()); assert.ok(world.asked.length <= 4);
 });
+test('with no other voice and no Daniel, one that broke off is asked for the rest itself', async () => {
+  await evening({ ai: { turns: [{ text: [A + B + C, A + B + C].join(' ') }] }, speech: { dieAfter: 4, dieOn: 1 } }, { engine: 'gemini' }); assert.ok(said().endsWith(bare(C))); assert.equal(world.asked.length, 3);
+});
 test('a voice that fails outright hands over at once, and is not waited for again', async () => {
   const r = await evening({ ai: { turns: [{ text: A + B }] }, speech: { fail: (k) => (k === 0 ? 404 : 0) } });
   assert.match(said(), new RegExp(bare(A + B) + '$')); assert.ok(world.asked.length <= 4); assert.ok(r.first < 2200, `${r.first}`)

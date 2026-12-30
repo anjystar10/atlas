@@ -225,7 +225,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
   // if a downloaded voice fails, his own voice is the first to take over; Daniel comes after all of his own
   const own = ownEngine(), order = [...new Set([eng, own, ...ownEngines()])].filter(Boolean); if (danielReady() && !(eng === 'device' && current(eng).id === DANIEL)) order.push('backup');
   const out = new Set();   // voices that failed in this reply
-  let silent = '', made = 0, now = null, next = null, small = [], wake = null, timer = 0, broke = null, closed = false, toolTurn = false, opened = 0;
+  let silent = '', made = 0, now = null, next = null, small = [], wake = null, timer = 0, broke = null, closed = false, toolTurn = false, afterTool = false, opened = 0;
   const times = { ...(spoken && heardTimes ? heardTimes : { end: Date.now() }), gap: 0, requests: 0, on: 0 }; heardTimes = null;
   const live = () => mine === gen;
   const nudge = () => { if (wake) { const w = wake; wake = null; w(); } ahead(); };
@@ -255,7 +255,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
       small.push(p);
     }
     const p = small.shift(); if (!made++) times.sentence = Date.now();
-    p.at = Date.now(); p.got = p.cut ? cutUp(p) : fetchPart(p); 
+    p.at = Date.now(); p.got = p.cut ? cutUp(p) : fetchPart(p);
     const slow = order.includes('backup') ? setTimeout(() => { if (live()) deviceAsk('warm', DANIEL).catch(() => {}); }, WARM_AFTER) : 0;
     p.got.then(() => { clearTimeout(slow); if (live()) ahead(); });
     return p;
@@ -274,10 +274,10 @@ export function speakLive(onDone, { spoken = false } = {}) {
     let error = null; const skip = broke; broke = null;
     const line = script.line, before = line.slice(Math.max(0, p.from - 600), p.from).trim(), after = line.slice(p.to, p.to + 600).trim();
     const rested = (e) => (resting.get(e) || 0) > Date.now();
-    const his = order.filter((x) => x !== 'backup');
-    for (const e of [...his.filter((x) => !rested(x)), ...his.filter(rested), ...order.filter((x) => x === 'backup')]) {
+    const his = order.filter((x) => x !== 'backup'), last = (x) => rested(x) || x === skip;   // (one that broke off a moment ago may still manage the rest, after the others)
+    for (const e of [...his.filter((x) => !last(x)), ...his.filter(last), ...order.filter((x) => x === 'backup')]) {
       if (!live() || p.dropped) break;
-      if (out.has(e) || e === skip) continue;   // it failed in this reply: the others say the rest
+      if (out.has(e)) continue;   // it failed in this reply: the others say the rest
       const t0 = Date.now(); if (!HERE.has(e)) times.requests++;
       try {
         const sound = await soundOf(e, p.text, before, after, script.ended && !script.left && !small.length, p);
@@ -287,7 +287,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
         if (!live() || p.dropped) break; error = err;
         const english = /only speaks English/.test(err.message);
         if (downloaded(e)) { out.add(e); small = []; script.back(p.to); if (!english) { if (e === 'device') restDevice(); else danielRest = Date.now() + 5 * 60_000; } }
-        else { failedAt = Date.now(); out.add(e); if ([400, 404, 410].includes(err.code)) resting.set(e, Date.now() + REST_MS); }
+        else { failedAt = Date.now(); out.add(e); if (e !== 'elevenlabs' && [400, 404, 410].includes(err.code)) resting.set(e, Date.now() + REST_MS); }
         if (p === now && next) { script.back(next.from); next.dropped = true; if (next.stop) next.stop(); next.got.then((g) => { if (g.sound) g.sound.stop(); }); next = null; }   // the same voice says the rest, not one piece each
         if (!(english && e === 'backup')) state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
         if (e === 'backup') p.why = english ? 'english' : 'failed';
@@ -343,7 +343,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
       if (got.error) { silent = got.why; drop(); continue; }
       if (got.used === 'backup' && eng) noteFallback();
       const { used } = got; p.used = used; p.sound = got.sound;
-      if (!times.on) { if (used === eng) state.lastProblem = null; state.lastSpoke = `${current(used).label} (${engineName(used)})`; }
+      if (!times.on) { if (used === eng) state.lastProblem = null; state.lastSpoke = used === 'backup' ? 'Daniel, the backup voice' : `${current(used).label} (${engineName(used)})`; }
       p.playing = true; times.ready = times.ready || Date.now();
       const began = () => { if (!live()) return; const t = Date.now(); state.speaking = true; if (!times.sound) times.sound = t; else if (times.on) times.gap = Math.max(times.gap, t - times.on); };
       ahead();
@@ -362,8 +362,9 @@ export function speakLive(onDone, { spoken = false } = {}) {
   if (eng && inParts(eng)) warm();
   const running = run();
   return {
-    text(t) { if (!live() || closed) return; if (!times.ai) times.ai = Date.now(); raw = t; script.feed(t); nudge(); },
-    turn(t) { if (!live() || closed) return; script.close(t); toolTurn = true; raw = ''; most = 0; nudge(); },
+    text(t) { if (!live() || closed) return; if (!times.ai) times.ai = Date.now(); if (afterTool) { afterTool = false; if (times.on) times.on = Date.now(); } raw = t; script.feed(t);   // (waiting for a tool is no gap in the voice)
+      nudge(); },
+    turn(t) { if (!live() || closed) return; script.close(t); toolTurn = afterTool = true; raw = ''; most = 0; nudge(); },
     again() { if (!live() || closed) return; script.restart(drop()); raw = ''; most = 0; },
     shown, open: () => { open = true; },
     end(text) { if (!live() || closed) return running; closed = true; if (!times.ai) times.ai = Date.now(); whole = String(text); if (!script.end(text)) { script.restart(drop()); script.end(text); most = 0; } nudge(); return running; },
