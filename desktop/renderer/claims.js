@@ -26,9 +26,12 @@ const STATED = [
   new RegExp(`^(?:all\\s+)?${STATE}\\b`), new RegExp(`^(?!the\\b|a\\b|an\\b|there\\b|he\\b|she\\b|they\\b|you\\b|it\\b)(?:[\\p{L}\\d'-]+\\s+){1,5}${STATE}(?=\\s*(?:[.!,]|$|(?:for|to|at|on|in|from|as)\\b))`, 'u'),   // Done. Reminder set for six. Email sent.
 ];
 const OPENER = /^(?:(?:ok|okay|sure|right|alright|all right|yes|yep|great|perfect|good|good news|there|there you go|there we go|well|so|now)\b[\s,.!:—–-]*)+/;
-/** Does [sentence] say that something was done or found? */
-export function claims(sentence) {
+/**
+ * Does [sentence] say that something was done or found? [listed]: it's an item of a list, where bare words ("Saved searches",
+ * "Changed files") are how a list reads; there only a whole statement ("I've saved it", "it's done") counts.
+ */
+export function claims(sentence, listed = false) {
   const t = String(sentence || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[*_~#>]/g, '').replace(/^[\s\-•\d.)("“]+/, '').trim(); if (!t) return false;
   if (ALWAYS.some((r) => r.test(t))) return true;
-  return [t, t.replace(OPENER, '')].some((x) => STATED.some((r) => { const m = r.exec(x); return !!m && !UNLESS.test(x.slice(0, m.index + m[0].length)); }));
+  return [t, t.replace(OPENER, '')].some((x) => (listed ? STATED.slice(0, -2) : STATED).some((r) => { const m = r.exec(x); return !!m && !UNLESS.test(x.slice(0, m.index + m[0].length)); }));
 }

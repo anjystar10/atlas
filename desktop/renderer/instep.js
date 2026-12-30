@@ -59,10 +59,17 @@ export function settled(raw, { clean = plainSpoken, from = [] } = {}) {
  * first that says something was done or found. An unfinished one isn't shown: how it ends may make it such a claim.
  */
 export function seenEarly(raw) {
-  const t = String(raw || ''); let was = 0;
-  for (const end of sentenceEnds(t)) { if (claims(t.slice(was, end))) break; was = end; }
+  const t = String(raw || ''); let was = 0, fences = 0;
+  for (const end of sentenceEnds(t)) {
+    // code and tables say nothing about what Atlas did ("stopped = false", "| Done | 3 |"): they show as they're written
+    const now = t.slice(was, end), row = t.slice(t.lastIndexOf('\n', Math.max(0, end - 1)) + 1, end).trimStart(); fences += (now.match(/```/g) || []).length;
+    const code = fences % 2 === 1 || row.startsWith('```');
+    if (!code && !row.startsWith('|') && claims(now, ITEM.test(row))) break;
+    was = end;
+  }
   return showable(t.slice(0, was));
 }
+const ITEM = /^(?:[-*•+]|\d+[.)])\s/;
 /** The words before a tool call, without a claim and what follows it. */
 export function beforeTool(text) {
   const t = String(text || ''); let was = 0;

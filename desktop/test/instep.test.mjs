@@ -46,6 +46,7 @@ const BITS = ['It is five. ', 'Dr. Obi paid $3.50, i.e. too much. ', '**Bold.** 
 const bare = (t) => t.replace(/[\s.]+/g, ' ').trim();
 test('a sentence that says something was done or found is told from an ordinary one (R34-R13)', () => {
   for (const s of F.claims.done) assert.ok(claims(s), `not seen: ${s}`); for (const s of F.claims.fine) assert.ok(!claims(s), `held back: ${s}`);
+  for (const c of F.claims.listed) assert.deepEqual([claims(c.s), claims(c.s, true)], [c.bare, c.listed], c.s);
   for (const c of F.claims.seen) assert.equal(seenEarly(c.raw), c.show, c.raw); for (const c of F.claims.beforeTool) assert.equal(beforeTool(c.t), c.left);
 });
 test('however the words arrive, what is said is the finished answer: nothing twice, nothing dropped', () => {

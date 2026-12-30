@@ -48,7 +48,9 @@ Words before a tool call are heard while the tool runs, so "I've sent it" could 
   the end of its turn. If a tool call follows, it and what comes after it aren't said at all.
 
 On screen, an unfinished sentence isn't shown either, since its end may make it such a claim: answers now appear sentence by
-sentence, no longer word by word, when nothing is read aloud. It knows English only. When in doubt it holds back ("The
+sentence, no longer word by word, when nothing is read aloud. On screen,
+lines of code and table rows are never claims, and in a list only a whole statement is ("I've saved it", not "Saved
+searches"); what is spoken early stays strict. It knows English only. When in doubt it holds back ("The
 meeting was moved to ten" waits too).
 
 First sound with Fable in ms, simulated; the first sentences are about the same length:

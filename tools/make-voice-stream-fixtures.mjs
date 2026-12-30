@@ -43,7 +43,12 @@ const texts = [
 ];
 const shown = ['Hello the', 'Logged it [3f2a', 'Logged it [3f2a9c1e-1111-4222-8333-444455556666] now', 'a <|im', 'a < b', '<think>hm', '<think>hm</think>Hi', 'Hi (What I d', 'Hi (Wha', 'Hi (Whatever', 'Hi\nset_reminder(ti', 'Hi\n```json\n{"na', 'Hi\n```js\nlet a = 1;', 'Hi\n```', 'Take #12'];
 // what is on screen before the turn is over: whole sentences, up to one that says something was done; and what is left of the words before a tool call
-const seen = ['It is five. And th', 'It is five. I have sen', "I've sent it. It is five. ", 'Hello there. Done. More', 'One line\n- two\n- thr', 'Hello the', 'Your next meeting is at nine. The next one'];
+const seen = ['It is five. And th', 'It is five. I have sen', "I've sent it. It is five. ", 'Hello there. Done. More', 'One line\n- two\n- thr', 'Hello the', 'Your next meeting is at nine. The next one',
+  // code and tables are never a claim, and in a list only a whole statement is one: what is shown early, not what is said
+  'Here are the parts.\n- Saved searches\n- Your alerts\n- Boo', 'What it has:\n1. Saved searches\n2) Changed files\n* Sent mail\n+ Deleted items.\n• Closed off roads\n', '  - Sorted by date\n  - Finished work. Kept for a year. Then',
+  'Here it is:\n```js\nlet stopped = false;\n// Done. Sent to the log.\nsaved = true;\nset(x)\n', '```\na\n```\nDone. Now ', '```js\nlet a = 1;\n```\nIt is short.\n```js\nsent = 2;\nclo', '| Report | Sent |\n|---|---|\n| Done | 3 |\n| Your file is saved. Yes | 4 |\n| Sav',
+  "One.\n- I've sent it to Bob.\n- Two\n", 'One.\n- Saved searches\n- Your reminder is set.\n- Two\n', "One.\n1. It's done.\nTwo\n", 'One.\n- Two\n\nDone.\nThree\n', 'Saved searches\n- Two\n'];
+const listed = ['- Saved searches', '- Reminder set for six', '- Done.', "- I've saved it", '- It’s done', '- Your alerts', '- Your alert is set'];
 const tool = ["I'll tell Bob. I've sent it. Anything else?", 'Let me check the Log.', 'Done.', 'Let me look. I found it'];
 // [op, text] in order; "heard": how much of the piece handed over was really said when the AI dropped out (all, or none)
 const scripts = [
@@ -51,6 +56,7 @@ const scripts = [
   { about: 'words before a tool call, then the answer', ops: [['feed', 'Let me check. '], ['take'], ['close', 'Let me check.'], ['feed', 'It is sunny. And'], ['take'], ['end', 'It is sunny. And warm.'], ['take']] },
   { about: 'the answer opens with the words already said before the tool', ops: [['feed', 'Let me check. '], ['take'], ['close', 'Let me check.'], ['feed', 'Let me check. It'], ['take'], ['end', 'Let me check. It is sunny.'], ['take']] },
   { about: 'a claim before a tool call is not said', ops: [['feed', "I'll tell Bob. I've sent it. "], ['take'], ['close', "I'll tell Bob. I've sent it."], ['take'], ['feed', 'Bob could not be reached. '], ['take'], ['end', 'Bob could not be reached.'], ['take']] },
+  { about: 'what is said stays strict: bare words in a list still wait', ops: [['feed', 'Here are the parts.\n- Saved searches\n- Your alerts\n'], ['take'], ['end', 'Here are the parts.\n- Saved searches\n- Your alerts'], ['take']] },
   { about: 'a claim with no tool call after it is said at the end', ops: [['feed', "I've sent it. It is"], ['take'], ['end', "I've sent it. It is with Bob."], ['take']] },
   { about: 'a question before a tool call is not said', ops: [['close', 'I can look. Shall I?'], ['end', 'It is sunny.'], ['take']] },
   { about: 'the AI drops out and says the same again', ops: [['feed', 'It is five. The'], ['take'], ['restart', 'all'], ['feed', 'It is'], ['take'], ['end', 'It is five. The shop is open.'], ['take']] },
@@ -95,7 +101,7 @@ writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   times: times.map((t) => ({ t, line: timesLine(t) })),
   daniel: { id: 'kokoro-bm_daniel', offer: DANIEL_OFFER, delete: DANIEL_DELETE, spoke: ['Gemini: 429', null].map((problem) => ({ problem, line: fallbackNote(problem) })),
     quiet: [['missing', ''], ['missing', 'Gemini: 429'], ['english', ''], ['failed', 'Gemini: 429'], ['english', '', true]].map(([why, problem, some = false]) => ({ why, problem, some, line: quietNote(why, problem, some) })) },
-  claims: { done: claimed, fine: ordinary, seen: seen.map((raw) => ({ raw, show: seenEarly(raw) })), beforeTool: tool.map((t) => ({ t, left: beforeTool(t) })) },
+  claims: { done: claimed, fine: ordinary, seen: seen.map((raw) => ({ raw, show: seenEarly(raw) })), listed: listed.map((s) => ({ s, bare: claims(s), listed: claims(s, true) })), beforeTool: tool.map((t) => ({ t, left: beforeTool(t) })) },
   thinking: { ask: bases.map(([base, model]) => ({ base, model, add: noThinking(base, model), id: thinkerId(base, model) })), streams: streams.map((s) => ({ ...s, ...streamed(s.chunks) })), inText: inText.map((t) => ({ t, answer: afterThinking(t) })),
     refuses: ['Reasoning is mandatory for this endpoint and cannot be disabled.', 'Unsupported parameter: chat_template_kwargs', 'Provider returned error', '', '{"error":{"message":"Provider returned error","reason":"bad_request","code":400}}', '{"error":{"message":"Invalid request","details":{"reasoning":null}}}', 'I think the request is malformed', '{"error":{"message":"Unknown field: reasoning_effort"}}', '{"error":{"message":"Provider returned error","metadata":{"raw":"enable_thinking must be true with tools"}}}'].map((message) => ({ message, named: refusesQuick(message) })),
     misses: [[false], [false, false], [false, false, false], [true], [true, false]].map((list) => { let was = null; for (const named of list) was = afterMiss(was, named, 1000); return { list, now: 1000, is: was, mustThink: mustThink(was, 2000), aDayLater: mustThink(was, 1000 + 24 * 3600_000) }; }),
