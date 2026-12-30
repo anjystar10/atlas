@@ -28,6 +28,7 @@ object VoicesOnDevice {
         note("Android ${android.os.Build.VERSION.SDK_INT}, ${android.os.Build.SUPPORTED_ABIS[0]}, ${Runtime.getRuntime().availableProcessors()} cores, ${DeviceProfiler.read(ctx).totalRamMb} MB")
 
         val home = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        RealHand.standIn = { RealHand.By.HAND }   // these touches stand for his finger; that only his finger counts is HandOnDevice's
         try {
             main { home.tab = 2; home.render() }
             fun views(): List<TextView> { val l = mutableListOf<TextView>(); fun go(v: View) { if (v is TextView && v.isShown) l.add(v); if (v is ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(home.window.decorView); return l }
@@ -52,6 +53,8 @@ object VoicesOnDevice {
             if (LocalVoice.unfit(ctx) != null) {
                 check("too little memory: it says why and offers no download", shows("needs a phone with 4 GB") && main { find("Download George") } == null, LocalVoice.unfit(ctx)); up(); picture("voices-small-phone")
             }
+            // the emulator's own network can look like mobile data, or not be up yet; then a download asks first, which is tried further down
+            val counted = LocalVoice.metered(ctx); note("the emulator's network costs money: $counted"); LocalVoice.mobile = { false }
             LocalVoice.roomy = true; fresh()
 
             check("Hear plays his sample, with nothing downloaded", tap("Hear George") && until(5_000) { Voice.speaking } && until(20_000) { !Voice.speaking && !Voice.busy } && LocalVoice.used(ctx) == null && !store.ready(george), Voice.lastProblem)
@@ -61,7 +64,7 @@ object VoicesOnDevice {
             up(); picture("voices-before")
             LocalVoice.fetcher = { server.fetch(it) }
             tap("Download George"); until(20_000) { LocalVoice.job == null }
-            check("a server without the file: nothing is there, and it says so", !store.ready(george) && LocalVoice.said[george.id]?.contains("404") == true && shows("404"), LocalVoice.said)
+            check("a server without the file: nothing is there, and it says so", !store.ready(george) && LocalVoice.said[george.id]?.contains("404") == true && shows("404"), "${LocalVoice.said}, the network costs money: $counted")
             // his own small file is right, the big one is damaged
             server.files["bm_george.bin"] = ByteArray(george.files[0].size.toInt()); fresh()
             tap("Download George"); until(30_000) { LocalVoice.job == null }
@@ -228,6 +231,6 @@ object VoicesOnDevice {
             check("a deleted choice is forgotten, even with Natural Voice off", off && store.ready(list.voices[1]) && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, "$off ${Voice.engine(ctx)}"); LocalVoice.delete(ctx, list.voices[1])
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
             wear(look)
-        } finally { main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.mobile = null; LocalVoice.release() }
+        } finally { RealHand.standIn = null; main { home.finish() }; server.close(); LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.patience = 1.0; LocalVoice.roomy = false; LocalVoice.mobile = null; LocalVoice.release() }
     }
 }

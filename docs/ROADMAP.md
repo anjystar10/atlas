@@ -391,7 +391,7 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
   doesn't replace it. No more voice work or fine-tuning unless he asks.
   - **Backup: K1**, an original voice designed with Qwen3-TTS from a written description. It can be made again from
     `tools/voicelab` at commit `cfb8d98` (branch `voice-lab-spread`), take `K1`, seed 2124.
-  - **The backup that always runs: Lewis** (Kokoro), on the processor. K1 needs the graphics card that hearing uses.
+  - **The backup that always runs: Daniel** (Kokoro; King Anjy, 2026-12-30, instead of Lewis), on the processor. K1 needs the graphics card that hearing uses.
   - **Heart, Bella and Nicole** (Kokoro) stay in the Voices list.
 - [x] **A Voices section (King Anjy's idea, 2026-12-23), on both devices** (0.12.6, 2026-12-30: twelve Kokoro voices, none
   put forward, and Atlas's own voice stays until he presses Use; the phone app grows by about 14.7 MB)**:** a list of free voices to hear, download, choose and
@@ -406,6 +406,13 @@ This copies Grok Bot's way of organising bots and beats it where it is weak; see
     Shorten that wait by speaking in smaller pieces. The phone's speed, memory and battery are still to be measured, before building.
   - **Improving George:** teach it his name and other names, tune the pace, try the larger versions of the model, and offer the
     light "AI system" sound. He compares before and after by ear.
+- [ ] **Spoken replies start without the wait** (King Anjy, 2026-12-30: "EXTREMELY important"), both devices: Atlas speaks as the answer is being written,
+  with no gaps, words on screen in step, and each part of the wait timed. Being built: R34 and R35.
+- [ ] **No more computer voice: Daniel takes its place** (King Anjy, 2026-12-30), both devices, with R34 and R35. Windows' and Android's own voices never
+  speak again; when his other voices can't, Daniel (Kokoro, on the device) does. This replaces the rule that no downloaded voice speaks unless he pressed Use,
+  for Daniel only. Daniel is a download of about 100 MB and speaks English only: without him, or in another language, the reply stays on screen and Atlas says why.
+- [ ] **Livelier intonation** (King Anjy, 2026-12-30, about his main voice): the tone follows what a line means. The voice stays the same person; he picks
+  between versions of the same lines by ear. R37, after R34 and R35, which stop cutting speech mid-sentence.
 - [ ] **Hearing you as clearly as the Claude app does (King Anjy, 2026-12-24).** His dictation there comes out without mistakes; Atlas's should
   too, on both devices. First research and a design (engines, his own words and names, text while he speaks), then a test
   on his own recordings. No second model rewrites his words (King Anjy, 2026-12-24).
@@ -570,6 +577,19 @@ built.
   - **It never widens what Atlas may do alone:** what asks today still asks, approvals stay his own hand, and Atlas can't press its own yes buttons.
   - First a pitch in pictures, then his pick (his rule: pitch the UI before building). One list of actions, written once in the Rust core, for the
     voice, the chat, the buttons and both devices.
+- [ ] **The floating orb can be put away from the orb itself** (King Anjy, 2026-12-30: it "won't go away"): right-click on the PC, a long press on the phone,
+  then Hide. On the PC today only Me → Atlas On Screen, or asking Atlas, does it.
+- [ ] **A floating orb that feels more 3D** (King Anjy, 2026-12-30): real depth, light and movement, like the Mind, on both devices. It must stay as light on
+  the processor and battery as today's. Pictures first, then his pick.
+- [ ] **Search settings, and Atlas changes its own settings when asked** (King Anjy, 2026-12-30: "very important"). The first part of "Inside Atlas" above, on both devices.
+  - **Search:** a box at the top of Me. Everyday words find a setting ("dark" finds Theme) and open it at its place.
+  - **By asking:** "turn on Hey Atlas", "open my trading settings", "which settings are off?". Atlas changes it, says what it changed, and offers Undo.
+  - Today `change_setting` covers 11 settings on the PC and a similar short list on the phone, and nothing can be searched.
+  - One list of every setting (name, everyday words, where it is, its values, who may change it) drives the search, the chat and the voice. A test fails when
+    a setting isn't on it.
+  - **Still his own hand:** trading limits and LIVE, keys and sign-ins, approval levels, what bots may do, linking devices, deleting, Erase Atlas. Atlas
+    opens the right place and he presses. Bots can't change settings at all, as today.
+  - After 0.12.7, which decides what counts as his own hand. Pictures first, then his pick.
 - [ ] **The Atlas Brain: everything Atlas knows as one 3D structure (King Anjy, 2026-12-24), first part of the 3D HUD's version 3, after 0.12.6.**
   Inspired by the "second brain" in Zubair Trabzada's JARVIS videos: hundreds of glowing balls in colours by kind, joined by lines, floating
   in space; you fly in, and touching or asking for one brings it and what it's linked to forward. Atlas's own version, not a copy:
