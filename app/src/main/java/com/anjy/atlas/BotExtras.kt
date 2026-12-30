@@ -521,6 +521,15 @@ object BotExtras {
         val s = keep(x)
         persist(); changed(true); schedule(); return s
     }
+    /** Changes only what [edit] puts, on the bot as it is at this moment. False: there is no such bot any more, and none is made. */
+    fun editSpecialist(id: String, edit: JSONObject.(JSONObject) -> Unit): Boolean {
+        recovered()
+        synchronized(lock) {
+            val x = specialists.firstOrNull { it.optString("id") == id } ?: return false
+            keep(JSONObject().put("id", id).apply { edit(x) })
+        }
+        persist(); changed(true); schedule(); return true
+    }
     private fun keep(x: JSONObject): JSONObject = synchronized(lock) {
         val old = x.optString("id").takeIf { it.isNotEmpty() }?.let { id -> specialists.firstOrNull { it.optString("id") == id } }
         val merged = JSONObject(old?.toString() ?: "{}").also { m -> x.keys().forEach { k -> m.put(k, x.get(k)) } }

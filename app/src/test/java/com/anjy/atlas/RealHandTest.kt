@@ -16,7 +16,7 @@ class RealHandTest {
         assertEquals(By.HAND, judge(0, true)); assertEquals("no device behind it", By.MADE, judge(0, false)); assertEquals("a service's gesture", By.MADE, judge(0x800, false))
         // seen on Android 13: every touch of a real finger has this mark while any service that may make gestures is on, Atlas's own too
         assertEquals("his finger, through Android's filter", By.HAND, judge(0x800, true)); assertEquals(By.COVERED, judge(0x801, true))
-        assertEquals("a screen reader makes presses of its own from his last touch", By.MADE, judge(0x800, true, exploring = true)); assertEquals(By.HAND, judge(0, true, exploring = true))
+        assertEquals("a screen reader makes presses of its own from his last touch", By.MADE, judge(0x800, true, exploring = true)); assertEquals(By.MADE, judge(0, true, exploring = true))
         assertEquals("another app's window over it", By.COVERED, judge(1, true)); assertEquals("a chat bubble somewhere else over Atlas: his finger is still his", By.HAND, judge(2, true)); assertEquals(By.COVERED, judge(3, true))
         assertTrue("not known yet: as if one were on", src.getValue("RealHand.kt").contains("manager?.isTouchExplorationEnabled ?: true"))
     }
@@ -61,12 +61,13 @@ class RealHandTest {
         says("BotExtrasActivity.kt", "RealHand.guardIf(chip(l, m == k) {}", "if (!on) RealHand.guard(it) { BotExtras.enableRoutine", "RealHand.guard(button(\"Remove\") {}) { BotExtras.removeRule(r) }")
         // decided, and saved, by what is so now, not by what the page drew a while ago
         assertFalse("an old copy of the bot is never saved over it", Regex("JSONObject\\(b!*\\.toString\\(\\)\\)\\.put\\(\"(access|budget|state|home|triggers)").containsMatchIn(src.getValue("CrewActivity.kt")))
-        says("BotExtrasActivity.kt", "BotExtras.listen(onChange); render() }"); says("stoa_SlideSwitch.kt", "Handler(android.os.Looper.getMainLooper()).postDelayed({ busy = false; if (!isDestroyed) onChange(next) }")
+        says("BotExtrasActivity.kt", "BotExtras.listen(onChange); render() }"); says("stoa_SlideSwitch.kt", "Handler(android.os.Looper.getMainLooper()).postDelayed({ busy = false; try { onChange(next) }")
         // a new place that widens something fails here until it is guarded and counted
         fun count(re: String) = src.mapValues { (_, s) -> Regex(re).findAll(s).count() }.filterValues { it > 0 }
         assertEquals(mapOf("PermissionCenter.kt" to 1, "Aware.kt" to 1), count("Autonomy\\.setLevel\\(")); assertEquals(mapOf("BotExtrasActivity.kt" to 1), count("BotExtras\\.setMode\\("))
         assertEquals(mapOf("CrewActivity.kt" to 1), count("Bots\\.giveMore\\(")); assertEquals(mapOf("LinkUi.kt" to 1), count("Remote\\.setAllowed\\(")); assertEquals(mapOf("AnswerActivity.kt" to 1, "Bots.kt" to 5), count("Autonomy\\.grant\\("))
-        assertEquals(mapOf("CrewActivity.kt" to 4, "BotExtrasActivity.kt" to 1), count("BotExtras\\.saveSpecialist\\(")); assertEquals(mapOf("CrewActivity.kt" to 1, "BotExtrasActivity.kt" to 1, "Tools.kt" to 1), count("BotExtras\\.saveRoutine\\("))
+        assertEquals(mapOf("CrewActivity.kt" to 3, "BotExtrasActivity.kt" to 1), count("BotExtras\\.saveSpecialist\\(")); assertEquals(mapOf("CrewActivity.kt" to 1), count("BotExtras\\.editSpecialist\\("))
+        says("RealHand.kt", "By.HAND -> if (strangers(v.context)) prove(v.context, go) else go()"); assertEquals("a pop-up's yes too, touched and by key", 2, Regex("by\\(e\\) == By\\.HAND && !strangers\\(x\\.context\\)").findAll(src.getValue("RealHand.kt")).count()); assertEquals(mapOf("CrewActivity.kt" to 1, "BotExtrasActivity.kt" to 1, "Tools.kt" to 1), count("BotExtras\\.saveRoutine\\("))
         assertEquals(mapOf("CrewActivity.kt" to 1, "BotExtrasActivity.kt" to 2), count("BotExtras\\.enableRoutine\\(")); assertEquals(mapOf("BotExtrasActivity.kt" to 1), count("BotExtras\\.removeRule\\("))
         // an answer can give a bot more for today
         has("Bots.kt", "if \\(!his && job\\(id\\)\\?\\.budgetStop == true && !Crew\\.refused\\(text\\)\\) return false"); has("BotActivity.kt", "Bots\\.answer\\(j\\.id, t, his\\)"); has("CrewActivity.kt", "RealHand\\.typed\\(e, send\\)"); has("Threads.kt", "Bots\\.answer\\(target\\.first, m\\.text, his\\)")

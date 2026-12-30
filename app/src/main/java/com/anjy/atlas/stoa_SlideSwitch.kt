@@ -128,7 +128,7 @@ internal fun MainActivity.switchRow(icon: String?, label: String, on: Boolean, e
         sw.set(next)
         look(next)
         // (not the row's own timer: a page redrawn meanwhile takes the row away, and its timer never runs)
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ busy = false; if (!isDestroyed) onChange(next) }, if (Prefs.reduceMotion(this)) 0L else 250L)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ busy = false; try { onChange(next) } catch (e: Exception) { if (!isDestroyed) throw e } }, if (Prefs.reduceMotion(this)) 0L else 250L)
     }
     row.setOnClickListener {
         if (busy || !enabled) return@setOnClickListener

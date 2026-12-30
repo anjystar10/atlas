@@ -31,7 +31,8 @@ import android.widget.Toast
  *  - Pressed any other way (a screen reader does it so, but another app could too), Atlas asks who is there first, with
  *    Android's own fingerprint or PIN page, which no app can answer ([prove]). So TalkBack still has a way.
  *  - While an app that isn't an assistive tool has accessibility access ([strangers]), it works nothing in Atlas's
- *    windows: neither made touches nor presses through accessibility. Stop and Deny ([OwnScreen.always]) always do.
+ *    windows: neither made touches nor presses through accessibility. Stop and Deny ([OwnScreen.always]) always do. It could
+ *    still draw over Atlas, which Android doesn't mark for such an app, so a yes then asks for his fingerprint or PIN too.
  *  - A notification can say no, never yes: its yes opens the question in Atlas ([AnswerActivity]).
  *  - On Android 14 and later the yes buttons are also hidden from apps that don't say they are assistive tools.
  *
@@ -40,15 +41,16 @@ import android.widget.Toast
 object RealHand {
     enum class By { HAND, COVERED, MADE }
     /**
-     * MotionEvent.FLAG_IS_ACCESSIBILITY_EVENT, which Android sets but doesn't publish. It doesn't say that a service made the touch, only that it
-     * went through Android's accessibility filter: with any service on that may make gestures (Atlas's own is one), every touch of his real finger
-     * has it (AOSP, MotionEventInjector.onMotionEvent). What such a service makes comes from no real device (KeyCharacterMap.VIRTUAL_KEYBOARD).
+     * KeyEvent.FLAG_IS_ACCESSIBILITY_EVENT, which Android sets but doesn't publish. MotionEvent has the same one, but there it doesn't say that a
+     * service made the touch, only that it went through Android's accessibility filter: with any service on that may make gestures (Atlas's own is
+     * one), every touch of his real finger has it (AOSP, MotionEventInjector.onMotionEvent). So touches go by where they came from: what such a
+     * service makes comes from no input device (KeyCharacterMap.VIRTUAL_KEYBOARD).
      */
     private const val FROM_ACCESSIBILITY = 0x800
 
-    /** Whose touch or key it is. [device]: is there a real input device behind it? Anything not known to be real isn't. [exploring]: a screen reader handles touches itself, and may press with a copy of his last one. */
+    /** Whose touch it is. [device]: did it come from an input device of the phone's? [exploring]: a screen reader handles touches itself, and may press with a copy of his last one, so none of them says who pressed. */
     fun judge(flags: Int, device: Boolean, exploring: Boolean): By = when {
-        !device || (exploring && flags and FROM_ACCESSIBILITY != 0) -> By.MADE
+        !device || exploring -> By.MADE
         // the touch went through another app's window. (A bubble or a dimmer that covers another part of Atlas sets only the "partially" mark: that isn't over his finger)
         flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0 -> By.COVERED
         else -> By.HAND
@@ -58,7 +60,7 @@ object RealHand {
     @Volatile internal var standIn: ((MotionEvent) -> By?)? = null
     fun by(e: MotionEvent): By = standIn?.invoke(e) ?: judge(e.flags, real(e.deviceId), manager?.isTouchExplorationEnabled ?: true)
     @Volatile private var manager: AccessibilityManager? = null
-    private fun by(e: KeyEvent): By = if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) By.MADE else judge(e.flags and FROM_ACCESSIBILITY, real(e.deviceId), true)
+    private fun by(e: KeyEvent): By = if (e.flags and (KeyEvent.FLAG_SOFT_KEYBOARD or FROM_ACCESSIBILITY) == 0 && real(e.deviceId)) By.HAND else By.MADE
 
     /** The last touch, or the last key that presses a button: one press is one click, in the place where it was. */
     class Presses {
@@ -110,12 +112,12 @@ object RealHand {
 
     /** A pop-up's own yes button, whose work belongs to Android's dialog: judged before it hears of the press (here, and [turnedAway]). */
     fun needsUnguarded(v: View) { needs(v); v.setTag(R.id.needs_hand, false)
-        v.setOnTouchListener { x, e -> if (e.actionMasked != MotionEvent.ACTION_DOWN || by(e) == By.HAND) false else { if (by(e) == By.COVERED) say(x.context, COVERED) else prove(x.context) { x.performClick() }; true } }
-        v.setOnKeyListener { x, k, e -> if (k !in PRESS || by(e) == By.HAND) false else { if (e.action == KeyEvent.ACTION_UP) prove(x.context) { x.performClick() }; true } } }
+        v.setOnTouchListener { x, e -> if (e.actionMasked != MotionEvent.ACTION_DOWN || (by(e) == By.HAND && !strangers(x.context))) false else { if (by(e) == By.COVERED) say(x.context, COVERED) else prove(x.context) { x.performClick() }; true } }
+        v.setOnKeyListener { x, k, e -> if (k !in PRESS || (by(e) == By.HAND && !strangers(x.context))) false else { if (e.action == KeyEvent.ACTION_UP) prove(x.context) { x.performClick() }; true } } }
 
-    /** A yes was pressed on [v]: [go] runs at once for his own hand, after his fingerprint or PIN for a press nobody can place, and not at all under another app's window. */
+    /** A yes was pressed on [v]: [go] runs at once for his own hand, after his fingerprint or PIN for a press nobody can place or while [strangers] could be drawing over it, and not at all under another app's window. */
     fun yes(v: View, go: () -> Unit) = when (of(v)) {
-        By.HAND -> go()
+        By.HAND -> if (strangers(v.context)) prove(v.context, go) else go()
         By.COVERED -> say(v.context, COVERED)
         By.MADE -> prove(v.context, go)
     }
@@ -133,7 +135,8 @@ object RealHand {
         if (c.getSystemService(BiometricManager::class.java)?.canAuthenticate(how) != BiometricManager.BIOMETRIC_SUCCESS) return say(c, NO_LOCK)
         asking?.cancel(); val stop = CancellationSignal(); asking = stop
         try {
-            BiometricPrompt.Builder(c).setTitle("Is this you?").setSubtitle("Something other than your finger pressed yes in Atlas").setDescription("Unlock only if you pressed it and know what it allows.")
+            BiometricPrompt.Builder(c).setTitle("Is this you?").setSubtitle(if (strangers(c)) "Another app with accessibility access is on" else "Something other than your finger pressed yes in Atlas")
+                .setDescription(if (strangers(c)) "It could show or press things over Atlas. Unlock only if you pressed yes and know what it allows." else "Unlock only if you pressed it and know what it allows.")
                 .setConfirmationRequired(true).setAllowedAuthenticators(how).build()
                 .authenticate(stop, c.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { if (asking === stop) { asking = null; go() } }
