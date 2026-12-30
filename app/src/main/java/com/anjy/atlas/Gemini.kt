@@ -22,7 +22,8 @@ object Gemini {
 
     /** Something went wrong talking to Gemini. [offline] means the phone couldn't reach it at all. */
     /** [retryAfterMs]: how long the service asked us to wait before trying again (0 if it didn't say). */
-    class Failure(message: String, val offline: Boolean = false, val code: Int = 0, val retryAfterMs: Long = 0) : Exception(message)
+    /** [body]: the service's own answer, to look into; it may quote a key, so it's never shown, kept or logged. */
+    class Failure(message: String, val offline: Boolean = false, val code: Int = 0, val retryAfterMs: Long = 0, val body: String = "") : Exception(message)
 
     fun request(system: String, contents: List<JSONObject>, tools: JSONArray, model: String): JSONObject = JSONObject().apply {
         put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))

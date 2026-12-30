@@ -27,9 +27,20 @@ object Thinking {
 
     // ---- what each model turned out to be like (the same rules as the PC's thinking.js; tools/voice-stream.json holds both to them)
 
-    private val NAMED = Regex("reason|think|chat_template", RegexOption.IGNORE_CASE)
-    /** Did the service turn the setting itself down? Anything else that went wrong once says nothing about the model (R34-R4). */
-    fun refuses(message: String?) = NAMED.containsMatchIn(message ?: "")
+    private val NAMED = Regex("""\breasoning(?:[._ ]effort)?\b|\bthinking\b|\b(?:enable_thinking|chat_template(?:_kwargs)?)\b""", RegexOption.IGNORE_CASE)
+    private val MESSAGE = Regex(""""message"\s*:\s*"((?:[^"\\]|\\.)*)""")
+    /**
+     * Did the service turn the setting itself down, by name? Of its answer ([body]) only the message is read (and, behind OpenRouter, the host's own),
+     * not the names of the fields around it (R34-R14). Anything else that went wrong once says nothing about the model (R34-R4).
+     */
+    fun refuses(body: String?): Boolean {
+        val text = body ?: ""; if (!text.trimStart().startsWith("{")) return NAMED.containsMatchIn(text)
+        val said = try {
+            val o = JSONObject(text); val e = o.optJSONObject("error") ?: o
+            listOf(o.opt("error"), e.opt("message"), e.optJSONObject("metadata")?.opt("raw")).filterIsInstance<String>().joinToString(" ")
+        } catch (_: org.json.JSONException) { MESSAGE.find(text)?.groupValues?.get(1) ?: "" }
+        return NAMED.containsMatchIn(said)
+    }
     /** A model that wouldn't go without thinking: [misses] in a row, or [until] when it isn't asked again (0: it is). */
     class Miss(val misses: Int, val until: Long = 0)
     private const val DAY = 24 * 3_600_000L; private const val MISSES = 3

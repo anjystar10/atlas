@@ -54,12 +54,28 @@ object InStep {
         val out = from.toMutableList(); val start = out.lastOrNull()?.raw ?: 0; var was = start
         for (end in Speech.sentenceEnds(raw)) {
             if (end <= start) continue
-            if (QUESTION.containsMatchIn(raw.substring(was, end))) return out
+            if (QUESTION.containsMatchIn(raw.substring(was, end)) || Claims.claims(raw.substring(was, end))) return out   // (nor a word that something was done, before it's known)
             was = end
             val s = steady(raw.substring(0, end), if (raw.getOrNull(end) == '\n') "\n" else " ", clean) ?: continue
             if (s.isNotEmpty() && s.length > (out.lastOrNull()?.say ?: 0)) out.add(Mark(end, s.length, s))
         }
         return out
+    }
+
+    /**
+     * What of an answer still being written may be on screen before its turn is over: its finished sentences and lines, up to the first that says
+     * something was done or found. An unfinished one isn't shown: how it ends may make it such a claim.
+     */
+    fun seenEarly(raw: String): String {
+        var was = 0
+        for (end in Speech.sentenceEnds(raw)) { if (Claims.claims(raw.substring(was, end))) break; was = end }
+        return showable(raw.substring(0, was))
+    }
+    /** The words before a tool call, without a claim and what follows it. */
+    fun beforeTool(text: String): String {
+        var was = 0
+        for (end in Speech.sentenceEnds(text) + text.length) { if (Claims.claims(text.substring(was, end))) return text.substring(0, was).trimEnd(); was = end }
+        return text
     }
 
     private val TAG = Regex("""<[|/a-z_]{0,45}$""")
@@ -124,7 +140,7 @@ object InStep {
         }
         /** The turn ended with a tool call; what it said stands, the answer follows. [keep] false: what wasn't handed over yet is left unsaid. */
         fun close(raw: String, keep: Boolean = true) {
-            val all = Speech.sentences(clean(raw)); val q = all.indexOfFirst { QUESTION.containsMatchIn(it) }
+            val all = Speech.sentences(clean(raw)); val q = all.indexOfFirst { QUESTION.containsMatchIn(it) || Claims.claims(it) }
             if (!held) put((if (q < 0) all else all.subList(0, q)).joinToString(" "), true)
             // what's left unsaid begins after the sentence being said, never in the middle of it
             if (!keep) line = line.substring(0, if (taken <= done.length || line.substring(0, taken).trimEnd().last() in ".!?…\"”’)") taken else Speech.sentenceEnds("$line ").firstOrNull { it >= taken } ?: line.length)

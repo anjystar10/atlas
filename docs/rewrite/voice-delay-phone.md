@@ -23,6 +23,16 @@ in `tools/voice-stream.json`, which that branch owns.
 - **The laptop's voice**: the Device Link stays open for the whole reply, and its answer is looked out for before the
   question is sent (a quick answer could be missed, and was then waited for for 15 s).
 
+- **Thinking models** (`Thinking.kt`): for a spoken question OpenRouter (`reasoning.effort: none`) and NVIDIA's own address
+  (`enable_thinking: false`) are asked for no thinking. Refused: asked once more without, and remembered for a day only when the
+  refusal names the setting, or after three failures in a row. A model known to think has its first words held back once, until it's
+  known how its thinking arrives; one that isn't known to think, and leaves thinking in the text with only its end marked, could still
+  show it once.
+- **Nothing is called done before it is** (`Claims.kt`, R34-R13): a sentence that says something was sent, saved or found waits for the
+  end of its turn, on screen too. If a tool call follows, it isn't said, and the `say` tool refuses it. So on screen an answer
+  now comes sentence by sentence. English only.
+- **A yes** answers only what a finished reply asked (`Situation.heard`, R34-R2).
+
 ## Decisions (2026-12-30)
 
 - If the finished reply isn't the one being heard: what isn't playing yet is dropped, the sentence ends, then "Let me start again."
@@ -36,6 +46,10 @@ in `tools/voice-stream.json`, which that branch owns.
 - Daniel never rests after a slow piece: nobody is left to speak for him.
 - Daniel in memory: loaded when he talks to Atlas and Daniel is the only voice left, or for ten minutes after another voice
   failed; put away after 60 s of silence. Loaded and speaking he takes up to about 420 MB (R21's figure).
+
+- A piece ends where a sentence ends. Only a finished first sentence over 75 letters is cut, for voices that send a piece whole, at a
+  strong pause, never in a question, choice, condition, contrast, quotation or list. The phone's own voices take at most 300
+  letters (a question 900) at once; past their engine's limit of sounds it's cut between two words.
 
 ## Proof
 
@@ -63,26 +77,34 @@ A long reply (about 1,000 letters): first sound 6.36 s before, 1.72 s now (lapto
 than it plays, 0.6 s to load. Short reply, first sound: 1.84 s before and 1.59 s now when it's loaded; 2.44 s before and 1.59 s now
 when it isn't, because it now loads while the AI thinks (before, only when the microphone opened). His phone's own speed isn't known.
 On the emulator (2 cores, about 6 times slower than that processor), real engine, first sentence "The meeting is at nine.", from asking to
-the first sound: 4.0 s with loading, 2.9 s loaded; 187 to 194 MB in memory after a piece. The first piece is now a whole sentence, so
+the first sound: 4.0 to 6.7 s with loading, 2.9 to 3.3 s loaded; 187 to 194 MB in memory after a piece. The first piece is now a whole sentence, so
 the voice gets its tune right: with a long first sentence that costs time (each 10 letters are about 0.1 s on that processor).
 It stays loaded for 60 s after the last word, or until the screen goes off; 165 to 206 MB between pieces, about 420 MB at the peak (R21).
+
+By the length of the first sentence (the same voice, loaded; ms to the first sound, simulated):
+
+| letters | 37 | 62 | 80 | 116 | 161 | 198 |
+|---|---|---|---|---|---|---|
+| 0.12.6 (cut at the first comma) | 1581 | 1958 | 1919 | 1968 | 3305 | 3766 |
+| now (whole sentences) | 1382 | 1758 | 2008 | 1770 | 2356 | 3566 |
+
+116 and 161 have a strong pause to cut at; the others are said whole.
 
 **A thinking model:** all of its thinking comes on top of every column above. For spoken questions it's now asked not to think
 (OpenRouter, NVIDIA). How long his took hasn't been measured: Me, Voice now shows it.
 
-**On an emulator (Android 13 and 14), the real sound line** with a pretend voice: first sound 0.46 and 0.48 s, no gap between
-pieces, Stop within 1 ms, and the reply lasts as long as it should at 0.86 speed.
+**On an emulator (Android 13 and 14), the real sound line** with a pretend voice: first sound 0.4 to 0.9 s, no gap between
+pieces, Stop within 2 ms, and the reply lasts as long as it should at 0.86 speed.
 
 **Requests:** a reply that is whole within 0.25 s of its first sentence is one request, as before. Otherwise one more at most than 0.12.6
 for short and long replies alike (short 1 → 2, long 2 → 2 in the simulation), plus one for the first words before a tool.
 
 **The words on screen** in the simulation: at most 0.4 s ahead of the voice and 0.16 s behind it.
 
-## Proposal (not built): write his words down during the wait
+## Not in R35: writing his words down during the wait
 
-The wait that makes sure he has finished is now the largest part. It shouldn't be shortened. But the writing down could begin at about
-0.6 s of quiet and be thrown away if he goes on: that hides the writing down (about 0.5 to 1.5 s). It costs an extra hearing for
-every long pause, so for the laptop's own hearing only. The same proposal as the PC's.
+It moved to a branch of its own (R34-R12: a quiet "not that one" after a pause was dropped on the PC). On the phone the laptop's
+hearing is reached through the Device Link, so each pause would send the recording through the cloud relay again.
 
 ## Changelog notes
 

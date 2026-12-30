@@ -28,7 +28,7 @@ class Writing(private val keys: List<String>, private val wanted: () -> Boolean,
         if (lookedAt >= 0 && !ends && now() - lookedAt < maxOf(EVERY_MS, text.length / 20L)) return
         seen = text.length; lookedAt = now()
         val t = KeyEcho.maskSoFar(text, keys)
-        say(t); show(InStep.showable(t))
+        say(t); show(InStep.seenEarly(t))
     }
     private companion object { const val EVERY_MS = 80L }
 }

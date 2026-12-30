@@ -305,7 +305,7 @@ object Providers {
             val code = con.responseCode
             if (each != null && code in 200..299 && Sse.isStream(con.contentType)) { Sse.read(con.inputStream, waitMs.toLong(), each); return null }
             val text = (if (code in 200..299) con.inputStream else con.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
-            if (code !in 200..299) throw Gemini.Failure(explain(service, code, text, secrets), code = code, retryAfterMs = KeyRouter.retryHint(text, con.getHeaderField("retry-after")))
+            if (code !in 200..299) throw Gemini.Failure(explain(service, code, text, secrets), code = code, retryAfterMs = KeyRouter.retryHint(text, con.getHeaderField("retry-after")), body = text)
             return try { JSONObject(text) } catch (e: Exception) { throw Gemini.Failure("$service sent back something unreadable.") }
         } catch (e: Gemini.Failure) { throw e
         } catch (e: UnknownHostException) { throw Gemini.Failure("No internet connection.", offline = true)
@@ -324,7 +324,7 @@ object Providers {
         val e = r.optJSONObject("error") ?: r.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("error") ?: return null
         val code = e.optInt("code", 0).takeIf { it in 400..599 } ?: 502
         val body = JSONObject().put("error", e).toString()
-        return Gemini.Failure(explain(service, code, body, secrets), code = code, retryAfterMs = KeyRouter.retryHint(body, null))
+        return Gemini.Failure(explain(service, code, body, secrets), code = code, retryAfterMs = KeyRouter.retryHint(body, null), body = body)
     }
 
     /** [secrets]: what the request was sent with, taken out word for word ([KeyEcho]) before anything is cut short. */
@@ -461,7 +461,7 @@ object Providers {
             var r: JSONObject? = null; var miss: Boolean? = null   // it didn't answer without thinking: did it say that was why?
             if (more != null) {
                 try { val x = ask(); if (empty(x)) miss = false else { r = x; memory.miss(id, null) } }
-                catch (f: Gemini.Failure) { if ((f.code != 400 && f.code != 422) || KeyRouter.keyProblem(f.message)) throw f; miss = Thinking.refuses(f.message) }
+                catch (f: Gemini.Failure) { if ((f.code != 400 && f.code != 422) || KeyRouter.keyProblem(f.message)) throw f; miss = Thinking.refuses(f.body.ifEmpty { f.message }) }
                 if (r == null) more = null   // once more, thinking as it likes
             }
             if (r == null) r = ask().also { x -> if (miss != null && !empty(x)) memory.miss(id, Thinking.afterMiss(memory.miss(id), miss == true, now)) }

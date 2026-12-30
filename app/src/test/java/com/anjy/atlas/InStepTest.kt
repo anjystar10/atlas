@@ -48,6 +48,17 @@ class InStepTest {
             assertEquals(answer, got.joinToString(" ")); for (p in got) assertTrue(p, Speech.sentences(p).all { it in ends })
         }
     }
+    /** R34-R13: nothing is called done before it is. */
+    @Test fun whatSaysThatSomethingWasDone() {
+        val c = cases.getJSONObject("claims"); fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
+        assertEquals(emptyList<String>(), strings(c.getJSONArray("done")).filter { !Claims.claims(it) }); assertEquals(emptyList<String>(), strings(c.getJSONArray("fine")).filter { Claims.claims(it) })
+        for (x in c.getJSONArray("seen").items()) assertEquals(x.getString("show"), InStep.seenEarly(x.getString("raw")))
+        for (x in c.getJSONArray("beforeTool").items()) assertEquals(x.getString("left"), InStep.beforeTool(x.getString("t")))
+        // the tool that says a line at once is held to it too
+        var dir: File? = File(".").absoluteFile; while (dir != null && !File(dir, "app/src/main/java").exists()) dir = dir.parentFile
+        val src = File(dir!!, "app/src/main/java/com/anjy/atlas/Conversation.kt").readText()
+        assertTrue(src.contains("if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)")); assertTrue(src.contains("InStep.beforeTool(safe(turn.text))"))
+    }
     @Test fun scripts() {
         for (c in cases.getJSONArray("scripts").items()) {
             val s = InStep.Script(); var last: InStep.Take? = null; var handed = 0; val out = JSONArray(); val ops = c.getJSONArray("ops")

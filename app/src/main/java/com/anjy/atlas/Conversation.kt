@@ -487,13 +487,15 @@ ${Tools.logContext(ctx)}
             currentCoroutineContext().ensureActive()
             writing.turnOver()
             if (turn.calls.isEmpty()) { final = safe(turn.text); break }
-            if (turn.text.isNotBlank()) { reply.text = Plain.reply(safe(turn.text)); changed(); if (!asks) say?.close(safe(turn.text)) }
+            if (turn.text.isNotBlank()) { reply.text = Plain.reply(InStep.beforeTool(safe(turn.text))); changed(); if (!asks) say?.close(safe(turn.text)) }
             val results = mutableListOf<Pair<Gemini.Call, String>>()
             for (c in turn.calls) {
                 if (c.name == "say") {   // a short line spoken now; the work carries on
                     val line = c.args.optString("text").trim()
-                    if (line.isNotEmpty()) (say ?: Voice.Reply(ctx)).line(line)
-                    results.add(c to if (line.isEmpty()) "Error: nothing to say." else "Said it. Carry on.")
+                    // (what a tool did is for the finished reply to say, never before it's known: R34-R13)
+                    val early = Claims.claims(line) || InStep.beforeTool(line) != line
+                    if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)
+                    results.add(c to if (line.isEmpty()) "Error: nothing to say." else if (early) SAID_TOO_SOON else "Said it. Carry on.")
                     continue
                 }
                 status = label(c); changed()
@@ -576,9 +578,10 @@ ${Tools.logContext(ctx)}
     /** The voice got further: screens follow, when that shows more. Main thread. */
     internal fun voiceMoved() { val n = messages.lastOrNull()?.shown?.length ?: return; if (n != lastShown) { lastShown = n; changed() } }
 
+    internal const val SAID_TOO_SOON = "Error: not said, because it says something is done or found. Say only what you are about to do; your finished reply tells what came of it."
     /** For a voice conversation while Atlas works: a short line spoken now, without ending its turn. */
     private val SAY_TOOL: org.json.JSONObject = org.json.JSONObject().put("name", "say")
-        .put("description", "Voice conversations only: speak one short line to the user right now, without ending your turn. Use it now and then for a quick progress update while you work through several steps (not every step), and to answer briefly anything they say while you work. Under 15 words.")
+        .put("description", "Voice conversations only: speak one short line to the user right now, without ending your turn. Use it now and then for a quick progress update while you work through several steps (not every step), and to answer briefly anything they say while you work. Under 15 words. Only what you are about to do, or a plain answer: never that something is done, sent, saved or found.")
         .put("parameters", org.json.JSONObject().put("type", "object").put("properties", org.json.JSONObject().put("text", org.json.JSONObject().put("type", "string").put("description", "What to say"))).put("required", JSONArray().put("text")))
 
     /** What the user said while this request was worked on, for Atlas's instructions; the ones from [newFrom] on are new. */
