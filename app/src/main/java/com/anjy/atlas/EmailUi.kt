@@ -55,7 +55,7 @@ private fun MainActivity.connectEmail(old: Email.Account?) {
     col.add(field("SMTP port (465)", sp, numeric = true) { sp = it }, 6)
     col.add(field("Username, if not the email address", user) { user = it }, 6)
     sheet(null, "Connect Email", "Use an app password, not your normal password. Gmail: turn on 2-Step Verification, then make one at myaccount.google.com/apppasswords. Yahoo, iCloud, AOL, Zoho and Fastmail have the same thing in their security settings.",
-        content = col, primaryLabel = "Connect", onPrimary = {
+        content = col, wider = true, primaryLabel = "Connect", onPrimary = {
             showBanner("Connecting…")
             scope.launch {
                 val r = Email.setup(applicationContext, email, pass, name, ih, ip.toIntOrNull() ?: 0, sh, sp.toIntOrNull() ?: 0, user)

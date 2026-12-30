@@ -51,17 +51,24 @@ class RealHandTest {
     /** Not only a yes to one request: whatever lets Atlas, or another device, do more from now on (on the PC, all of Me). */
     @Test fun lettingAtlasDoMoreNeedsHisHandToo() {
         fun has(f: String, re: String) = assertTrue("$f: $re", Regex(re).containsMatchIn(src.getValue(f)))
-        has("PermissionCenter.kt", "if \\(more\\) RealHand\\.guard\\(c\\)"); has("CrewActivity.kt", "if \\(m > mpd \\|\\| c > cpd\\) RealHand\\.guard"); has("CrewActivity.kt", "RealHand\\.guard\\(button\\(\"Give It More Today\"\\)")
-        has("BotExtrasActivity.kt", "if \\(k == \"allow\" && m != k\\) RealHand\\.guard"); has("CrewActivity.kt", "if \\(more\\(k2, v\\)\\) RealHand\\.guard"); has("CrewActivity.kt", "if \\(!on\\) RealHand\\.guard"); has("CrewActivity.kt", "RealHand\\.guard\\(add\\)"); has("LinkUi.kt", "\"Reachable From Your Laptop\"[^\\n]*wider = true")
+        fun says(f: String, vararg what: String) = what.forEach { assertTrue("$f: $it", src.getValue(f).contains(it)) }
+        says("PermissionCenter.kt", "if (more) RealHand.guard(c)"); says("LinkUi.kt", "\"Reachable From Your Laptop\", Link.reachable(this), wider = true"); says("EmailUi.kt", "content = col, wider = true, primaryLabel = \"Connect\""); says("MainActivity.kt", "RealHand.guard(primary(\"Link a New Device\") {})")
+        says("CrewActivity.kt", "RealHand.guard(button(\"Give It More Today\")", "RealHand.guardIf(chip(\"\$n ·", "RealHand.guardIf(chip(l, v == k2) {}", "if (!on) RealHand.guard(it) { flip() }", "RealHand.guard(add)", "if (paused) RealHand.guard(it)", "RealHand.guard(button(\"Duplicate\")", "RealHand.guard(button(\"Create Bot\"")
+        says("BotExtrasActivity.kt", "RealHand.guardIf(chip(l, m == k) {}", "if (!on) RealHand.guard(it) { BotExtras.enableRoutine", "RealHand.guard(button(\"Remove\") {}) { BotExtras.removeRule(r) }")
+        // decided, and saved, by what is so now, not by what the page drew a while ago
+        assertFalse("an old copy of the bot is never saved over it", Regex("JSONObject\\(b!*\\.toString\\(\\)\\)\\.put\\(\"(access|budget|state|home|triggers)").containsMatchIn(src.getValue("CrewActivity.kt")))
+        says("BotExtrasActivity.kt", "BotExtras.listen(onChange); render() }"); says("stoa_SlideSwitch.kt", "Handler(android.os.Looper.getMainLooper()).postDelayed({ busy = false; if (!isDestroyed) onChange(next) }")
         // a new place that widens something fails here until it is guarded and counted
         fun count(re: String) = src.mapValues { (_, s) -> Regex(re).findAll(s).count() }.filterValues { it > 0 }
         assertEquals(mapOf("PermissionCenter.kt" to 1, "Aware.kt" to 1), count("Autonomy\\.setLevel\\(")); assertEquals(mapOf("BotExtrasActivity.kt" to 1), count("BotExtras\\.setMode\\("))
         assertEquals(mapOf("CrewActivity.kt" to 1), count("Bots\\.giveMore\\(")); assertEquals(mapOf("LinkUi.kt" to 1), count("Remote\\.setAllowed\\(")); assertEquals(mapOf("AnswerActivity.kt" to 1, "Bots.kt" to 5), count("Autonomy\\.grant\\("))
+        assertEquals(mapOf("CrewActivity.kt" to 4, "BotExtrasActivity.kt" to 1), count("BotExtras\\.saveSpecialist\\(")); assertEquals(mapOf("CrewActivity.kt" to 1, "BotExtrasActivity.kt" to 1, "Tools.kt" to 1), count("BotExtras\\.saveRoutine\\("))
+        assertEquals(mapOf("CrewActivity.kt" to 1, "BotExtrasActivity.kt" to 2), count("BotExtras\\.enableRoutine\\(")); assertEquals(mapOf("BotExtrasActivity.kt" to 1), count("BotExtras\\.removeRule\\("))
         // an answer can give a bot more for today
         has("Bots.kt", "if \\(!his && job\\(id\\)\\?\\.budgetStop == true && !Crew\\.refused\\(text\\)\\) return false"); has("BotActivity.kt", "Bots\\.answer\\(j\\.id, t, his\\)"); has("CrewActivity.kt", "RealHand\\.typed\\(e, send\\)"); has("Threads.kt", "Bots\\.answer\\(target\\.first, m\\.text, his\\)")
         has("LinkUi.kt", "Control This Phone\"[^\\n]*wider = true"); has("MainActivity.kt", "\"Share My AI Keys\"[^\\n]*wider = true"); has("stoa_SlideSwitch.kt", "if \\(wider && next\\) RealHand\\.yes\\(it\\)")
         for ((f, title) in listOf("ConnectionsUi.kt" to "\"Add an MCP Server\"", "ConnectionsUi.kt" to "\"Paste a Setup\"", "ConnectionsUi.kt" to "\"Add a Web API\"", "ConnectionsUi.kt" to "s.name, s.url", "VaultUi.kt" to "\"Add a Sign-in\" else",
-            "TradingUi.kt" to "\"Connect a Trading Account\" else", "TradingUi.kt" to "\"LIVE\" else \"PAPER\"} ·", "MainActivity.kt" to "\"Enter Your Link Code\"", "MainActivity.kt" to "\"Add a Service\" else"))
+            "TradingUi.kt" to "\"Connect a Trading Account\" else", "TradingUi.kt" to "\"LIVE\" else \"PAPER\"} ·", "MainActivity.kt" to "\"Enter Your Link Code\"", "MainActivity.kt" to "\"Add a Service\" else", "MainActivity.kt" to "\"Service Address\""))
             assertTrue("$f: $title", src.getValue(f).lines().any { it.contains("sheet(null,") && it.contains(title) && it.contains("wider = true") })
         assertTrue(src.getValue("MainActivity.kt").contains("if (yes != null) AllowTap.guard(it, { yes }, go) else if (wider) RealHand.guard(it, go)"))
     }

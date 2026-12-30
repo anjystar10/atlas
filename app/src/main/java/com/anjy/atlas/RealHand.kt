@@ -100,6 +100,9 @@ object RealHand {
     /** [v] lets Atlas, or another device, do more from now on: [go] only for his own hand, as a yes to one request. */
     fun <V : View> guard(v: V, go: () -> Unit): V { needs(v); v.setOnClickListener { yes(it) { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); go() } }; return v }
 
+    /** The same for a choice that can go either way: [more] is asked as it's pressed, not when it was drawn, since another device may have changed it since. */
+    fun <V : View> guardIf(v: V, more: () -> Boolean, go: () -> Unit): V { needs(v); v.setOnClickListener { if (more()) yes(it, go) else go() }; return v }
+
     /** A pop-up's own yes button, whose work belongs to Android's dialog: judged before it hears of the press (here, and [turnedAway]). */
     fun needsUnguarded(v: View) { needs(v); v.setTag(R.id.needs_hand, false)
         v.setOnTouchListener { x, e -> if (e.actionMasked != MotionEvent.ACTION_DOWN || by(e) == By.HAND) false else { if (by(e) == By.COVERED) say(x.context, COVERED) else prove(x.context) { x.performClick() }; true } }
