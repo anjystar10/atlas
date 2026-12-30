@@ -62,7 +62,7 @@ function end(why) {
     brain.removeCustom(c.id); store.setPref('speakReplies', false); return out;
   })()`); ai.close(); console.log('a question: ' + JSON.stringify(chat));
   const FULL = 'It is five now. The shop is open until eight tonight. Take the umbrella.';
-  if (chat.some((c) => c.last !== FULL) || chat[0].steps < 4 || chat[0].line || !/Daniel, isn't downloaded/.test(chat[1].line)) return end('the answer did not appear as it was written, or nobody said why it was not read aloud');
+  if (chat.some((c) => c.last !== FULL) || chat[0].steps < 2 || chat[0].line || !/Daniel, isn't downloaded/.test(chat[1].line)) return end('the answer did not appear as it was written, or nobody said why it was not read aloud');
   // <<<
   end('');
 })().catch((e) => end(String((e && e.stack) || e)));

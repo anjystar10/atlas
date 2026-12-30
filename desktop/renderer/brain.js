@@ -4,7 +4,7 @@ import { db, pref, setPref, saveChat, changed, OPEN, findTask, createTask, updat
 import { plainReply, plainMemory } from './plain.js';
 import { mask, maskExact, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { reader } from './streamread.js';   // >>> the answer as it's being written (R34)
-import { showable } from './instep.js';
+import { seenEarly, beforeTool } from './instep.js';
 import { noThinking, thinkerId, afterThinking, refusesQuick, mustThink, afterMiss, thinker, afterAnswer, wordsReady } from './thinking.js';   // spoken requests don't wait for a model to think
 import { manner, heardNote } from './speech.js';
 import { lastHeard, trustFor } from './voice.js';
@@ -691,7 +691,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     let final = null, steps = 0, begun = false;
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
     const hear = (tell) => { if (live) try { tell(); } catch (e) { console.error('[AtlasVoice]', e); } };   // the answer never depends on the voice
-    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = showable(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(t))); };
+    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = seenEarly(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(t))); };
     const over = () => { if (!begun) return; begun = false; reply.text = ''; hear(() => live.again()); };
     while (steps < MAX_STEPS) {
       steps++;
@@ -711,7 +711,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
       if (!turn.calls.length) { final = turn.text; break; }
       if (turn.text && !aware.mayAsk()) hear(() => live.turn(turn.text));
       begun = false;
-      if (turn.text) { reply.text = plainReply(turn.text); changed('chat'); }
+      if (turn.text) { reply.text = plainReply(beforeTool(turn.text)); changed('chat'); }   // (what it said was done isn't known yet)
       const results = [];
       for (const c of turn.calls) {
         // Stop pressed while an earlier call of this turn ran: the rest (a click, a message, a reminder) doesn't happen

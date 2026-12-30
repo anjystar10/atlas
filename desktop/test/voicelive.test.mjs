@@ -190,6 +190,16 @@ test('a key that ends as it begins, quoted by the service, is never on screen, n
   for (let ms = 700; ms < 960; ms += 6) { sim.store.db.chat = []; sim.set({ ai: { turns: [{ text }] } }); const p = sim.ask('?'); await sim.pass(ms); brain.stop(); const r = await sim.runTo(p); assert.ok(!r.text.includes('AIzaP'), `${ms}: ${r.text}`); }
   brain.ui.words = was; assert.ok(on.length > 20 && on.every((t) => !t.includes('AIzaP')));
 });
+test('Atlas never says or shows that a thing is done before it was tried; the finished reply still says it (R34-R13)', async (t) => {
+  const was = brain.ui.words, on = []; brain.ui.words = (m) => on.push(m.text);
+  for (const lie of ['I have sent it to Bob.', 'I’ve sent it to Bob.', 'Done.', 'It’s set for six.']) {
+    on.length = 0; const r = await evening({ ai: { turns: [{ text: `I'll see to it now for you. ${lie} Anything else you need today, tell me.`, tool: 'read_log' }, { text: 'Bob could not be reached. ' + B }] } });
+    assert.equal(said(), bare(`I'll see to it now for you. Bob could not be reached. ${B}`), lie); assert.ok(on.length && on.every((x) => !x.includes(lie.slice(0, -1))), `${lie} was on screen: ${on.find((x) => x.includes(lie.slice(0, -1)))}`); void r;
+  }
+  const a = await evening({ ai: { turns: [{ text: 'I have sent it to Bob. He should have it by now.' }] } }); assert.equal(said(), bare('I have sent it to Bob. He should have it by now.')); assert.equal(sim.store.db.chat.at(-1).text, 'I have sent it to Bob. He should have it by now.');
+  const b = await evening({ ai: { turns: [{ text: 'The team will be with Bob. He should have it by now.' }] } }); brain.ui.words = was;
+  t.diagnostic(`SIMULATED: a short answer that opens with "I have sent it": first sound ${a.first} ms, against ${b.first} ms for an ordinary one`); assert.ok(a.first - b.first < 400);
+});
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
   sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');

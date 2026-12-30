@@ -19,6 +19,8 @@ The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) 
   more than 75 characters is cut (for voices that send nothing until a piece is all made), at a strong pause, and only once
   it's finished; never in a question, choice, condition, contrast, quotation or list
   (`renderer/pauses.js`). An opener under 25 characters ("Sure.") waits up to 0.4 s for the next sentence.
+- A question stays whole for a downloaded voice up to 400 spoken characters (cloud voices: 900 written). A longer one is
+  still cut inside: the model can't take much more at once (R34-R6).
 - "?", "!" and "…" reach every voice as written ("..." used to become one full stop).
 
 ## Simulated (`desktop/test/voicesim.mjs`: made-up delays, real `brain.js` and `voice.js`)
@@ -35,6 +37,32 @@ His own case (Fable, a downloaded voice; a short answer; the voice loaded). Mill
 
 The voice not loaded: 2411 now. It loads while he talks, stays two minutes after it was last needed, and takes about
 490 MB at its peak (measured on his laptop for `docs/design/voices/PC.md`).
+
+### Nothing is called done before it is (review R34-R13)
+
+Words before a tool call are heard while the tool runs, so "I've sent it" could come before the thing was tried. Two guards:
+
+- **Wording** (`manner`): call the tool first, with nothing before it or only what Atlas is about to do; never say
+  something is done, sent, saved, found or true before the result shows it.
+- **Code** (`renderer/claims.js`): a sentence that says something was done or found isn't said or shown early. It waits for
+  the end of its turn. If a tool call follows, it and what comes after it aren't said at all.
+
+On screen, an unfinished sentence isn't shown either, since its end may make it such a claim: answers now appear sentence by
+sentence, no longer word by word, when nothing is read aloud. It knows English only. When in doubt it holds back ("The
+meeting was moved to ten" waits too).
+
+First sound with Fable in ms, simulated; the first sentences are about the same length:
+
+| answer | ordinary first sentence | one that says it's done |
+|---|---|---|
+| one or two short sentences, quick AI (80 tokens a second) | 861 | 897 |
+| three sentences, quick AI | 1546 | 1792 |
+| three sentences, slow AI (17 tokens a second) | 2874 | 4176 |
+| about 1,100 characters, quick AI | 1511 | 4589 |
+| about 1,100 characters, slow AI | 2779 | 18589 |
+
+So a long answer that opens with "I found three flights" waits until all of it is written. Spoken answers are asked to be
+three sentences at most.
 
 ### What a longer first sentence costs with Fable (review R34-R3)
 
@@ -72,7 +100,7 @@ Later, perhaps: the graphics card. It needs another engine file (about 18 MB) an
 - A spoken request asks for no thinking, only where the service documents how: OpenRouter (`reasoning.effort: "none"`) and
   NVIDIA's own address (`chat_template_kwargs.enable_thinking: false`, Nemotron models). Any other address gets nothing.
 - Refused (400 or 422), or an empty answer: asked once more without it. It's remembered for a day (`mustThink`) when the
-  refusal names the setting, or after three failures in a row; one hiccup is not remembered.
+  refusal's own message names the setting, or after three failures in a row; one hiccup is not remembered.
 - Some hosts leave the thinking in the text with only its end marked. A model known to think has its first words held back
   once, until it's seen how its thinking arrives (`thinkForm`), so that very first answer starts later. A model that isn't
   known to think, and does this, could still show its thinking once.

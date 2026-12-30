@@ -20,8 +20,15 @@ export const thinkerId = (base, model) => `${hostOf(base)}|${model}`;
 /** Thinking some hosts leave in the text with only its end marked ("… so five.</think>It is five."): what comes after it. */
 export const afterThinking = (text) => { const t = String(text || ''), end = t.lastIndexOf('</think>'); return end >= 0 && !t.slice(0, end).includes('<think>') ? t.slice(end + 8).trimStart() : t; };
 
-/** Did the service turn the setting itself down? Anything else that went wrong once says nothing about the model. */
-export const refusesQuick = (message) => /reason|think|chat_template/i.test(String(message || ''));
+/**
+ * Did the service turn the setting itself down, by name? Only its message is read (and, behind OpenRouter, the host's own),
+ * not the names of the fields around it. Anything else that went wrong once says nothing about the model.
+ */
+export function refusesQuick(body) {
+  const text = String(body || ''); let said = text;
+  if (/^\s*[{[]/.test(text)) { try { const o = JSON.parse(text), e = o.error && typeof o.error === 'object' ? o.error : o; said = [typeof o.error === 'string' ? o.error : '', e.message, e.metadata && e.metadata.raw].filter((x) => typeof x === 'string').join(' '); } catch { said = (/"message"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(text) || [])[1] || ''; } }
+  return /\breasoning(?:[._ ]effort)?\b|\bthinking\b|\b(?:enable_thinking|chat_template(?:_kwargs)?)\b/i.test(said);
+}
 /** What is remembered of a model that wouldn't go without thinking: { misses in a row, until }. A refusal by name counts at once, any other failure after three in a row; it's forgotten after a day. */
 export const DAY = 24 * 3600_000, MISSES = 3;
 export const mustThink = (was, now) => !!was && now < (was.until || 0);

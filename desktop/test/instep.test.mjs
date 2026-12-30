@@ -3,8 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
+import { settled, showable, seenEarly, beforeTool, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
+import { claims } from '../renderer/claims.js';
 import { strongPauses } from '../renderer/pauses.js';
 import { sentences, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
 import { noThinking, thinkerId, afterThinking, refusesQuick, afterMiss, mustThink, thinker, afterAnswer, wordsReady } from '../renderer/thinking.js';
@@ -43,6 +44,10 @@ let seed = 7; const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) 
 const BITS = ['It is five. ', 'Dr. Obi paid $3.50, i.e. too much. ', '**Bold.** ', 'Really? ', 'Wait... ', '\n- one\n- two. Then\n', '\n\n# Head\n', 'See [a. b](https://x.com/a.b) now. ', 'https://a.com/c. ', '\n```js\nlet a = 1. \n```\n',
   '<think>Hm. So. </think>', '\n| A | B |\n|---|---|\n| c. d | e |\n', 'wait(a bit). ', '\nremember(text="x. y")\n', '(What I did: a. b) ', 'Logged it [3f2a9c1e-1111-4222-8333-444455556666]. ', 'x — y – z. ', 'Up 5 %! ', '“Yes.” ', '1. Wake. 2. Eat.\n', 'He said: go. ', '\\*no\\* ', 'e.g. this. '];
 const bare = (t) => t.replace(/[\s.]+/g, ' ').trim();
+test('a sentence that says something was done or found is told from an ordinary one (R34-R13)', () => {
+  for (const s of F.claims.done) assert.ok(claims(s), `not seen: ${s}`); for (const s of F.claims.fine) assert.ok(!claims(s), `held back: ${s}`);
+  for (const c of F.claims.seen) assert.equal(seenEarly(c.raw), c.show, c.raw); for (const c of F.claims.beforeTool) assert.equal(beforeTool(c.t), c.left);
+});
 test('however the words arrive, what is said is the finished answer: nothing twice, nothing dropped', () => {
   let early = 0, whole = 0;
   for (let n = 0; n < 1500; n++) {

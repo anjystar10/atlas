@@ -3,12 +3,13 @@
 // the difference: every expected answer in it was read by a person, not just made by the code.
 import { writeFileSync } from 'node:fs';
 globalThis.window = { atlasHost: {} };
-const { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } = await import('../desktop/renderer/instep.js');
+const { settled, showable, seenEarly, beforeTool, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } = await import('../desktop/renderer/instep.js');
 const { plainSpoken } = await import('../desktop/renderer/plain.js');
 const { strongPauses } = await import('../desktop/renderer/pauses.js');
 const { sentences: sentenceList, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } = await import('../desktop/renderer/speech.js');
 const { noThinking, thinkerId, afterThinking, refusesQuick, afterMiss, mustThink, thinker, afterAnswer, wordsReady } = await import('../desktop/renderer/thinking.js');
 const { reader } = await import('../desktop/renderer/streamread.js');
+const { claims } = await import('../desktop/renderer/claims.js');
 const { maskSoFar } = await import('../desktop/renderer/keyecho.js');
 
 const long = 'Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist';
@@ -23,6 +24,13 @@ const sentences = [
 ];
 const cutAt = (s) => { const at = strongPauses(s); return [0, ...at].map((a, i) => s.slice(a, at[i] ?? s.length).trim()); };
 const longQuestion = 'Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?';
+// a sentence that says something was done or found (it waits for the end of its turn), and ordinary ones (never held back)
+const claimed = ["I've sent it to Bob.", 'I’ve sent it to Bob.', 'I have just sent the message.', "I've already booked the table for two.", 'I sent it.', 'I set the reminder for six.', 'I found three flights.', "Here's what I found.", 'I moved your meeting to ten.', 'I turned off the lights.', "We've got it sorted.", "I've got it.", 'I did it.', "I'm done.", 'Done.', 'Done!', 'All done, sir.', 'Okay, done.', '**Done.**', 'All set.', "It's set.", 'It’s done.', "That's sorted.", "You're all set.", "They've been told.",
+  'Your reminder is set for six.', 'Your reminder for six tomorrow evening has been set.', "Bob's been told.", 'The message has been sent.', 'The file is saved on your desktop.', 'Reminder set for six.', 'Email sent.', 'Message sent to Bob.', 'Nothing found.', 'Consider it done.', 'It worked.', 'That went through.', 'The lights are off now.', 'It is now turned off.', 'Good news, your table is booked.', 'Your message is on its way.', "I've always liked that song.", '- I’ve saved it.', 'I can see three new emails.', 'Logged.', 'I just deleted the old one.', 'Everything has been cancelled.'];
+const ordinary = ['Your next meeting is at nine.', 'Your first meeting is at nine with Tunde.', 'It is a quarter past nine.', 'It is five.', "It's raining in Lagos.", "I'll check the Log.", 'I will send it now.', "I'm going to look that up.", 'Let me look.', 'Let me see what was sent to Bob.', "I'll let you know when it's done.", 'I can send it to Bob.', 'I could have it sent today.', 'The shop is open until eight.', 'The meeting is on Monday.', 'I need the address first.', 'You need an umbrella today.', 'I have a few ideas.', "I've no idea.", "I haven't sent it.", "I didn't find anything about that.", "It isn't done yet.", 'Good evening.', 'Take the umbrella.', 'Bitcoin is at sixty-four thousand dollars.', 'You have three reminders tonight.', 'After that you are free until two.', 'He wants to go over the budget.',
+  'That will be sent at six.', 'If it is sent today, it arrives on Monday.', 'Say yes and it will be sent.', 'The capital of France is Paris.', 'She called you twice this morning.', 'There are two meetings before lunch.', 'The best one to get is the red one.', 'I would take the umbrella with me.', 'Nothing is planned after five.', 'The set menu costs twenty pounds.', 'It never works before nine.', 'It is called the Third Mainland Bridge.', 'The film was made in 1994.'];
+for (const s of claimed) if (!claims(s)) console.error('NOT SEEN AS A CLAIM: ' + s);
+for (const s of ordinary) if (claims(s)) console.error('HELD BACK FOR NOTHING: ' + s);
 const split = ['Well… maybe. Then we go.', 'Well... Maybe. Then', 'Really? Yes! Go.', 'Dr. Ade said 3.5 km. Fine.'];
 // "?", "!" and "…" are what the voice makes its tune from: they must get through
 const spoken = ['Really?', '**Really?**', 'He asked “why?”', 'Wait... what?', 'Stop!', '- Are you sure?\n- Yes!', 'It is *very* good.', 'Is it (still) on?', 'Done', 'So… yes.'];
@@ -31,14 +39,19 @@ const texts = [
   ['Done!) Next'], ['“It works.” She'], ['**Done.** Next'], ['First line\nSecond'], ['# Plan\n- One thing\n- Two'], ['1. Wake up. 2'], ['1. Wake up\n2. Eat'],
   ['Wait... what is it'], ['Shall I send it? It is'], ['It is ready. Shall I send it? I can'], ['See https://a.com/x. Then'], ['See [the page. Now](https://a.com) for'], ['See [this](https://a.com). Then'],
   ['Here: ```js\nlet a = 1. \n'], ['Here you go.\n```js\nlet a = 1;\n```\nThat is all. And'], ['<think>He wants. The'], ['<think>He wants.</think>It is five. And'],
-  ['remember(text="x. y'], ['wait(just a sec). Then'], ['Up 5% today. More'], ['| Name | Age |\n|---|---|\n| Bo | 5 |\n'], ['(What I did: a. b'], ['Yes, it is. No'], [long], ['Shall I send it?! It is'], ['Shall I send it? 🙂 It is'], ['It is ready. 送りますか？ Then'], ['Well... maybe. Then'], ['Well... '], ['Well... Then'], ['Stop! Now'],
+  ['remember(text="x. y'], ['wait(just a sec). Then'], ['Up 5% today. More'], ['| Name | Age |\n|---|---|\n| Bo | 5 |\n'], ['(What I did: a. b'], ['Yes, it is. No'], [long], ['Shall I send it?! It is'], ['Shall I send it? 🙂 It is'], ['It is ready. 送りますか？ Then'], ['Well... maybe. Then'], ['Well... '], ['Well... Then'], ['Stop! Now'], ["I'll check the Log. I've sent it. It is"], ['It is five. Done. Then'], ['Done. Then'], ['Your next meeting is at nine. The next'],
 ];
 const shown = ['Hello the', 'Logged it [3f2a', 'Logged it [3f2a9c1e-1111-4222-8333-444455556666] now', 'a <|im', 'a < b', '<think>hm', '<think>hm</think>Hi', 'Hi (What I d', 'Hi (Wha', 'Hi (Whatever', 'Hi\nset_reminder(ti', 'Hi\n```json\n{"na', 'Hi\n```js\nlet a = 1;', 'Hi\n```', 'Take #12'];
+// what is on screen before the turn is over: whole sentences, up to one that says something was done; and what is left of the words before a tool call
+const seen = ['It is five. And th', 'It is five. I have sen', "I've sent it. It is five. ", 'Hello there. Done. More', 'One line\n- two\n- thr', 'Hello the', 'Your next meeting is at nine. The next one'];
+const tool = ["I'll tell Bob. I've sent it. Anything else?", 'Let me check the Log.', 'Done.', 'Let me look. I found it'];
 // [op, text] in order; "heard": how much of the piece handed over was really said when the AI dropped out (all, or none)
 const scripts = [
   { about: 'a plain answer', ops: [['feed', 'It is five. The'], ['take'], ['feed', 'It is five. The shop is open. '], ['end', 'It is five. The shop is open.'], ['take']] },
   { about: 'words before a tool call, then the answer', ops: [['feed', 'Let me check. '], ['take'], ['close', 'Let me check.'], ['feed', 'It is sunny. And'], ['take'], ['end', 'It is sunny. And warm.'], ['take']] },
   { about: 'the answer opens with the words already said before the tool', ops: [['feed', 'Let me check. '], ['take'], ['close', 'Let me check.'], ['feed', 'Let me check. It'], ['take'], ['end', 'Let me check. It is sunny.'], ['take']] },
+  { about: 'a claim before a tool call is not said', ops: [['feed', "I'll tell Bob. I've sent it. "], ['take'], ['close', "I'll tell Bob. I've sent it."], ['take'], ['feed', 'Bob could not be reached. '], ['take'], ['end', 'Bob could not be reached.'], ['take']] },
+  { about: 'a claim with no tool call after it is said at the end', ops: [['feed', "I've sent it. It is"], ['take'], ['end', "I've sent it. It is with Bob."], ['take']] },
   { about: 'a question before a tool call is not said', ops: [['close', 'I can look. Shall I?'], ['end', 'It is sunny.'], ['take']] },
   { about: 'the AI drops out and says the same again', ops: [['feed', 'It is five. The'], ['take'], ['restart', 'all'], ['feed', 'It is'], ['take'], ['end', 'It is five. The shop is open.'], ['take']] },
   { about: 'the AI drops out and another says it differently', ops: [['feed', 'It is five. The'], ['take'], ['restart', 'all'], ['feed', 'Five o’clock. The'], ['take'], ['end', 'Five o’clock. The shop is open.'], ['take']] },
@@ -82,8 +95,9 @@ writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   times: times.map((t) => ({ t, line: timesLine(t) })),
   daniel: { id: 'kokoro-bm_daniel', offer: DANIEL_OFFER, delete: DANIEL_DELETE, spoke: ['Gemini: 429', null].map((problem) => ({ problem, line: fallbackNote(problem) })),
     quiet: [['missing', ''], ['missing', 'Gemini: 429'], ['english', ''], ['failed', 'Gemini: 429'], ['english', '', true]].map(([why, problem, some = false]) => ({ why, problem, some, line: quietNote(why, problem, some) })) },
+  claims: { done: claimed, fine: ordinary, seen: seen.map((raw) => ({ raw, show: seenEarly(raw) })), beforeTool: tool.map((t) => ({ t, left: beforeTool(t) })) },
   thinking: { ask: bases.map(([base, model]) => ({ base, model, add: noThinking(base, model), id: thinkerId(base, model) })), streams: streams.map((s) => ({ ...s, ...streamed(s.chunks) })), inText: inText.map((t) => ({ t, answer: afterThinking(t) })),
-    refuses: ['Reasoning is mandatory for this endpoint and cannot be disabled.', 'Unsupported parameter: chat_template_kwargs', 'Provider returned error', ''].map((message) => ({ message, named: refusesQuick(message) })),
+    refuses: ['Reasoning is mandatory for this endpoint and cannot be disabled.', 'Unsupported parameter: chat_template_kwargs', 'Provider returned error', '', '{"error":{"message":"Provider returned error","reason":"bad_request","code":400}}', '{"error":{"message":"Invalid request","details":{"reasoning":null}}}', 'I think the request is malformed', '{"error":{"message":"Unknown field: reasoning_effort"}}', '{"error":{"message":"Provider returned error","metadata":{"raw":"enable_thinking must be true with tools"}}}'].map((message) => ({ message, named: refusesQuick(message) })),
     misses: [[false], [false, false], [false, false, false], [true], [true, false]].map((list) => { let was = null; for (const named of list) was = afterMiss(was, named, 1000); return { list, now: 1000, is: was, mustThink: mustThink(was, 2000), aDayLater: mustThink(was, 1000 + 24 * 3600_000) }; }),
     thinkers: ['nvidia/nemotron-3-ultra-550b-a55b', 'deepseek-r1', 'gemini-3.8-flash', 'gpt-6-sol'].map((model) => ({ model, thinks: thinker(model) })),
     forms: [[false], [true], [true, false], [true, false, false, false, false], [true, false, false, false, false, false]].map((marks) => ({ marks, is: marks.reduce((was, x) => afterAnswer(was, x), null) })),

@@ -204,7 +204,7 @@
   },
   {
    "raw": "Done!) Next",
-   "say": "Done!)"
+   "say": ""
   },
   {
    "raw": "“It works.” She",
@@ -212,7 +212,7 @@
   },
   {
    "raw": "**Done.** Next",
-   "say": "Done."
+   "say": ""
   },
   {
    "raw": "First line\nSecond",
@@ -325,6 +325,22 @@
   {
    "raw": "Stop! Now",
    "say": "Stop!"
+  },
+  {
+   "raw": "I'll check the Log. I've sent it. It is",
+   "say": "I'll check the Log."
+  },
+  {
+   "raw": "It is five. Done. Then",
+   "say": "It is five."
+  },
+  {
+   "raw": "Done. Then",
+   "say": ""
+  },
+  {
+   "raw": "Your next meeting is at nine. The next",
+   "say": "Your next meeting is at nine."
   }
  ],
  "shown": [
@@ -484,6 +500,148 @@
     "problem": "",
     "some": true,
     "line": "The rest is on your screen: it isn't in English, the only language the voices here speak."
+   }
+  ]
+ },
+ "claims": {
+  "done": [
+   "I've sent it to Bob.",
+   "I’ve sent it to Bob.",
+   "I have just sent the message.",
+   "I've already booked the table for two.",
+   "I sent it.",
+   "I set the reminder for six.",
+   "I found three flights.",
+   "Here's what I found.",
+   "I moved your meeting to ten.",
+   "I turned off the lights.",
+   "We've got it sorted.",
+   "I've got it.",
+   "I did it.",
+   "I'm done.",
+   "Done.",
+   "Done!",
+   "All done, sir.",
+   "Okay, done.",
+   "**Done.**",
+   "All set.",
+   "It's set.",
+   "It’s done.",
+   "That's sorted.",
+   "You're all set.",
+   "They've been told.",
+   "Your reminder is set for six.",
+   "Your reminder for six tomorrow evening has been set.",
+   "Bob's been told.",
+   "The message has been sent.",
+   "The file is saved on your desktop.",
+   "Reminder set for six.",
+   "Email sent.",
+   "Message sent to Bob.",
+   "Nothing found.",
+   "Consider it done.",
+   "It worked.",
+   "That went through.",
+   "The lights are off now.",
+   "It is now turned off.",
+   "Good news, your table is booked.",
+   "Your message is on its way.",
+   "I've always liked that song.",
+   "- I’ve saved it.",
+   "I can see three new emails.",
+   "Logged.",
+   "I just deleted the old one.",
+   "Everything has been cancelled."
+  ],
+  "fine": [
+   "Your next meeting is at nine.",
+   "Your first meeting is at nine with Tunde.",
+   "It is a quarter past nine.",
+   "It is five.",
+   "It's raining in Lagos.",
+   "I'll check the Log.",
+   "I will send it now.",
+   "I'm going to look that up.",
+   "Let me look.",
+   "Let me see what was sent to Bob.",
+   "I'll let you know when it's done.",
+   "I can send it to Bob.",
+   "I could have it sent today.",
+   "The shop is open until eight.",
+   "The meeting is on Monday.",
+   "I need the address first.",
+   "You need an umbrella today.",
+   "I have a few ideas.",
+   "I've no idea.",
+   "I haven't sent it.",
+   "I didn't find anything about that.",
+   "It isn't done yet.",
+   "Good evening.",
+   "Take the umbrella.",
+   "Bitcoin is at sixty-four thousand dollars.",
+   "You have three reminders tonight.",
+   "After that you are free until two.",
+   "He wants to go over the budget.",
+   "That will be sent at six.",
+   "If it is sent today, it arrives on Monday.",
+   "Say yes and it will be sent.",
+   "The capital of France is Paris.",
+   "She called you twice this morning.",
+   "There are two meetings before lunch.",
+   "The best one to get is the red one.",
+   "I would take the umbrella with me.",
+   "Nothing is planned after five.",
+   "The set menu costs twenty pounds.",
+   "It never works before nine.",
+   "It is called the Third Mainland Bridge.",
+   "The film was made in 1994."
+  ],
+  "seen": [
+   {
+    "raw": "It is five. And th",
+    "show": "It is five."
+   },
+   {
+    "raw": "It is five. I have sen",
+    "show": "It is five."
+   },
+   {
+    "raw": "I've sent it. It is five. ",
+    "show": ""
+   },
+   {
+    "raw": "Hello there. Done. More",
+    "show": "Hello there."
+   },
+   {
+    "raw": "One line\n- two\n- thr",
+    "show": "One line\n- two"
+   },
+   {
+    "raw": "Hello the",
+    "show": ""
+   },
+   {
+    "raw": "Your next meeting is at nine. The next one",
+    "show": "Your next meeting is at nine."
+   }
+  ],
+  "beforeTool": [
+   {
+    "t": "I'll tell Bob. I've sent it. Anything else?",
+    "left": "I'll tell Bob."
+   },
+   {
+    "t": "Let me check the Log.",
+    "left": "Let me check the Log."
+   },
+   {
+    "t": "Done.",
+    "left": ""
+   },
+   {
+    "t": "Let me look. I found it",
+    "left": "Let me look."
    }
   ]
  },
@@ -740,6 +898,26 @@
    {
     "message": "",
     "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Provider returned error\",\"reason\":\"bad_request\",\"code\":400}}",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Invalid request\",\"details\":{\"reasoning\":null}}}",
+    "named": false
+   },
+   {
+    "message": "I think the request is malformed",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Unknown field: reasoning_effort\"}}",
+    "named": true
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Provider returned error\",\"metadata\":{\"raw\":\"enable_thinking must be true with tools\"}}}",
+    "named": true
    }
   ],
   "misses": [
@@ -931,7 +1109,7 @@
    }
   ]
  },
- "manner": "- This message came by voice and your answer will be read aloud. Reply in the language the user spoke (if they mixed languages, the main one). Keep it short: usually one or two sentences, three at most, the key fact first. Make the first sentence short (under about twelve words) and complete, and let it already tell them something they asked for: it is read aloud while you write the rest. Never open with a filler such as “Sure” or “Let me see”. No lists, no formatting, no links, no emoji; say numbers, times and units the way a person says them. Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. Confirm what you did in a few words (\"Done.\" \"Reminder set for six.\") rather than describing it. The words were written down from speech, so a word may be misheard (accents, names, a stammer): read it sensibly in context, and if it still could mean two different things that matter, ask one short question (\"Tunde or Tunji?\") instead of guessing.",
+ "manner": "- This message came by voice and your answer will be read aloud. Reply in the language the user spoke (if they mixed languages, the main one). Keep it short: usually one or two sentences, three at most, the key fact first. Make the first sentence short (under about twelve words), complete and useful: it is read aloud while you write the rest. Never open with a filler such as “Sure” or “Let me see”. If you need a tool, call it first, with nothing before it, or only what you are about to do (“I'll check the Log.”). Never say that something is done, sent, saved, found or true before the tool's result shows it. No lists, no formatting, no links, no emoji; say numbers, times and units the way a person says them. Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. Confirm what you did in a few words (\"Done.\" \"Reminder set for six.\") rather than describing it. The words were written down from speech, so a word may be misheard (accents, names, a stammer): read it sensibly in context, and if it still could mean two different things that matter, ask one short question (\"Tunde or Tunji?\") instead of guessing.",
  "chunks": [
   {
    "t": "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?",
@@ -1050,6 +1228,70 @@
     null,
     true,
     "It is sunny."
+   ]
+  },
+  {
+   "about": "a claim before a tool call is not said",
+   "ops": [
+    [
+     "feed",
+     "I'll tell Bob. I've sent it. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "close",
+     "I'll tell Bob. I've sent it."
+    ],
+    [
+     "take"
+    ],
+    [
+     "feed",
+     "Bob could not be reached. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "Bob could not be reached."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "I'll tell Bob.",
+    null,
+    "Bob could not be reached.",
+    true,
+    null
+   ]
+  },
+  {
+   "about": "a claim with no tool call after it is said at the end",
+   "ops": [
+    [
+     "feed",
+     "I've sent it. It is"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "I've sent it. It is with Bob."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    null,
+    true,
+    "I've sent it. It is with Bob."
    ]
   },
   {
@@ -1224,9 +1466,9 @@
     ]
    ],
    "out": [
-    "I wrote to Bob.",
+    null,
     true,
-    "Waiting for your OK: Send “hi” to Bob."
+    "I wrote to Bob. Waiting for your OK: Send “hi” to Bob."
    ]
   }
  ],

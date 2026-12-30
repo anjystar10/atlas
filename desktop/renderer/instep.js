@@ -9,6 +9,7 @@
 import { plainSpoken, plainReply, TOOL_START } from './plain.js';
 import { chunks, sentences, sentenceEnds } from './speech.js';
 import { strongPauses } from './pauses.js';
+import { claims } from './claims.js';
 
 /** Said before an answer that replaces one he has already heard part of (the AI dropped out, or the words changed). */
 export const AGAIN = 'Let me start again.';
@@ -45,7 +46,7 @@ export function settled(raw, { clean = plainSpoken, from = [] } = {}) {
   const out = from.slice(); const t = String(raw || ''); const start = out.length ? out[out.length - 1].raw : 0; let was = start;
   for (const end of sentenceEnds(t)) {
     if (end <= start) continue;
-    if (/[?？؟]/.test(t.slice(was, end))) return out;
+    if (/[?？؟]/.test(t.slice(was, end)) || claims(t.slice(was, end))) return out;   // (nor a word that something was done, before it's known: claims.js)
     was = end;
     const s = steady(t.slice(0, end), t[end] === '\n' ? '\n' : ' ', clean);
     if (s && (!out.length || s.length > out[out.length - 1].say)) out.push({ raw: end, say: s.length, text: s });
@@ -53,6 +54,21 @@ export function settled(raw, { clean = plainSpoken, from = [] } = {}) {
   return out;
 }
 
+/**
+ * What of an answer still being written may be on screen before its turn is over: its finished sentences and lines, up to the
+ * first that says something was done or found. An unfinished one isn't shown: how it ends may make it such a claim.
+ */
+export function seenEarly(raw) {
+  const t = String(raw || ''); let was = 0;
+  for (const end of sentenceEnds(t)) { if (claims(t.slice(was, end))) break; was = end; }
+  return showable(t.slice(0, was));
+}
+/** The words before a tool call, without a claim and what follows it. */
+export function beforeTool(text) {
+  const t = String(text || ''); let was = 0;
+  for (const end of [...sentenceEnds(t), t.length]) { if (claims(t.slice(was, end))) return t.slice(0, was).trimEnd(); was = end; }
+  return t;
+}
 /** What may be shown of an answer still being written: never half a tool call, an id, a token, or the AI's thinking. */
 export function showable(raw) {
   let t = String(raw || '');
@@ -98,7 +114,7 @@ export class Script {
     this.held = true; return false;   // it reads differently now: nothing more until the whole answer is known
   }
   close(raw) {
-    const all = sentences(this.clean(raw)), q = all.findIndex((s) => /[?？؟]/.test(s));
+    const all = sentences(this.clean(raw)), q = all.findIndex((s) => /[?？؟]/.test(s) || claims(s));
     if (!this.held) this.#put((q < 0 ? all : all.slice(0, q)).join(' '), true);
     const said = this.line.slice(this.done.length).trim();
     this.before = said; this.done = this.line; this.redo = false; this.marks = []; this.held = false;
