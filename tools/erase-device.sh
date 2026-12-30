@@ -31,7 +31,7 @@ press() { # theme: through the page inside a test, with Cancel in the countdown
 }
 pin() { adb shell input text 1234; adb shell input keyevent 66; }
 top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity | tr -d '\r'; }
-tap() { local x y; read -r _ _ x y < <(grep "AT $2 " "$OUT/at-$1.txt" | tail -1); [ -n "${y:-}" ] || { echo "FAIL no place for $2"; bad=1; return; }; adb shell input tap "$x" "$y"; }
+tap() { local x y; read -r _ _ x y < <(grep "AT $2 " "$OUT/at-$1.txt" | tail -1); [ -n "${y:-}" ] || { echo "FAIL no place for $2"; bad=1; return; }; adb emu event mouse "$x" "$y" 0 1 > /dev/null; sleep 0.15; adb emu event mouse "$x" "$y" 0 0 > /dev/null; }   # the emulator's own touch screen: a made tap says no yes (R32)
 down() { for i in $(seq "$1"); do adb shell input swipe 160 520 160 120 120; done; sleep 2; }
 through() { # theme, tick (1: also his saved pictures): the same from outside, as his finger, and for real
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es tab me > /dev/null; sleep 5; down 45; tap "$1" me; sleep 11; down 8

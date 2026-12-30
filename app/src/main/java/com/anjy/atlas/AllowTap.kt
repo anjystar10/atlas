@@ -56,6 +56,7 @@ object AllowTap {
     private val touches = Touches()
     /** Every touch in Atlas's windows, before any button gets it (OwnScreen's windows, and the floating panel). */
     fun heard(e: MotionEvent) {
+        RealHand.heard(e)
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) touches.up(SystemClock.uptimeMillis())
         else if (e.actionMasked == MotionEvent.ACTION_DOWN) touches.down(e.rawX, e.rawY, e.downTime, SystemClock.uptimeMillis(), 48 * android.content.res.Resources.getSystem().displayMetrics.density)
     }
@@ -91,10 +92,13 @@ object AllowTap {
             }
         })
         if (v.isAttachedToWindow) start()
-        v.isClickable = true
+        v.isClickable = true; RealHand.needs(v)
         v.setOnClickListener {
             look(); val (down, second) = touches.of(SystemClock.uptimeMillis())
-            if (rule.counts(down, second)) { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); yes() }
+            if (rule.counts(down, second)) {
+                // and only from his own hand (RealHand); a fingerprint takes a moment, so the request must still be the same after it
+                val asked = request(); RealHand.yes(it) { if (request() == asked) { it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); yes() } }
+            }
             else if (!second) android.widget.Toast.makeText(it.context, TOO_SOON, android.widget.Toast.LENGTH_LONG).show()   // (after a double tap the first tap's own answer is on screen)
         }
         return v
@@ -112,11 +116,4 @@ object AllowTap {
             c = p
         }
     }
-
-    private var pressed = 0L
-    /**
-     * A button on one of Atlas's notifications was pressed: is it too soon after another? Answering one moves the next one's
-     * buttons up in the shade, and Atlas can't see where those are.
-     */
-    @Synchronized fun again(now: Long = SystemClock.uptimeMillis()): Boolean { val soon = pressed != 0L && now - pressed < SETTLE_MS; pressed = now; return soon }
 }

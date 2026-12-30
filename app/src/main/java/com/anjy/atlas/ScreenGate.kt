@@ -39,9 +39,9 @@ object ScreenGate {
     private const val SESSION_MS = 60_000L   // a heads-up covers screen work until it's been quiet this long
     private const val END_AFTER_MS = 25_000L // when nothing has touched the screen this long, Atlas hands it back
     private const val CH = "atlas_screen"
-    private const val EXTRA_ASK = "ask"
+    internal const val EXTRA_ASK = "ask"
     private const val ACTION_STOP = "com.anjy.atlas.SCREEN_STOP"
-    private const val ACTION_OK = "com.anjy.atlas.SCREEN_OK"
+    internal const val ACTION_OK = "com.anjy.atlas.SCREEN_OK"
     private const val ACTION_NO = "com.anjy.atlas.SCREEN_NO"
 
     @Volatile private var lastTouch = 0L
@@ -151,7 +151,8 @@ object ScreenGate {
         answer?.second?.complete(false); answer = ask to d   // a card's Go Ahead answers its own question only
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Atlas using the screen", NotificationManager.IMPORTANCE_HIGH))
-        fun pi(action: String) = Notices.button(app, Notices.TapEach.SCREEN_ANSWER, ask, Intent(app, ScreenReceiver::class.java).setAction(action).putExtra(EXTRA_ASK, ask))
+        asked = text
+        fun pi(action: String) = Intent(app, ScreenReceiver::class.java).setAction(action).putExtra(EXTRA_ASK, ask).let { i -> AnswerActivity.orNow(app, ask, i) { Notices.button(app, Notices.TapEach.SCREEN_ANSWER, ask, i) } }
         val n = Notification.Builder(app, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("Atlas needs your screen").setContentText(text)
             .addAction(Notification.Action.Builder(null, "Go Ahead", pi(ACTION_OK)).build())
             .addAction(Notification.Action.Builder(null, "Not Now", pi(ACTION_NO)).build())
@@ -161,15 +162,16 @@ object ScreenGate {
     }
 
     internal fun onReceive(ctx: Context, action: String?, ask: String?) {
-        val again = AllowTap.again()
-        when (action) {
-            ACTION_OK -> if (!again && !OwnScreen.buttonsShut()) answered(ask, true)
+        when (action) {   // (its yes, ACTION_OK, is only given on AnswerActivity: R32)
             ACTION_NO -> answered(ask, false)
             ACTION_STOP -> { stops.stop(owner); end(ctx.applicationContext, putBack = false) }
         }
     }
 
-    private fun answered(ask: String?, ok: Boolean) { answer?.let { (of, d) -> if (of == ask) { d.complete(ok); answer = null } } }
+    @Volatile private var asked = ""
+    /** What question [ask] says, while it waits. */
+    internal fun asks(ask: String?): String? = asked.takeIf { ask != null && answer?.first == ask }
+    internal fun answered(ask: String?, ok: Boolean) { answer?.let { (of, d) -> if (of == ask) { d.complete(ok); answer = null } } }
 
     // ---------------------------------------------------------------- the banner
 

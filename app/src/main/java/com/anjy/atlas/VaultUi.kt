@@ -48,7 +48,7 @@ private fun MainActivity.vaultEdit(old: Vault.Entry?) {
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
         col.add(row, 14)
     }
-    sheet(null, if (old == null) "Add a Sign-in" else "Edit ${old.name}", null, content = col, primaryLabel = "Save", onPrimary = {
+    sheet(null, if (old == null) "Add a Sign-in" else "Edit ${old.name}", null, content = col, wider = true, primaryLabel = "Save", onPrimary = {
         when {
             name.isBlank() || Vault.siteOf(site).isBlank() || pass.isEmpty() -> { keepSheet = true; showBanner("A name, a site and a password are needed.", MISS) }
             else -> {
