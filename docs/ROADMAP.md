@@ -574,6 +574,8 @@ built.
   - **It never widens what Atlas may do alone:** what asks today still asks, approvals stay his own hand, and Atlas can't press its own yes buttons.
   - First a pitch in pictures, then his pick (his rule: pitch the UI before building). One list of actions, written once in the Rust core, for the
     voice, the chat, the buttons and both devices.
+- [ ] **The floating orb can be put away from the orb itself** (King Anjy, 2026-12-30: it "won't go away"): right-click on the PC, a long press on the phone,
+  then Hide. On the PC today only Me → Atlas On Screen, or asking Atlas, does it.
 - [ ] **Search settings, and Atlas changes its own settings when asked** (King Anjy, 2026-12-30: "very important"). The first part of "Inside Atlas" above, on both devices.
   - **Search:** a box at the top of Me. Everyday words find a setting ("dark" finds Theme) and open it at its place.
   - **By asking:** "turn on Hey Atlas", "open my trading settings", "which settings are off?". Atlas changes it, says what it changed, and offers Undo.
