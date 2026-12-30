@@ -30,7 +30,7 @@ internal fun MainActivity.linkCard(): View {
         c.add(switchRow(null, "Let ${p.name} Control This Phone", Remote.allows(p.device), wider = true) { on -> Remote.setAllowed(p.device, on); showBanner(if (on) "Allowed" else "Not allowed any more") }, 10)
     }
     if (!Remote.canCapture()) c.add(text("For your laptop to see and drive this phone, turn on Phone Control in Me.", 13f, WARM), 8)
-    c.add(switchRow(null, "Reachable From Your Laptop", Link.reachable(this)) { on -> Link.setReachable(applicationContext, on); render(keepScroll = true) }, 14)
+    c.add(switchRow(null, "Reachable From Your Laptop", Link.reachable(this), wider = true) { on -> Link.setReachable(applicationContext, on); render(keepScroll = true) }, 14)
     c.add(text("On: your laptop can reach this phone even with Atlas closed (a quiet notification stays). Off: only while Atlas is open. Uses a little battery.", 13f, MUTED), 4)
     val who = Remote.who()
     if (who.isNotEmpty()) {

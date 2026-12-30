@@ -69,6 +69,13 @@ app.whenReady().then(async () => {
     console.log('ok: a plain control needs his hand, ' + where);
   }
   assert.deepEqual(bad, [], 'the keyboard was put there by something else'); await js("document.querySelectorAll('.overlay').forEach((o) => o.remove()), 0");
+  // a list to choose from: Windows shows it in a window of its own
+  await js("import('./brain.js').then((b) => { b.ui.confirm('A box', 'Made up', 'OK'); }), 0"); await sleep(1200);
+  await js("window.__c = 0; { const s = document.createElement('select'); s.id = 'pick'; s.style.cssText = 'display:block;width:200px;height:30px;font-size:16px'; for (const t of ['one', 'two', 'three', 'four']) s.add(new Option(t, t)); s.onchange = () => { window.__c++; }; document.querySelector('.overlay .sheet').prepend(s); }, 0"); await sleep(400);
+  const choose = async () => { await press('made', 'click', { on: '#pick' }); await sleep(700); const p = await at('#pick'); await out({ how: 'made', what: 'click', x: p.x, y: p.y + Math.round(60 * f) }); await sleep(700); return js("[window.__c, document.querySelector('#pick').value]"); };
+  H.standIn = HAND; await sleep(1100); const picked = await choose(); assert.equal(picked[0], 1, 'his choice from a list: ' + picked); console.log('ok: his choice from a list counts (' + picked[1] + ')');
+  H.standIn = null; await sleep(1200); await press('made', 'click', { on: '#pick' }); await sleep(500); await js("document.querySelector('#pick').blur(), 0"); assert.equal((await js('window.__c')), 1, 'a made choice');
+  await js("document.querySelectorAll('.overlay').forEach((o) => o.remove()), 0"); await sleep(1200);
   // 3. a yes typed in the chat
   const typed = async (what) => { await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(500); await js("document.querySelectorAll('.overlay').forEach((o) => o.remove()), document.querySelector('#ask').value = '', 0"); await press('made', 'click', { on: '#ask' }); await out({ how: what, what: 'yes' }); await sleep(900); return js("Promise.all([import('./aware.js'), import('./store.js')]).then(([a, s]) => ({ yes: a.consent().yes, said: s.db.chat.filter((m) => m.user).length }))"); };
   H.standIn = null; const a = await typed('made'); assert.deepEqual(a, { yes: false, said: 1 }, 'the message goes, its yes does not count'); await sleep(1200);

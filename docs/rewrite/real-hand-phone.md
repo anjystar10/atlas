@@ -24,7 +24,8 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 - **Every Allow** (`AllowTap.guard`), and the yes of every pop-up that also has a no.
 - **Whatever lets Atlas, or another device, do more from now on** (`RealHand.guard`, `wider = true`): a freer level, "Let … Control This
   Phone", sharing keys, linking a device, a new connection or AI service, "Never Ask", trading accounts and limits, a sign-in that's allowed
-  without asking, more budget for a bot. Turning any of them down or off needs nothing.
+  without asking, more budget for a bot, what a bot may do without asking or
+  touch at all, and what starts it by itself. Turning any of them down or off needs nothing.
 - **A yes typed in the chat**: if another app put the words in, or pressed Send, the message still goes but approves nothing.
 
 ## What changed on 2026-12-30
@@ -34,7 +35,9 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 2. **Settings that let Atlas do more weren't covered**, only single requests were. The list above is.
 3. **A finger that slips a little off a button**, which Android allows, was taken for a made press, and Atlas would have asked for his PIN.
 4. A pop-up's yes checked touches but not keys.
-5. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
+5. **An independent review** found two more: a chat bubble or screen dimmer anywhere over Atlas would have blocked every yes (now only one right
+   under his finger does), and bots' own permissions, access and triggers weren't covered.
+6. The app's own tests couldn't load the check (one of Android's objects doesn't exist without a phone), and four older tests still
    looked for the words from before it.
 
 ## What is still possible

@@ -33,6 +33,7 @@ when a new one appears.
 ## What still works, and what doesn't
 
 - As before: his linked phone, spoken yeses, Windows Hello.
+- **In a typed yes, only keys and Ctrl+V count.** Text dropped in, a spelling suggestion or another app's paste menu makes it approve nothing: empty the box and type it.
 - **Refused, with a message:** Windows dictation and the emoji panel in a typed yes, on-screen and touch keyboards typing a yes, remote-control programs, Remote Desktop, "Control PC"
   from the phone pressing Atlas's buttons, tools that remap a mouse button or key. He answers on the phone or by voice.
 - **Screen readers:** the reader's own "press this" command is refused. Tab to the button and press Space.

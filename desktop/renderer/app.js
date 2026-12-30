@@ -111,7 +111,7 @@ function render(keepScroll, keepInputs) {
   page.innerHTML = ''; page.classList.toggle('home', tab === 'home');
   page.toggleAttribute('data-free', ['home', 'atlas', 'log'].includes(tab));   // elsewhere (Bots, Me) he decides what Atlas may do: only his own hand (realhand.js)
   if (tab === 'home') renderHome(page); else if (tab === 'atlas') renderAtlas(page); else if (tab === 'log') renderLog(page); else if (tab === 'bots') renderBots(page); else renderMe(page);
-  if (at) page.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+  if (at) host.hand.own(() => page.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus({ preventScroll: true }), true);   // (the same button for the same request: data-at names both)
   $('#composer').style.display = tab === 'atlas' || tab === 'home' ? '' : 'none';
   for (const k of kept) {
     const el = page.querySelector('#' + CSS.escape(k.id)); if (!el) continue;
