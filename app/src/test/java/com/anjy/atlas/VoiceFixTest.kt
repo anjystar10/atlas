@@ -69,7 +69,9 @@ class VoiceFixTest {
         assertEquals(VoiceRules.Quiet.MISSING, VoiceRules.quiet(false, false)); assertEquals(VoiceRules.Quiet.ENGLISH, VoiceRules.quiet(false, true)); assertEquals(VoiceRules.Quiet.FAILED, VoiceRules.quiet(true, true))
         assertTrue(VoiceRules.quietNote(VoiceRules.Quiet.MISSING, null, unfit = "This phone's processor is too old for voices that run on the phone.").let { "too old" in it && "downloaded" !in it })
         for (c in f.getJSONArray("times").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) {
-            val x = c.getJSONObject("t"); if (!x.has("sound")) continue; fun g(k: String) = x.getLong(k); val spoke = x.has("closed"); val from = if (spoke) g("words") else g("end")
+            val x = c.getJSONObject("t"); if (!x.has("sound")) continue
+            fun g(k: String) = x.getLong(k)
+            val spoke = x.has("closed"); val from = if (spoke) g("words") else g("end")
             assertEquals(c.getString("line"), VoiceTimes.line(if (spoke) g("closed") - g("end") else -1, if (spoke) g("words") - g("closed") else -1, g("ai") - from, g("sentence") - g("ai"), g("sound") - g("sentence"), g("gap"), if (x.has("think")) g("ai") - g("think") else 0))
         }
     }
