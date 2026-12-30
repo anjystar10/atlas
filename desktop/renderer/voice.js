@@ -249,14 +249,14 @@ export function speakLive(onDone, { spoken = false } = {}) {
       if (out.has(e) || e === skip) continue;   // it failed in this reply: the others say the rest
       const t0 = Date.now(); if (!HERE.has(e)) times.requests++;
       try {
-        const sound = await soundOf(e, p.text, before, after, script.ended && !script.left && !small.length);
+        const sound = await soundOf(e, p.text, before, after, script.ended && !script.left && !small.length, p);
         if (!live() || p.dropped) { sound.stop(); break; }
         pastMs.set(e, { ms: Date.now() - t0, chars: sound.whole ? p.text.length : 0 }); state.engines[e] = `worked ${stamp()}`; return { sound, used: e };
       } catch (err) {
         if (!live() || p.dropped) break; error = err;
         if (e === 'device') { out.add(e); small = []; script.back(p.to); if (!/only speaks English/.test(err.message)) restDevice(); }
         else { out.add(e); if ([400, 404, 410].includes(err.code)) resting.set(e, Date.now() + REST_MS); }
-        if (p === now && next) { script.back(next.from); next.dropped = true; next.got.then((g) => { if (g.sound) g.sound.stop(); }); next = null; }   // the same voice says the rest, not one piece each
+        if (p === now && next) { script.back(next.from); next.dropped = true; if (next.stop) next.stop(); next.got.then((g) => { if (g.sound) g.sound.stop(); }); next = null; }   // the same voice says the rest, not one piece each
         state.lastProblem = `${engineName(e)}: ${err.message || String(err)}`; state.engines[e] = `failed ${stamp()}: ${err.message || String(err)}`;
       }
     }
@@ -277,7 +277,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
   /** Takes back what was handed over but isn't heard yet; answers how much was. */
   function drop() {
     const heard = now && now.playing ? now.to : now ? now.from : next ? next.from : small.length ? small[0].from : script.taken;
-    for (const p of [next, now && !now.playing ? now : null]) if (p) { p.dropped = true; p.got.then((g) => { if (g.sound) g.sound.stop(); }); }
+    for (const p of [next, now && !now.playing ? now : null]) if (p) { p.dropped = true; if (p.stop) p.stop(); p.got.then((g) => { if (g.sound) g.sound.stop(); }); }
     next = null; small = []; return heard;
   }
   const finish = () => { if (!live()) return; rest(); state.busy = false; state.speaking = false; if (times.sound) keepTimes(times); onDone && onDone(); };
@@ -334,14 +334,14 @@ function play(clip, mine, eng, began = () => {}) {
   });
 }
 /** One piece from [eng], ready to play: { play(began), stop(), left(total ms) }. In parts where the service can, so it starts with the first of them. */
-async function soundOf(eng, text, before, after, last) {
+async function soundOf(eng, text, before, after, last, p = {}) {
   const mine = gen;
   if (inParts(eng)) {
     const c = new Clip({ rate: 24000, finish: finishOn() ? new FinishLive(24000, undefined, eng) : null });
-    const v = current(eng);
-    (eng === 'elevenlabs' ? elevenSpeech(text, before, after, (b) => c.add(b)) : geminiSpeech(text, v, (b) => c.add(b))).then(() => c.end(), (e) => c.fail(e));
+    const v = current(eng), add = (b) => c.add(b), end = () => { if (add.stop) add.stop(); }; p.stop = end;   // taken back: its request ends too
+    (eng === 'elevenlabs' ? elevenSpeech(text, before, after, add) : geminiSpeech(text, v, add)).then(() => c.end(), (e) => c.fail(e));
     try { await c.ready; } catch (e) { throw /^sent no audio/.test(e.message) ? new Error(`${engineName(eng)} sent no audio`) : e; }
-    return { stop: () => c.stop(), left: (total) => 1000 * (c.over ? c.left : Math.max(c.left, total / 1000 - c.played)),
+    return { stop: () => { end(); c.stop(); }, left: (total) => 1000 * (c.over ? c.left : Math.max(c.left, total / 1000 - c.played)),
       play: async (began) => { clipNow = c; c.onstart = began; const r = await c.play(); if (clipNow === c) clipNow = null; return { ...r, gap: Math.round(c.late * 1000) }; } };
   }
   const url = await speechClip(eng, text, before, last ? '' : after || ' ');
@@ -400,13 +400,13 @@ function elevenError(r, key) {
 }
 /** A speech request whose sound is read as it comes; hush ends it. Nothing for this long: the next voice takes over. */
 const START_MS = 12_000, IDLE_MS = 8_000;
-async function speechParts(url, opts, onPart) {
-  let id = null;
+async function speechParts(url, opts, onPart, onPcm) {
+  let id = null; onPcm.stop = () => { if (calls.has(id)) host.streamStop(id); };
   try { return await host.stream(url, { ...opts, timeout: START_MS, idle: IDLE_MS }, onPart, (n) => { id = n; calls.add(n); }); } finally { calls.delete(id); }
 }
 async function elevenPost(key, url, body, binary, onPart = null) {
   const opts = { method: 'POST', binary, headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const r = onPart ? await speechParts(url, opts, onPart) : await host.fetch(url, { ...opts, timeout: 90000 });
+  const r = onPart ? await speechParts(url, opts, onPart, onPart) : await host.fetch(url, { ...opts, timeout: 90000 });
   if (!r.ok) { if (binary && !r.text && r.base64) try { r.text = atob(r.base64); } catch {} throw elevenError(r, key); }
   return r;
 }
@@ -498,7 +498,7 @@ async function geminiCall(key, text, voice, style, onPcm = null) {
     // "stream": true sends step.delta events with raw 16-bit sound at 24 kHz (Google's speech guide, December 2026)
     let error = null, any = false;
     const events = sse((o) => { if (!o) return; if (o.error) error = error || o.error; else if (o.event_type === 'step.delta' && o.delta && o.delta.type === 'audio' && o.delta.data) { const b = bytesOf(o.delta.data); any = true; onPcm(wavData(b).pcm); } });
-    const r = await speechParts('https://generativelanguage.googleapis.com/v1beta/interactions', { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, stream: true }) }, events.part);
+    const r = await speechParts('https://generativelanguage.googleapis.com/v1beta/interactions', { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, stream: true }) }, events.part, onPcm);
     events.end();
     return error ? { ok: false, status: errorCode(error), text: JSON.stringify({ error }), any } : { ...r, any };
   }

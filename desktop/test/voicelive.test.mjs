@@ -20,7 +20,8 @@ test('the first sound comes with the first sentence, not after the whole answer'
 });
 
 // ---- halfway: nothing said twice, nothing dropped, nothing after Stop
-const said = () => bare([...world.asked.map((a) => a.text)].join(' '));
+/** What was said: every piece asked for, but those taken back before a sound of them came. */
+const said = () => bare([...world.asked.filter((a) => !a.cut).map((a) => a.text)].join(' '));
 const A = 'It is five o’clock now. ', B = 'The shop is open until eight tonight, so there is time. ', C = 'I would take the umbrella with me.';
 const silentAfter = (at) => world.heard.every((h) => h.to <= at + 1 || h.to <= h.from);
 

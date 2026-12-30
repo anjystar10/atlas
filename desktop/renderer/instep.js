@@ -122,7 +122,7 @@ export class Script {
     this.taken += /^[\s.,;:!?]*/.exec(this.line.slice(this.taken))[0].length;   // a full stop a line's end added after what was already said
     const lead = this.line.slice(this.taken), full = chunks(lead, limit, rest)[0];
     // a voice that sends nothing until all of it is made: a very long first sentence is cut here too
-    const cut = whole && !this.taken && full.length > CLAUSE_AFTER && sentences(full).length === 1 ? strongPauses(full).filter((n) => n <= CLAUSE_AFTER).pop() : 0;
+    const cut = whole && !this.taken && full.length > CLAUSE_AFTER && sentences(full).length === 1 ? strongPauses(full).find((n) => n <= CLAUSE_AFTER) : 0;
     const text = cut ? full.slice(0, cut).trim() : full;
     const from = this.taken + lead.indexOf(text); this.taken = from + text.length;
     return { text, from, to: this.taken, last: this.ended && !this.left };

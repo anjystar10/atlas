@@ -246,7 +246,7 @@ function* cut(text, first = 60, rest = 160) {
     // this PC makes about 55 characters a second, so a long one after it would keep him waiting for a second or two
     let at = (out.length ? ends.findLast(fits) : ends.find((n) => n >= 6 && can(n, MOST))) ?? -1;
     if (!out.length && at > 0 && at < 25) at = ends.find((n) => n > at && fits(n)) ?? at;
-    if (!out.length && (at < 0 ? whole > LONG_SENTENCE : at > LONG_SENTENCE && upTo === at)) at = strong.findLast((n) => n <= LONG_SENTENCE && can(n, MOST)) ?? at;
+    if (!out.length && (at < 0 ? whole > LONG_SENTENCE : at > LONG_SENTENCE && upTo === at)) at = strong.find((n) => n <= LONG_SENTENCE && can(n, MOST)) ?? at;
     if (at < 0 && whole <= Math.max(limit, MOST) && !strong.some(fits) && !ends.some((n) => n < left.length)) { yield push(left); break; }
     if (at < 0) at = strong.findLast(fits) ?? ends.find((n) => can(n, MOST)) ?? strong.findLast((n) => can(n, MOST)) ?? -1;
     if (at < 0 && whole <= MOST) { yield push(left); break; }

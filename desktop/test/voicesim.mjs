@@ -12,7 +12,10 @@ globalThis.clearTimeout = (id) => { timers.delete(id); };
 globalThis.setInterval = () => 0; globalThis.clearInterval = () => {};
 Date.now = () => now; performance.now = () => now - 1_800_000_000_000;
 export const clock = { get now() { return now; } };
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => real.setImmediate(r)); };
+// a key's fingerprint is worked out in another thread: the clock stands still until it's done
+let hashing = 0; const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = async (...a) => { hashing++; try { return await digest(...a); } finally { hashing--; } };
+const settle = async () => { for (let i = 0; i < 6 || hashing; i++) await new Promise((r) => real.setImmediate(r)); };
 /** Runs until [p] is done (or [until] ms have passed). */
 export async function runTo(p, until = Infinity) {
   let done = false, out, err; p.then((v) => { done = true; out = v; }, (e) => { done = true; err = e; });
@@ -69,9 +72,9 @@ async function speechWhole(text) {
 async function speechParts(text, send, stopped) {
   const s = world.speech, k = world.asked.push({ at: now, text }) - 1, why = s.fail && s.fail(k, text);
   if (why) { await sleep(300); return { status: why, ok: false, text: JSON.stringify({ error: { message: 'no' } }) }; }
-  const pcm = pcmOf(text), step = 9600; await sleep(s.first);
+  const pcm = pcmOf(text), step = 9600; await sleep(s.first); world.asked[k].got = now;
   for (let i = 0; i < pcm.length; i += step) {
-    if (stopped()) return { status: 0, ok: false, error: 'stopped' };
+    if (stopped()) { world.asked[k].cut = true; return { status: 0, ok: false, error: 'stopped' }; }
     if (s.dieAfter && k === (s.dieOn || 0) && i / 48000 >= s.dieAfter) return { status: 0, ok: false, error: 'ECONNRESET' };
     await sleep(step / 48 / s.speed); send(pcm.slice(i, i + step));
   }
