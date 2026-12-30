@@ -196,7 +196,7 @@ object Voice {
             times?.words(); written = raw
             (speaker ?: run {
                 val m = InStep.settled(raw, clause = true).lastOrNull() ?: return
-                start(voiceFor(m.text) ?: return)   // no voice at all: that is said once, when the reply is whole
+                start(voiceFor(m.text) ?: run { mute = true; return })   // no voice at all: that is said once, when the reply is whole
             }).feed(raw)
         }
         @Synchronized fun close(raw: String) {
@@ -217,7 +217,7 @@ object Voice {
             if (speaker == null) {
                 if (say.isEmpty()) { hush(); done?.let { main.post(it) }; return }
                 val e = voiceFor(say)
-                if (e == null) { hush(); synchronized(Voice) { mine = ++gen; now = this }; noteSilent(app, silence(say, null)); later { over() }; return }
+                if (e == null) { mute = true; hush(); synchronized(Voice) { mine = ++gen; now = this }; noteSilent(app, silence(say, null)); later { over() }; return }
                 start(e)
             }
             speaker!!.end(text)
@@ -228,11 +228,11 @@ object Voice {
         internal fun cut() { dead = true; main.post { Conversation.voiceMoved() }; speaker?.stop(); letGo() }
         // ---- the words on screen, in step with the voice
 
-        @Volatile private var written = ""; @Volatile private var whole = false; @Volatile private var done = false
+        @Volatile private var written = ""; @Volatile private var whole = false; @Volatile private var done = false; @Volatile private var mute = false
         private var waitedFrom = 0L; private var before: Pair<Int, String>? = null
         /** [text], the reply on screen, as far as the voice has got. All of it once the voice is over, or silenced, or too long in coming. Main thread. */
         fun shown(text: String): String {
-            if (dead || done || text.isEmpty()) return text
+            if (dead || done || (mute && speaker == null) || text.isEmpty()) return text   // (nothing will be heard: the words don't wait for it)
             val at = speaker?.written()
             if (at == null) {
                 val now = System.nanoTime() / 1_000_000; if (waitedFrom == 0L) { waitedFrom = now; main.postDelayed({ Conversation.voiceMoved() }, HOLD_MS + 20) }
