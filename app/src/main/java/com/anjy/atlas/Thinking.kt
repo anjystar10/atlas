@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
 object Thinking {
     /** What to add to a request for the least thinking, or null when this service hasn't said how: an address we don't know gets no field it may not know. */
     fun least(base: String, model: String): JSONObject? {
-        val host = try { URI(base).host?.lowercase() } catch (_: Exception) { null } ?: return null
+        val host = host(base)
         return when {
             // openrouter.ai/docs: "effort": "none" disables reasoning entirely; a model that must think refuses it
             host == "openrouter.ai" -> JSONObject().put("reasoning", JSONObject().put("effort", "none"))
@@ -24,13 +24,15 @@ object Thinking {
         }
     }
 
+    private fun host(base: String) = try { URI(base).takeIf { it.scheme.equals("https", true) }?.host?.lowercase() } catch (_: Exception) { null } ?: ""
+
     // ---- what each model turned out to be like, kept (names of models only)
     private const val KEY = "thinking_models"
     private val known = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var loaded = false
     private fun load(ctx: Context) { if (!loaded) { Store.getString(ctx, KEY)?.split('\n')?.filter { it.isNotEmpty() }?.let { known.addAll(it) }; loaded = true } }
     private fun note(ctx: Context, what: String) { if (known.add(what)) Store.putString(ctx, KEY, known.toList().takeLast(60).joinToString("\n")) }
-    private fun name(base: String, model: String) = base.trimEnd('/').lowercase() + " " + model.trim()
+    internal fun name(base: String, model: String) = host(base) + "|" + model.trim()
 
     /** Sets [s] up for one request: [spoken] asks for the least thinking, unless this model refused that before. */
     fun prepare(ctx: Context, s: Providers.Session, spoken: Boolean) {

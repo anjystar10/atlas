@@ -148,7 +148,7 @@ class SpeakStreamTest {
         assertEquals("1300,600,900,200,700,100,120,2,0", r.numbers())
         assertTrue(VoiceTimes.line(r.numbers())!!.startsWith("Last spoken reply: Atlas began 3.8 s after you stopped talking (making sure you'd finished 1.3 s, writing it down 0.6 s,"))
         t = 1000; val th = VoiceTimes.Round(-1, -1, 1000) { t }; t = 1500; th.thinking(); t = 2000; th.thinking(); t = 5500; th.words(); th.sentence(); th.asked(); th.thinking(); t = 6000; th.audio(); th.sound()
-        assertEquals("-1,-1,4500,0,500,0,0,1,4000", th.numbers()); assertTrue(VoiceTimes.line(th.numbers())!!.endsWith(" 4.0 s of the AI's part was thinking."))
+        assertEquals("-1,-1,4500,0,500,0,0,1,4000", th.numbers()); assertTrue(VoiceTimes.line(th.numbers())!!.contains("the AI's first words 4.5 s (4.0 s of it thinking), its"))
         assertNull(VoiceTimes.line("")); assertNull(VoiceTimes.line("x,1"))
     }
 

@@ -83,6 +83,19 @@ class SseTest {
         run(true, oa("""{"content":"It is five."}""")).let { assertEquals("this time it didn't think", "It is five.", it.third.first) }
         assertEquals("a < b", Thinking.answer("a < b", over = false)); assertEquals("a ", Thinking.answer("a <th", over = false)); assertEquals("a <b", Thinking.answer("a <b", over = false))
     }
+    private val shared by lazy {
+        var dir: java.io.File? = java.io.File(".").absoluteFile
+        while (dir != null && !java.io.File(dir, "tools/voice-stream.json").exists()) dir = dir.parentFile
+        JSONObject(java.io.File(dir!!, "tools/voice-stream.json").readText()).getJSONObject("thinking")
+    }
+    private fun JSONArray.items() = (0 until length()).map { getJSONObject(it) }
+    @Test fun thinkingAsOnThePc() {
+        for (c in shared.getJSONArray("ask").items()) { assertEquals(c.toString(), if (c.isNull("add")) null else c.getJSONObject("add").toString(), Thinking.least(c.getString("base"), c.getString("model"))?.toString()); assertEquals(c.getString("id"), Thinking.name(c.getString("base"), c.getString("model"))) }
+        for (c in shared.getJSONArray("streams").items()) Server(1, SSE to c.getJSONArray("chunks").items().map { ev(it.toString()) }).use { s ->
+            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val seen = JSONArray(); var thought = false; o.onText = { seen.put(it) }; o.onThinking = { thought = true }
+            assertEquals(c.getString("about"), c.getString("answer"), o.call("sys").text); assertEquals(c.getJSONArray("text").toString(), seen.toString()); assertEquals(c.getBoolean("thought"), thought) }
+        for (c in shared.getJSONArray("inText").items()) assertEquals(Plain.reply(c.getString("answer")), Plain.reply(Thinking.answer(c.getString("t"))))
+    }
     @Test fun leastThinkingOnlyWhereItIsDocumented() {
         assertEquals("""{"reasoning":{"effort":"none"}}""", Thinking.least("https://openrouter.ai/api/v1", "nvidia/nemotron-3-ultra-550b-a55b").toString())
         assertEquals("""{"chat_template_kwargs":{"enable_thinking":false}}""", Thinking.least("https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-ultra-550b-a55b").toString())
