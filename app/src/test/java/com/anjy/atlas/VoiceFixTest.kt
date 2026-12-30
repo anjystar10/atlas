@@ -66,7 +66,7 @@ class VoiceFixTest {
         assertEquals(d.getJSONObject("offer").getString("title"), VoiceRules.DANIEL_OFFER); assertEquals(d.getJSONObject("offer").getString("body"), VoiceRules.DANIEL_ABOUT)
         for (c in d.getJSONArray("quiet").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) assertEquals(c.getString("line"), VoiceRules.quietNote(VoiceRules.Quiet.valueOf(c.getString("why").uppercase()), c.getString("problem"), c.getBoolean("some")))
         for (c in d.getJSONArray("spoke").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) assertEquals(c.getString("line"), VoiceRules.fallbackNote(if (c.isNull("problem")) null else c.getString("problem")))
-        assertEquals(VoiceRules.Quiet.MISSING, VoiceRules.quiet(false, false)); assertEquals(VoiceRules.Quiet.ENGLISH, VoiceRules.quiet(false, true)); assertEquals(VoiceRules.Quiet.FAILED, VoiceRules.quiet(true, true))
+        assertEquals(VoiceRules.Quiet.MISSING, VoiceRules.quiet(true, false)); assertEquals("Daniel couldn't say it either (R34-R9)", VoiceRules.Quiet.ENGLISH, VoiceRules.quiet(false, false)); assertEquals(VoiceRules.Quiet.ENGLISH, VoiceRules.quiet(false, true)); assertEquals(VoiceRules.Quiet.FAILED, VoiceRules.quiet(true, true))
         assertTrue(VoiceRules.quietNote(VoiceRules.Quiet.MISSING, null, unfit = "This phone's processor is too old for voices that run on the phone.").let { "too old" in it && "downloaded" !in it })
         for (c in f.getJSONArray("times").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) {
             val x = c.getJSONObject("t"); if (!x.has("sound")) continue

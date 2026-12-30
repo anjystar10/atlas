@@ -21,7 +21,7 @@ object VoiceRules {
 
     /** Why an answer isn't said aloud: Daniel, the backup voice, isn't here (or can't be: [unfit]), it's in a language he can't say, or he failed too. */
     enum class Quiet { MISSING, ENGLISH, FAILED }
-    fun quiet(english: Boolean, backup: Boolean) = if (backup && !english) Quiet.ENGLISH else if (backup) Quiet.FAILED else Quiet.MISSING
+    fun quiet(english: Boolean, backup: Boolean) = if (!english) Quiet.ENGLISH else if (backup) Quiet.FAILED else Quiet.MISSING
     /** The same in one line. [problem]: what went wrong with his own voice. [some]: a part of the answer was said. The PC's quietNote (tools/voice-stream.json). */
     fun quietNote(why: Quiet, problem: String?, some: Boolean = false, unfit: String? = null): String {
         val where = if (some) "The rest is on your screen" else "The answer is on your screen"

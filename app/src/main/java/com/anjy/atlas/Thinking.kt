@@ -31,15 +31,22 @@ object Thinking {
     private val known = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var loaded = false
     private fun load(ctx: Context) { if (!loaded) { Store.getString(ctx, KEY)?.split('\n')?.filter { it.isNotEmpty() }?.let { known.addAll(it) }; loaded = true } }
-    private fun note(ctx: Context, what: String) { if (known.add(what)) Store.putString(ctx, KEY, known.toList().takeLast(60).joinToString("\n")) }
+    private const val DAY = 24 * 3_600_000L
+    /** Each line: when it was seen, then what. It counts for a day: a model may change, and a mistake here would bring the wait back for good (R34-R4). */
+    private fun note(ctx: Context, what: String) { known.removeAll { it.substringAfter(' ') == what }; known.add("${System.currentTimeMillis()} $what"); Store.putString(ctx, KEY, known.filter(::fresh).takeLast(60).joinToString("\n")) }
+    internal fun fresh(line: String, now: Long = System.currentTimeMillis()) = now - (line.substringBefore(' ').toLongOrNull() ?: 0L) in 0..DAY
+    private fun knows(what: String) = known.any { it.substringAfter(' ') == what && fresh(it) }
+    private val NAMED = Regex("reasoning|thinking|chat_template", RegexOption.IGNORE_CASE)
+    /** Whether a refusal says that thinking was what it was about. */
+    fun refused(message: String?) = NAMED.containsMatchIn(message ?: "")
     internal fun name(base: String, model: String) = host(base) + "|" + model.trim()
 
     /** Sets [s] up for one request: [spoken] asks for the least thinking, unless this model refused that before. */
     fun prepare(ctx: Context, s: Providers.Session, spoken: Boolean) {
         val o = s as? Providers.OpenAiSession ?: return
         load(ctx); val n = name(o.base, o.model)
-        if (spoken && "no $n" !in known) o.less = least(o.base, o.model)
-        o.bare = "bare $n" in known
+        if (spoken && !knows("no $n")) o.less = least(o.base, o.model)
+        o.bare = knows("bare $n")
         o.learned = { what -> note(ctx, "$what $n") }
     }
 

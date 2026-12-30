@@ -291,8 +291,8 @@ object Providers {
 
     fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String): JSONObject = ask(url, headers, body, service, 120_000, null)!!
 
-    /** The same for an answer that may come a little at a time: [each] gets the data of each event, and then null comes back. A service that sends it whole gives it back whole. */
-    fun ask(url: String, headers: Map<String, String>, body: JSONObject, service: String, waitMs: Int, each: ((String) -> Unit)?): JSONObject? {
+    /** The same for an answer that may come a little at a time: [each] gets the data of each event and says when it was the last (true), and then null comes back. A service that sends it whole gives it back whole. */
+    fun ask(url: String, headers: Map<String, String>, body: JSONObject, service: String, waitMs: Int, each: ((String) -> Boolean)?): JSONObject? {
         val secrets = KeyEcho.secretsIn(url, headers)   // never in what's said about a failure (review P3-R20)
         val con = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw Gemini.Failure("The address for $service isn't valid: ${KeyEcho.mask(url, secrets)}") }
         try {
@@ -303,7 +303,7 @@ object Providers {
             headers.forEach { (k, v) -> KeyEcho.header(con, k, v) { Gemini.Failure("That $service key isn't valid: it $it", code = 400) } }
             con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = con.responseCode
-            if (each != null && code in 200..299 && Sse.isStream(con.contentType)) { Sse.read(con.inputStream, each); return null }
+            if (each != null && code in 200..299 && Sse.isStream(con.contentType)) { Sse.read(con.inputStream, waitMs.toLong(), each); return null }
             val text = (if (code in 200..299) con.inputStream else con.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) throw Gemini.Failure(explain(service, code, text, secrets), code = code, retryAfterMs = KeyRouter.retryHint(text, con.getHeaderField("retry-after")))
             return try { JSONObject(text) } catch (e: Exception) { throw Gemini.Failure("$service sent back something unreadable.") }
@@ -363,10 +363,11 @@ object Providers {
             val tell = onText ?: return post(url, headers, body, service)
             val r = try {
                 ask(url, headers, JSONObject(body.toString()).put("stream", true), service, 120_000) { d ->
-                    if (d.trim() == "[DONE]") { (into as? Sse.OpenAi)?.done(); return@ask }
-                    val e = try { JSONObject(d) } catch (_: Exception) { return@ask }
+                    if (d.trim() == "[DONE]") { (into as? Sse.OpenAi)?.done(); return@ask true }
+                    val e = try { JSONObject(d) } catch (_: Exception) { return@ask false }
                     val had = into.text; into.add(e)
                     if (into.text != had && into.text.isNotEmpty()) tell(into.text) else if (into.text.isEmpty() && (into as? Sse.OpenAi)?.thinking == true) onThinking?.invoke()
+                    into.over
                 }
             } catch (f: Gemini.Failure) {
                 // a service that can't send it bit by bit
@@ -454,9 +455,9 @@ object Providers {
             fun ask(b: JSONObject) = written("$base/chat/completions", headers, b, p.name, Sse.OpenAi(bare)).also { r -> bodyError(p.name, r, listOf(key))?.let { throw it } }
             val want = less
             val r = if (want == null) ask(body) else try { ask(JSONObject(body.toString()).also { b -> want.keys().forEach { b.put(it, want.get(it)) } }) } catch (f: Gemini.Failure) {
-                // it may not do without thinking: once more as it likes, and from then on
+                // it may not do without thinking: once more as it likes (remembered only when it said that was why, R34-R4)
                 if ((f.code != 400 && f.code != 422) || KeyRouter.keyProblem(f.message)) throw f
-                ask(body).also { less = null; learned?.invoke("no") }
+                ask(body).also { less = null; if (Thinking.refused(f.message)) learned?.invoke("no") }
             }
             val choice = r.optJSONArray("choices")?.optJSONObject(0) ?: throw Gemini.Failure("${p.name} sent back an empty answer.")
             val m = choice.optJSONObject("message") ?: throw Gemini.Failure("${p.name} sent back an empty answer.")

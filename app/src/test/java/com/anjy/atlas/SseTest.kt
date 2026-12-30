@@ -57,6 +57,22 @@ class SseTest {
     @Test fun aServiceThatSendsItWholeStillWorks() = Server(5, "application/json" to listOf("""{"candidates":[{"content":{"role":"model","parts":[{"text":"Hey."}]},"finishReason":"STOP"}]}""")).use { s ->
         val g = gemini(s); g.onText = {}; assertEquals("Hey.", g.call("sys").text)
     }
+    /** R34-R7: the answer is whole, but the service leaves the line open; or it only ever says it's still there. */
+    @Test fun aFinishedStreamIsFinishedAndSignsOfLifeArentWords() {
+        val open = gem("""{"text":"It is five."}""", "STOP")
+        Server(1500, SSE to List(6) { if (it == 0) open else ": still here\n\n" }).use { s -> val g = gemini(s); g.onText = {}; val t0 = System.nanoTime(); assertEquals("It is five.", g.call("sys").text); assertTrue((System.nanoTime() - t0) / 1_000_000 < 1400) }
+        Server(1500, SSE to List(6) { if (it == 0) oa("""{"content":"Hi."}""", "\"stop\"") else ": still here\n\n" }).use { s ->
+            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.onText = {}; val t0 = System.nanoTime(); assertEquals("Hi.", o.call("sys").text); assertTrue((System.nanoTime() - t0) / 1_000_000 < 1400) }
+        for (sign in listOf(": still here\n\n", "event: ping\ndata: {\"type\": \"ping\"}\n\n")) {
+            val endless = object : java.io.InputStream() { var at = 0; override fun read(): Int { if (at % sign.length == 0) Thread.sleep(20); return sign[at++ % sign.length].code }
+                override fun read(b: ByteArray, off: Int, len: Int): Int { b[off] = read().toByte(); return 1 } }
+            val t0 = System.nanoTime(); try { Sse.read(endless, 300) { false }; fail() } catch (_: java.net.SocketTimeoutException) {}; assertTrue((System.nanoTime() - t0) / 1_000_000 < 3000)
+        }
+    }
+    @Test fun aLongAnswerIsntGoneOverAgainAtEveryWord() {
+        val a = Sse.OpenAi(); val t0 = System.nanoTime(); repeat(20_000) { a.add(JSONObject("""{"choices":[{"index":0,"delta":{"content":"word "}}]}""")) }
+        assertEquals(100_000, a.text.length); assertTrue((System.nanoTime() - t0) / 1_000_000 < 3000)
+    }
     private val custom = Providers.Provider("c_x", "Mine", "openai", "", "m", "", "", custom = true)
     private fun oa(delta: String, finish: String = "null") = ev("""{"object":"chat.completion.chunk","choices":[{"index":0,"delta":$delta,"finish_reason":$finish}]}""")
     @Test fun openAi() = Server(5, SSE to listOf(oa("""{"role":"assistant","content":""}"""), oa("""{"content":"Let me "}"""), oa("""{"content":"look."}"""),
@@ -106,6 +122,12 @@ class SseTest {
             assertEquals("Hi.", o.call("sys").text); assertEquals("Yes.", o.call("sys").text); assertEquals(listOf("no"), learned)
             assertEquals(listOf(true, false, false), s.asked.map { it.second.has("reasoning") })
         }
+        // R34-R4: a passing error that has nothing to do with it isn't remembered, and nothing is for longer than a day
+        Server(5, "application/json|400" to listOf("""{"error":{"message":"Provider returned error"}}"""), SSE to listOf(oa("""{"content":"Hi."}""", "\"stop\""))).use { s ->
+            val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val learned = mutableListOf<String>(); o.learned = { learned.add(it) }; o.less = Thinking.least("https://openrouter.ai/api/v1", "m"); o.onText = {}
+            assertEquals("Hi.", o.call("sys").text); assertEquals(emptyList<String>(), learned)
+        }
+        assertTrue(Thinking.fresh("1000 no x", 2000)); assertFalse(Thinking.fresh("1000 no x", 1000 + 25 * 3_600_000L)); assertFalse(Thinking.fresh("no x"))
     }
     private fun cl(j: String) = "event: x\n" + ev(j)
     @Test fun claude() = Server(5, SSE to listOf(cl("""{"type":"message_start","message":{"content":[]}}"""), cl("""{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"""), cl("""{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SG"}}"""),

@@ -64,13 +64,17 @@ class InStepTest {
         }
     }
     @Test fun aKeyIsNeverShownOrSaidWhereverItIsCut() {
-        val key = "Zx9" + "q7Lm2Vt8Rk4Ws6Yp1Bn"; val raw = "Your key is $key. Keep it safe. Then go on."   // made up, no telling shape
+        // (the second ends with the letter it begins with, in the other case: R34-R1. Whatever is on screen when he presses Stop is saved and synced)
+        for (key in listOf("Zx9" + "q7Lm2Vt8Rk4Ws6Yp1Bn", "Zx9" + "q7Lm2Vt8Rk4Ws6Yp1Bz", "aaXq7Lm2Vt8Rk4" + "Ws6Yp1Baa")) {
+        val raw = "Your key is $key. Keep it safe. Then go on."   // made up, no telling shape
         for (step in 1..7) {
             val shown = mutableListOf<String>(); val said = mutableListOf<String>(); var clock = 0L
             val w = Writing(listOf(key), { true }, { shown.add(it) }, { r -> InStep.settled(r).lastOrNull()?.let { said.add(it.text) } }, {}, { clock })
             w.begin(); var n = step; while (true) { clock += 100; w.more(raw.take(n)); if (n >= raw.length) break; n += step }
             for (x in shown + said) for (k in 3..key.length) assertFalse("$step: $x", x.contains(key.take(k)))
             assertTrue(said.last().startsWith("Your key is [key]. Keep it safe."))
+        }
+        for (n in key.length..raw.length) { val x = KeyEcho.maskSoFar(raw.take(n), listOf(key)); for (k in 3..key.length) assertFalse("$n: $x", x.contains(key.take(k)) || x.contains(key.takeLast(k))) }
         }
     }
     /** However an answer is cut up on its way, what is said early is the start of how the whole of it sounds. */

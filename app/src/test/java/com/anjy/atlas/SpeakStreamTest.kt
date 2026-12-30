@@ -197,6 +197,29 @@ class SpeakStreamTest {
         assertTrue("it had gaps: ${longWas.gap}", longWas.gap > 1000); assertTrue("gap ${longNow.gap}", longNow.gap < 150); assertTrue("laptop gap ${list["long, laptop now"]!!.gap}", list["long, laptop now"]!!.gap < 150)
         assertTrue("requests ${longNow.requests}", longNow.requests <= longWas.requests + 1)
     }
+    /** Where 0.12.6 cut the first piece for a voice on the phone: at a comma or a joining word, 16 to 90 letters in. */
+    private fun oldFirst(t: String): String {
+        fun cut(r: String, min: Int, max: Int) = Regex(r).findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..max }
+        val at = if (t.length <= 45) null else cut("""[,;:.!?…]["'”’)]*\s""", 16, 60) ?: cut("""\s(?=(?:and|but|because|so|which|while|when|if|then)\s)""", 30, 90) ?: cut("""[,;:.!?…]["'”’)]*\s""", 60, 90)
+        return if (at == null || t.length - at < 4) Speech.chunks(t, 160, 220).first() else t.substring(0, at).trim()
+    }
+    /** R34-R3: a voice on the phone, already loaded, by how long the first sentence is. Whole sentences cost time; this says how much. */
+    @Test fun theFirstSoundByTheLengthOfTheFirstSentence() {
+        val first = listOf("The shop closes at nine this evening.", "Your meeting with the design team is at nine tomorrow, on the third floor today.",
+            "Your meeting with the design team is at nine tomorrow, and it should be over well before your lunch with Ada at one.",
+            "Your meeting with the design team is at nine tomorrow on the third floor of the old building, and it should be over well before your lunch with Ada at one today.",
+            "Your meeting with the design team is at nine tomorrow on the third floor of the old building near the station where you parked last week and it should be over well before your lunch with Ada at one.")
+        val rest = " After that you're free until four. It should stay dry all day, so you can walk."
+        val rows = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, Long>>()
+        first.flatMap { s -> listOf(true, false).map { old -> thread {
+            val t0 = now(); val answer = s + rest
+            val ms = if (old) { write(answer) {}; val v = Voice1(66, 20, ON_PHONE, whole = true); v.make(oldFirst(answer)) {}; now() - t0 }
+                else { val r = Run(SpeakKind.PHONE, Voice1(66, 20, ON_PHONE, whole = true)); write(answer) { r.s.feed(it) }; r.s.end(answer); while (r.out.firstAt == 0L) Thread.sleep(5); r.s.stop(); r.out.firstAt - t0 }
+            rows.compute(s.length) { _, p -> val (a, b) = p ?: (0L to 0L); if (old) ms to b else a to ms }
+        } } }.forEach { it.join() }
+        rows.toSortedMap().forEach { (n, p) -> note("SIMULATED first sentence of $n letters, a loaded voice on the phone: 0.12.6 ${p.first} ms, now ${p.second} ms") }
+        assertTrue("a short sentence starts no later: $rows", rows.filterKeys { it < 90 }.values.all { it.second <= it.first + 60 })
+    }
     companion object {
         /** A number to be read after the tests ran (check.yml prints them). */
         fun note(s: String) = synchronized(this) { java.io.File("build").mkdirs(); java.io.File("build/measured.txt").appendText(s + "\n") }

@@ -467,9 +467,12 @@ object Speech {
     class StreamedSound(private val each: (Int, ByteArray) -> Unit) {
         /** Some sound has come. */
         var any = false; private set
+        /** The service said that was all. */
+        var over = false; private set
         /** One event's data. Returns (status, body) when it's an error. */
         fun event(data: String): Pair<Int, String>? {
-            val e = try { org.json.JSONObject(data) } catch (_: org.json.JSONException) { return null }   // "[DONE]"
+            val e = try { org.json.JSONObject(data) } catch (_: org.json.JSONException) { if (data.trim() == "[DONE]") over = true; return null }
+            if (e.optString("event_type") == "interaction.completed") over = true
             e.optJSONObject("error")?.let { x -> return (x.optInt("code", 0).takeIf { it in 400..599 } ?: if (x.optString("code") == "gateway_timeout") 504 else 502) to data }
             val d = e.optJSONObject("delta") ?: return null
             if (d.optString("type") != "audio" || d.optString("data").isEmpty()) return null

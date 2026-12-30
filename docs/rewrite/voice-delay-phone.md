@@ -62,6 +62,9 @@ A long reply (about 1,000 letters): first sound 6.36 s before, 1.72 s now (lapto
 **A voice on the phone** (Fable, George, Daniel: one engine). By R21's measurement on a phone-class processor: speech made 6 times faster
 than it plays, 0.6 s to load. Short reply, first sound: 1.84 s before and 1.59 s now when it's loaded; 2.44 s before and 1.59 s now
 when it isn't, because it now loads while the AI thinks (before, only when the microphone opened). His phone's own speed isn't known.
+On the emulator (2 cores, about 6 times slower than that processor), real engine, first sentence "The meeting is at nine.", from asking to
+the first sound: 4.0 s with loading, 2.9 s loaded; 187 to 194 MB in memory after a piece. The first piece is now a whole sentence, so
+the voice gets its tune right: with a long first sentence that costs time (each 10 letters are about 0.1 s on that processor).
 It stays loaded for 60 s after the last word, or until the screen goes off; 165 to 206 MB between pieces, about 420 MB at the peak (R21).
 
 **A thinking model:** all of its thinking comes on top of every column above. For spoken questions it's now asked not to think

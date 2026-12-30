@@ -36,8 +36,8 @@ object Voice {
     /** The app on screen, to show why nothing was said. Main thread. */
     var onSilent: ((String) -> Unit)? = null
     /** No voice said it: the reply stays on the screen, and one line says why. Each time, so silence is never a riddle. */
-    private fun noteSilent(app: Context, why: String) {
-        lastSpoke = null; Log.w(TAG, "nothing could be said: $why"); LocalVoice.wanted(app)
+    private fun noteSilent(app: Context, why: String, /** Daniel could have said it. */ offer: Boolean) {
+        lastSpoke = null; Log.w(TAG, "nothing could be said: $why"); if (offer) LocalVoice.wanted(app)
         // (Android cuts a toast after two lines, so the app on screen shows the line itself)
         main.post { onSilent?.let { it(why); return@post }; try { android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
     }
@@ -229,7 +229,7 @@ object Voice {
             if (speaker == null) {
                 if (say.isEmpty()) { hush(); done?.let { main.post(it) }; return }
                 val e = voiceFor(say)
-                if (e == null) { mute = true; hush(); synchronized(Voice) { mine = ++gen; now = this }; noteSilent(app, silence(say, null)); later { over() }; return }
+                if (e == null) { mute = true; hush(); synchronized(Voice) { mine = ++gen; now = this }; noteSilent(app, silence(say, null), VoiceRules.english(say, Hear.lastLanguage)); later { over() }; return }
                 start(e)
             }
             speaker!!.end(text)
@@ -275,7 +275,7 @@ object Voice {
             override fun sound() { times?.sound(); later { speaking = true; main.removeCallbacks(tick); tick.run() } }
             override fun quiet() = later { ended(app, mine) }
             override fun done() = later { over() }
-            override fun cant(rest: String) = later { noteSilent(app, silence(rest, lastProblem, some = sounded)); over() }
+            override fun cant(rest: String) = later { noteSilent(app, silence(rest, lastProblem, some = sounded), VoiceRules.english(rest, Hear.lastLanguage)); over() }
         }
 
         /** One piece spoken: the chosen voice first; if it fails, the next natural voice there's a key for. A voice that failed isn't asked again in this reply. */
@@ -570,6 +570,7 @@ object Voice {
         val r = try {
             Providers.ask(url, head, JSONObject(body.toString()).put("stream", true), "Gemini voice", 20_000) { d ->
                 heard.event(d)?.let { (code, e) -> throw Gemini.Failure(Providers.explain("Gemini voice", code, e, listOf(key)), code = code) }
+                heard.over
             }
         } catch (e: Gemini.Failure) {
             if (e.code != 400 || heard.any) throw e

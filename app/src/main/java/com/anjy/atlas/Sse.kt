@@ -13,18 +13,23 @@ object Sse {
     /** Whether an answer comes as events. A service that ignores the wish to stream sends the whole answer, as always. */
     fun isStream(contentType: String?) = contentType?.contains("event-stream", true) == true
 
-    /** Each event's data, as it arrives. */
-    fun read(input: InputStream, each: (String) -> Unit) {
-        val data = StringBuilder()
-        fun give() { if (data.isNotEmpty()) { val d = data.toString(); data.clear(); each(d) } }
+    /**
+     * Each event's data, as it arrives, until the stream ends or [each] says it's finished (true): a service may leave the line open after its
+     * last word. One that only says "still here" for [quietMs] counts as silent (silence itself is the connection's own time limit).
+     */
+    fun read(input: InputStream, quietMs: Long = 120_000, each: (String) -> Boolean) {
+        val data = StringBuilder(); var finished = false; var heard = System.nanoTime()
+        fun give() { if (data.isNotEmpty()) { val d = data.toString(); data.clear(); if (!PING.containsMatchIn(d)) heard = System.nanoTime(); finished = each(d) } }
         input.bufferedReader(Charsets.UTF_8).use { r ->
-            while (true) {
+            while (!finished) {
                 val l = r.readLine() ?: break
+                if ((System.nanoTime() - heard) / 1_000_000 > quietMs) throw java.net.SocketTimeoutException("nothing but signs of life")
                 if (l.isEmpty()) give() else if (l.startsWith("data:")) { if (data.isNotEmpty()) data.append('\n'); data.append(l.substring(5).removePrefix(" ")) }
             }
         }
-        give()
+        if (!finished) give()
     }
+    private val PING = Regex("""^\s*\{\s*"type"\s*:\s*"ping"""")
 
     /** One answer being put together. [text]: its words so far (never the AI's thinking). */
     abstract class Answer {
@@ -62,7 +67,7 @@ object Sse {
 
     /** [bare]: see [Thinking.answer]. */
     class OpenAi(private val bare: Boolean = false) : Answer() {
-        private val raw = StringBuilder()
+        private val raw = StringBuilder(); private var tags = false
         /** The AI's thinking has come, in a field of its own or in the text. */
         var thinking = false; private set
         /** Its words with everything in them, for [Thinking.isBare]. */
@@ -76,9 +81,15 @@ object Sse {
             val d = c.optJSONObject("delta") ?: return
             if (THOUGHTS.any { k -> !d.isNull(k) && d.optString(k).let { it.isNotEmpty() && it != "[]" } }) thinking = true   // OpenRouter, NVIDIA; never the answer
             if (!d.isNull("content") && d.optString("content").isNotEmpty()) {
-                raw.append(d.optString("content")); val t = Thinking.answer(raw.toString(), bare, over = false)
-                if (t.isEmpty()) thinking = true
-                words.setLength(0); words.append(t)
+                raw.append(d.optString("content")); val new = d.optString("content")
+                // (only an answer with a tag in it is gone over again: a long one comes in thousands of pieces)
+                if (!tags && !bare && '<' !in raw.substring(maxOf(0, raw.length - new.length - 12))) { if (words.length + new.length == raw.length) words.append(new) else { words.setLength(0); words.append(raw) } }
+                else {
+                    if (raw.indexOf("think", maxOf(0, raw.length - new.length - 12)) >= 0) tags = true
+                    val t = Thinking.answer(raw.toString(), bare, over = false)
+                    if (t.isEmpty()) thinking = true
+                    words.setLength(0); words.append(t)
+                }
             }
             val tc = d.optJSONArray("tool_calls") ?: return
             for (i in 0 until tc.length()) {

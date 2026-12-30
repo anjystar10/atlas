@@ -147,9 +147,10 @@ object Gemini {
             if (code in 200..299 && onText != null && Sse.isStream(con.contentType)) {
                 val a = Sse.Gemini()
                 Sse.read(con.inputStream) { d ->
-                    val e = try { JSONObject(d) } catch (_: Exception) { return@read }
+                    val e = try { JSONObject(d) } catch (_: Exception) { return@read false }
                     e.optJSONObject("error")?.let { x -> val c = x.optInt("code", 500); throw Failure(explain(c, d, secrets = listOf(key)), code = c, retryAfterMs = KeyRouter.retryHint(d, null)) }
                     val had = a.text.length; a.add(e); if (a.text.length > had) onText(a.text)
+                    a.over
                 }
                 if (!a.over) throw Failure("Gemini's answer broke off.", code = 502)
                 return parse(a.whole())
