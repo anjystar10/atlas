@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { settled, showable, seenEarly, beforeTool, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
-import { asksAction, changes, neutralStart, planOnly } from '../renderer/asks.js';
+import { asksAction, changes, neutralStart, planOnly, TOOL_LINE, lostWarning } from '../renderer/asks.js';
 import { claims } from '../renderer/claims.js';
 import { strongPauses } from '../renderer/pauses.js';
 import { sentences, chunks, manner, timesLine, quietNote, fallbackNote, DANIEL_OFFER, DANIEL_DELETE } from '../renderer/speech.js';
@@ -54,6 +54,20 @@ test('what he asked decides whether anything may be said early: an action or not
   const A = F.asks; for (const s of A.action) assert.ok(asksAction(s), `an action: ${s}`); for (const s of A.none) assert.ok(!asksAction(s), `not an action: ${s}`);
   for (const c of A.after) assert.equal(asksAction(c.text, c.before), c.action, c.text); for (const c of A.starts) assert.equal(neutralStart(c.t), c.early, c.t); for (const c of A.plans) assert.equal(planOnly(c.t), c.say, c.t); for (const c of A.tools) assert.equal(changes(c.name), c.changes, c.name);
 });
+test('a request behind a question, or in his way of talking, is a request; a price, the news, a sum and the best of something are questions (R34-R19)', () => {
+  for (const s of ['can the trade be closed', 'could the order be cancelled', 'im done with this trade', 'when it hits 21500 sell', 'is it possible to send bob the money', 'why is it still open close it', 'im late text bob', 'write a message to bob', 'say yes to bob']) assert.ok(asksAction(s), s);
+  for (const [b, s] of [['Buy one NQ', 'one more?'], ['Buy one NQ', 'es?'], ['Send Bob the report.', 'tunde?']]) assert.ok(asksAction(s, b), `${s} after ${b}`);
+  for (const s of ['gold price', 'nq price', 'news', '15% of 240', 'best pizza in lagos', 'how do I close it', 'did I buy one', 'should I sell it']) assert.ok(!asksAction(s), s);
+});
+test('of a plan before a tool call only the part before the first comma, dash or "and" is said (R34-R20)', () => {
+  for (const [t, say] of [["I'll send it now — Bob has it.", "I'll send it now."], ["I'll close it, and that locks in two hundred pounds.", "I'll close it."], ["I'll need a minute, the order is working.", "I'll need a minute."], ["I'll check the Log and Bob has it.", "I'll check the Log."], ["I'll send it now.", "I'll send it now."], ['On it, sir.', 'On it, sir.']]) assert.equal(planOnly(t), say);
+});
+test('a warning about deleting or money that stood before a tool call is not lost, a claim there is (R34-R21)', () => {
+  assert.match(lostWarning('This will delete all forty files.', '', 'The files are gone.'), /This will delete all forty files\./); assert.match(lostWarning('This will cost you $40 in fees.', '', 'Done.'), /\$40/);
+  for (const [w, r] of [["I've deleted them.", 'No.'], ['Order filled at 21,400.', 'It was refused.'], ['It looks sunny.', 'Yes.'], ['This will delete all forty files.', 'This will delete all forty files. Shall I?']]) assert.equal(lostWarning(w, '', r), '', w);
+  assert.equal(TOOL_LINE, F.asks.toolLine); assert.match(TOOL_LINE, /before a tool call/);
+  for (const c of F.asks.warnings) assert.equal(lostWarning(c.wrote, c.said, c.reply), c.add, c.wrote);
+});
 test('however the words arrive, what is said is the finished answer: nothing twice, nothing dropped', () => {
   let early = 0, whole = 0;
   for (let n = 0; n < 1500; n++) {
@@ -66,7 +80,7 @@ test('however the words arrive, what is said is the finished answer: nothing twi
     if (s.redo) assert.ok(bare(said).endsWith(bare(want)), raw);
     else assert.equal(bare(said), bare(want), JSON.stringify(raw));
   }
-  assert.ok(early > 900, `${early} started early`); assert.ok(whole < 15, `${whole} had to begin again`);
+  assert.ok(early > 950, `${early} started early`); assert.ok(whole < 15, `${whole} had to begin again`);
 });
 test('nor one that ends as it begins, in any capitals, or one that is the start of another (R34-R1)', () => {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const some = (n) => Array.from({ length: n }, () => abc[rnd(abc.length)]).join('');

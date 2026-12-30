@@ -586,7 +586,22 @@
    "wait delete the last one",
    "also move it to friday",
    "Install the update.",
-   "Écris à Bob que je suis en retard."
+   "Écris à Bob que je suis en retard.",
+   "can the trade be closed",
+   "could the order be cancelled",
+   "im done with this trade",
+   "when it hits 21500 sell",
+   "is it possible to send bob the money",
+   "why is it still open close it",
+   "im late text bob",
+   "write a message to bob",
+   "say yes to bob",
+   "what is nq at buy one",
+   "is the market open if so sell half my nq",
+   "how much is gold buy me one",
+   "whats my balance pay tunde fifty pounds",
+   "what time is it email the team im late",
+   "gold price alert at 2000"
   ],
   "none": [
    "What's gold at?",
@@ -631,7 +646,27 @@
    "What happens if I sell too early?",
    "Any news about Arsenal?",
    "Quelle heure est-il ?",
-   "And what about tomorrow?"
+   "And what about tomorrow?",
+   "gold price",
+   "nq price",
+   "Bitcoin price today?",
+   "news",
+   "latest news",
+   "today's news",
+   "15% of 240",
+   "12 * 7",
+   "250 + 30%",
+   "120 divided by 8",
+   "best pizza in lagos",
+   "best laptop for coding in 2026",
+   "how do i send bob the money",
+   "did i pay tunde",
+   "did bob email me",
+   "should i sell my nq",
+   "how do you cancel an order",
+   "what was the last email about",
+   "is there a message from bob",
+   "who sent the text"
   ],
   "after": [
    {
@@ -648,6 +683,41 @@
     "before": "Buy one NQ",
     "text": "what about ES?",
     "action": true
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "one more?",
+    "action": true
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "es?",
+    "action": true
+   },
+   {
+    "before": "Send Bob the report.",
+    "text": "tunde?",
+    "action": true
+   },
+   {
+    "before": "Yes.",
+    "text": "one more",
+    "action": true
+   },
+   {
+    "before": "What's gold at?",
+    "text": "silver?",
+    "action": false
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "thanks",
+    "action": false
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "what's gold at?",
+    "action": false
    }
   ],
   "starts": [
@@ -708,6 +778,91 @@
    {
     "t": "I'll send it, shall I?",
     "say": ""
+   },
+   {
+    "t": "I'll send it now — Bob has it.",
+    "say": "I'll send it now."
+   },
+   {
+    "t": "I'll close it, and that locks in two hundred pounds.",
+    "say": "I'll close it."
+   },
+   {
+    "t": "I'll need a minute, the order is working.",
+    "say": "I'll need a minute."
+   },
+   {
+    "t": "I'll check the Log and Bob has it.",
+    "say": "I'll check the Log."
+   },
+   {
+    "t": "Let me look - it is done.",
+    "say": "Let me look."
+   },
+   {
+    "t": "On it, sir. Let me check.",
+    "say": "On it, sir. Let me check."
+   },
+   {
+    "t": "I’ll, well, send it.",
+    "say": ""
+   }
+  ],
+  "toolLine": "What you write before a tool call in the same turn may not reach the user. Put every warning, question or result they need to know into your finished reply.",
+  "warnings": [
+   {
+    "wrote": "This will delete all forty files.",
+    "said": "",
+    "reply": "The files are gone.",
+    "add": "**Before I did this:** This will delete all forty files."
+   },
+   {
+    "wrote": "Careful: this cannot be undone, and it wipes the folder. I will do it now.",
+    "said": "",
+    "reply": "All clear.",
+    "add": "**Before I did this:** Careful: this cannot be undone, and it wipes the folder."
+   },
+   {
+    "wrote": "This will cost you $40 in fees. I'll send it now.",
+    "said": "I'll send it now.",
+    "reply": "Bob has it.",
+    "add": "**Before I did this:** This will cost you $40 in fees."
+   },
+   {
+    "wrote": "You will be charged fifty pounds, is that fine?",
+    "said": "",
+    "reply": "Booked.",
+    "add": "**Before I did this:** You will be charged fifty pounds, is that fine?"
+   },
+   {
+    "wrote": "I've deleted them.",
+    "said": "",
+    "reply": "Could not delete them.",
+    "add": ""
+   },
+   {
+    "wrote": "Order filled at 21,400.",
+    "said": "",
+    "reply": "It was refused.",
+    "add": ""
+   },
+   {
+    "wrote": "It looks sunny. The weather will hold.",
+    "said": "",
+    "reply": "Yes.",
+    "add": ""
+   },
+   {
+    "wrote": "This will delete all forty files.",
+    "said": "",
+    "reply": "This will delete all forty files. Shall I?",
+    "add": ""
+   },
+   {
+    "wrote": "",
+    "said": "",
+    "reply": "Yes.",
+    "add": ""
    }
   ],
   "tools": [

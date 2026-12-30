@@ -5,7 +5,7 @@ import { plainReply, plainMemory } from './plain.js';
 import { mask, maskExact, secretsIn } from './keyecho.js';   // a key a service quotes back
 import { reader } from './streamread.js';   // >>> the answer as it's being written (R34)
 import { seenEarly, beforeTool } from './instep.js';
-import { asksAction, changes, neutralStart, planOnly } from './asks.js';   // was something to be done? Then nothing is said or shown before it is
+import { asksAction, changes, neutralStart, planOnly, TOOL_LINE, lostWarning } from './asks.js';   // was something to be done? Then nothing is said or shown before it is
 import { noThinking, thinkerId, afterThinking, refusesQuick, mustThink, afterMiss, thinker, afterAnswer, wordsReady } from './thinking.js';   // spoken requests don't wait for a model to think
 import { manner, heardNote } from './speech.js';
 import { lastHeard, trustFor } from './voice.js';
@@ -611,7 +611,7 @@ export function systemPrompt(spoken, brief = '') {
 How you talk:
 - Like a sharp, warm friend. Natural and relaxed, short by default, longer when they want detail. Understand casual writing and slang; match their energy.
 - Be straight with them: they're an adult. Answer what was asked, fully and plainly. Don't lecture, moralise, pile on warnings or disclaimers, or back away from a topic because it's blunt, dark or uncomfortable; give your real opinion when asked. If something is truly dangerous, say so once, in a sentence, and carry on.
-- Be honest. Only say you did something if a tool result shows it worked. If you don't know, say so; if it might have changed recently, search the web.
+- Be honest. Only say you did something if a tool result shows it worked. If you don't know, say so; if it might have changed recently, search the web. ${TOOL_LINE}
 - Accuracy comes first (>>> accuracy):
   - Anything about the world now (news, prices, scores, who holds a role, opening hours, laws, releases) comes from web_search / read_page in this turn, and you name where it came from. If you couldn't check, say "I couldn't check that" rather than answering from memory.
   - Dates and times: work them out from "Now" below, in that time zone. When a tool tells you the stored time, repeat that exact day and time; never your own guess.
@@ -689,6 +689,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     const how = { spoken, onThink: () => { if (live && live.thinking) live.thinking(); } };
     let sess = session(p, keyFor(p.id), hist, full, media, tools, how);
     const tried = new Set([p.id]);
+    const unsaid = [];   // what it wrote before a tool, and what of that he was given
     let final = null, steps = 0, begun = false, act = asksAction(q, (hist.filter(([u]) => u).pop() || [])[1]);
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
     const hear = (tell) => { if (live) try { tell(); } catch (e) { console.error('[AtlasVoice]', e); } };   // the answer never depends on the voice
@@ -712,6 +713,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
       if (!turn.calls.length) { final = turn.text; break; }
       if (turn.calls.some((c) => changes(c.name))) act = true;
       const ahead = act ? planOnly(plainReply(turn.text)) : beforeTool(turn.text);   // before a tool: only what Atlas is about to do; what it says was done isn't known yet
+      if (turn.text) unsaid.push([turn.text, live && !aware.mayAsk() ? ahead : '']);   // (on screen it was only there until the reply)
       if (turn.text && !aware.mayAsk()) hear(() => live.turn(ahead));
       begun = false;
       if (turn.text) { reply.text = plainReply(ahead); changed('chat'); }
@@ -729,6 +731,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     }
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
     if (mine === convo.stopFlag) reply.text = aware.finishReply(reply.text, final);   // what the next "yes" can be about, said in full
+    for (const [wrote, given] of unsaid) { const w = plainReply(lostWarning(wrote, given, reply.text)); if (w) reply.text += '\n\n' + w; }   // (after it, so a yes is never about this)
   } catch (e) {
     const stopped = e.message === 'Stopped.' || mine !== convo.stopFlag;   // (a request cut short by Stop fails too)
     reply.text = stopped ? (reply.text || 'Stopped.') : (e.message || String(e));

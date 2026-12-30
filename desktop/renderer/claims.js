@@ -33,7 +33,7 @@ const BARE = 3;   // the last three are bare words, which a list may be made of
  * Money is held to more: a sentence about a payment, a trade or an order that has any word of an outcome in it waits, whatever
  * else it says ("was not filled" is an outcome too). Waiting costs a moment; a wrong word about money may cost him money.
  */
-const MONEY = /\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?|nq|mnq|es|mes|gc|mgc)\b|[$£€₦]\s?\d/;
+export const MONEY = /\b(?:payments?|pay|paid|trades?|orders?|positions?|transfers?|transactions?|withdrawals?|deposits?|refunds?|invoices?|bills?|purchases?|buy|bought|sell|sold|stop-?\s?loss|take-?\s?profit|shares?|stocks?|contracts?|money|funds|btc|bitcoin|eth|usdt|dollars?|pounds?|naira|euros?|nq|mnq|es|mes|gc|mgc)\b|[$£€₦]\s?\d/;
 const OUTCOME = /\b(?:is|are|was|were|now|'s|'re) (?:now )?(?:in|live|long|short|flat|through|with)\b|'s (?:now )?(?:in|live|through)\b|\b(?:went to|now own|now hold|made|executed|filled|placed|closed|opened|completed?|success\w*|succeeded|failed|rejected|declined|went through|gone through|confirmed|approved|refunded|charged|debited|credited|sent|done|gone|processed|settled|cleared|submitted|accepted|cancell?ed|triggered|bought|sold|paid|transferred|received|withdrawn|deposited|converted|swapped|liquidated|exited)\b/;
 const WHOLE = /(?:'s| is| are| was| were| has| have| went|'ve)\s/;
 const OPENER = /^(?:(?:no problem|no worries|no wahala|not to worry|don't worry|ok|okay|sure|right|alright|all right|yes|yep|great|perfect|good|good news|there|there you go|there we go|well|so|now)\b[\s,.!:—–-]*)+/;
@@ -42,7 +42,7 @@ const OPENER = /^(?:(?:no problem|no worries|no wahala|not to worry|don't worry|
  * "Changed files") are how a list reads; there only a whole statement ("I've saved it", "it's done") counts.
  */
 export function claims(sentence, listed = false) {
-  const t = String(sentence || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[*_~#>]/g, '').replace(/^\s*[-•+]?\s*\[[^\]]?\]/, '').replace(/^\s*\d+[.)]\s+/, '').replace(/^[^\p{L}\p{N}$£€₦]+/u, '').trim();   // (a tick, a box or an arrow in front hides nothing) if (!t) return false;
+  const t = String(sentence || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[*_~#>]/g, '').replace(/^\s*[-•+]?\s*\[[^\]]?\]/, '').replace(/^\s*\d+[.)]\s+/, '').replace(/^[^\p{L}\p{N}$£€₦]+/u, '').trim(); if (!t) return false;   // (a tick, a box or an arrow in front hides nothing)
   if (ALWAYS.some((r) => r.test(t))) return true;
   if (MONEY.test(t) && OUTCOME.test(t) && (!listed || WHOLE.test(t))) return true;
   return [t, t.replace(OPENER, ''), t.replace(/^.*:\s+/, '')].some((x) => (listed ? STATED.slice(0, -BARE) : STATED).some((r) => { const m = r.exec(x); return !!m && !UNLESS.test(x.slice(0, m.index + m[0].length).split(/[,;:—–]\s*|\s-\s/).pop()); }));

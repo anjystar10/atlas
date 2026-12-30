@@ -214,6 +214,13 @@ test('he asked for something to be done: nothing is said or shown before that tu
   const d = await go('What is on today?', [{ text: A + B + C }]); assert.ok(d[0][1] < 1500); const e = await go('What is on today?', [{ text: '', tool: 'forget', args: { id: 'none' } }, { text: A + B + C }]); assert.ok(e[0][1] > 1400 + 40 * 28, `${e[0][1]}`);
   brain.ui.words = was;
 });
+test('a warning before a tool call comes with the finished reply, typed or said; the AI is told such words do not reach him (R34-R21)', async () => {
+  for (const spoken of [true, false]) assert.match(brain.systemPrompt(spoken), /before a tool call/i);
+  await evening({ ai: { turns: [{ text: 'This will delete all forty files.', tool: 'forget', args: { id: 'none' } }, { text: 'The folder is empty now.' }] } }); const reply = sim.store.db.chat.at(-1).text;
+  assert.ok(reply.startsWith('The folder is empty now.') && reply.includes('This will delete all forty files.'), reply); assert.ok(said().endsWith('This will delete all forty files'), said());
+  sim.fresh(); sim.set({ ai: { turns: [{ text: 'This will delete all forty files.', tool: 'read_log' }, { text: 'The folder is empty now.' }] } }); assert.match((await sim.runTo(brain.send('Empty the folder.', {}))).text, /^The folder is empty now\.\n\n.*This will delete all forty files\.$/);
+  await evening({ ai: { turns: [{ text: "I've sent the money.", tool: 'read_log' }, { text: 'The bank said no.' }] } }); assert.equal(sim.store.db.chat.at(-1).text, 'The bank said no.');
+});
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
   sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');
