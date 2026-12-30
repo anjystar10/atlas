@@ -137,9 +137,9 @@ export function fresh({ engine = 'elevenlabs', keys = ['gemini', engine] } = {})
   voice.hush(); windows.length = 0; brain.convo.busy = false;
 }
 /** What app.js submit() does with a message he said aloud: { reply, done }. */
-export async function ask(text, onDone = () => {}) {
+export async function ask(text, onDone = () => {}, onLive = () => {}) {
   if (voice.speakLive) {
-    const live = voice.speakLive(onDone, { spoken: true }), reply = await brain.send(text, { spoken: true, live });
+    const live = voice.speakLive(onDone, { spoken: true }); onLive(live); const reply = await brain.send(text, { spoken: true, live });
     if (reply && reply.source !== 'error' && reply.source !== 'Stopped') live.end(reply.text); else live.stop();
     return reply;
   }

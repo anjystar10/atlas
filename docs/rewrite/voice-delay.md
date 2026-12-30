@@ -23,7 +23,7 @@ The rules are in `desktop/renderer/instep.js` (`settled`, `showable`, `Script`) 
 
 ## Not done / Next
 
-1. Words on screen in step with the voice; the HUD's terminal; the timing line in Me. (Done: streaming, the early first
+1. (Done: words on screen in step with the voice, in both looks; the timing line in Me; streaming, the early first
    piece, pieces made ahead, times kept in the `voiceTimes` pref.)
 2. A check of streaming and the sound card in the real Electron (`test/page.e2e.js`).
 3. Windows' voice removed; Daniel is the backup voice.

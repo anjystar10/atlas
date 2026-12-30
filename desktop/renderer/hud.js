@@ -191,8 +191,18 @@ function refreshMeta() {
 function refreshMute() { if (root) { const m = pref('voiceMuted', false); const b = $('#hudmute'); b.textContent = m ? 'Muted' : 'Mute'; b.setAttribute('aria-pressed', String(m)); b.classList.toggle('hud-muted', m); b.title = m ? 'Atlas is silent: replies only appear. Click to hear it again.' : 'Silence Atlas (replies still appear)'; } }
 function toggleMute() { const m = !pref('voiceMuted', false); setPref('voiceMuted', m); if (m) voice.hush(); refreshMute(); return m; }
 function lastAtlas() { for (let i = db.chat.length - 1; i >= 0; i--) if (!db.chat[i].user) return db.chat[i]; return null; }
+/** The answer as it's being said, word by word (R34); null: all of it is there, so it's printed as always. */
+let saying = null;
+export function words(text) {
+  const was = saying; saying = root ? text : null; if (!root) return;
+  if (text === null) { if (was !== null) { $('#termlive')?.remove(); refreshLine(); termSync(); } return; }
+  const line = $('#hudline'), t = H.spokenLine(text, 220); if (t && line.dataset.v !== t) { line.dataset.v = t; line.textContent = t; }
+  const o = $('#termout'); if (!o || !text || text === was) return;
+  let el = $('#termlive'); if (!el) { el = document.createElement('div'); el.id = 'termlive'; el.className = 'tl tl-atlas'; }
+  el.innerHTML = `<span class="tp">atlas ▸</span><div class="md">${renderMarkdown(text)}</div>`; if (el !== o.lastChild) o.appendChild(el); o.scrollTop = o.scrollHeight;
+}
 function refreshLine() {
-  if (!root) return;
+  if (!root || saying !== null) return;
   const m = lastAtlas();
   const line = $('#hudline');
   // first run: the one thing to do, where it can be read (the top line is cut short in a normal-sized window)
@@ -218,7 +228,7 @@ function tick() {
   $('#hudstate').textContent = words;
   // the voice's level: measured when the audio can be tapped, otherwise a speech-like envelope while it talks
   if (voice.state.speaking) {
-    const measured = speakTap && speakTap.level();
+    const measured = voice.level() ?? (speakTap && speakTap.level());
     outLevel = measured != null ? measured : 0.18 + 0.14 * Math.abs(Math.sin(performance.now() / 95)) * Math.abs(Math.sin(performance.now() / 410));
   } else outLevel *= 0.6;
   if (!listenCtl) micLevel *= 0.6;
@@ -500,7 +510,7 @@ function termSync() {
   // print messages that are complete; the one still being written waits (its status shows as it changes)
   while (termShown < db.chat.length) {
     const m = db.chat[termShown];
-    if (!m.user && m.pending && brain.convo.busy) break;
+    if (!m.user && ((m.pending && brain.convo.busy) || (saying !== null && termShown === db.chat.length - 1))) break;
     termMsg(m); termShown++;
   }
   const st = brain.convo.busy && brain.convo.status ? String(brain.convo.status) : '';

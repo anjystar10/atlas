@@ -6,7 +6,7 @@ import * as sync from './sync.js';
 import * as keyshare from './keyshare.js';
 import * as botmirror from './botmirror.js';
 import * as voice from './voice.js';
-import { endsTalk } from './speech.js';
+import { timesLine, endsTalk } from './speech.js';
 import { Mind, setSource as mindSource, refresh as mindRefresh, awake, setAwake } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
 import { renderMarkdown } from './md.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
@@ -276,12 +276,18 @@ function fillChat() {
   shown.forEach((m, i) => chat.appendChild(messageView(m, i === shown.length - 1)));
   if (chatMind) chatMind.energy = brain.convo.busy || listenCtl ? 1 : 0;
 }
-/** The answer being written, redrawn by itself as its words come (R34): the whole conversation needn't be. */
-let wordsDue = 0;
+/** The answer being written, redrawn by itself as its words come (R34): the whole conversation needn't be. While it's
+ *  being said, the words appear with the voice ([aloudNow]: voice.js speakLive, its reply is the last message). */
+let wordsDue = 0, wordsWere = null, aloudNow = null;
+function wordsNow() { const m = db.chat[db.chat.length - 1]; const t = aloudNow && m && !m.user && m.source !== 'error' ? aloudNow.shown() : null; if (t === null && !brain.convo.busy) aloudNow = null; return t; }
 function showWords() {
   if (wordsDue) return;
   wordsDue = setTimeout(() => {
-    wordsDue = 0; const chat = $('#chat'), m = db.chat[db.chat.length - 1]; if (!chat || !chat.lastElementChild || !m || m.user || !m.pending) return;
+    wordsDue = 0; const m = db.chat[db.chat.length - 1], had = aloudNow, step = wordsNow(); if (!m || m.user) return;
+    if (had) showWords();   // the voice goes on: look again in a moment
+    HUD.words(step);
+    const now = step ?? m.text; if (now === wordsWere && had && aloudNow) return; wordsWere = now;
+    const chat = $('#chat'); if (!chat || !chat.lastElementChild) return;
     const p = $('#page'), atBottom = p.scrollTop + p.clientHeight >= p.scrollHeight - 260;
     chat.lastElementChild.replaceWith(messageView(m, true)); if (atBottom) toLatest();
   }, 60);
@@ -299,11 +305,11 @@ function messageView(m, last) {
     return v;
   }
   const v = h('<div class="msg atlas"></div>');
-  const working = last && brain.convo.busy && m.pending;
-  if (!m.text) v.appendChild(h(`<div class="thinking">${esc(working ? (brain.convo.status || 'Thinking') : '')}</div>`));
+  const working = last && brain.convo.busy && m.pending, step = last ? wordsNow() : null, text = step ?? m.text;
+  if (!text) v.appendChild(h(`<div class="thinking">${esc(working || step !== null ? (brain.convo.status || 'Thinking') : '')}</div>`));
   else {
     // prose stays prose; a list of times or "Label: thing" lines becomes a glass card of rows
-    for (const seg of UI.split(m.text)) {
+    for (const seg of UI.split(text)) {
       if (seg.rows) {
         const card = h('<div class="rows"></div>');
         for (const r of seg.rows) card.appendChild(h(`<div class="row ${r.tone}"><span class="key">${esc(r.key)}</span><span class="val">${esc(r.value)}</span></div>`));
@@ -319,9 +325,9 @@ function messageView(m, last) {
     if (m.steps.length > 3) box.appendChild(Object.assign(h(`<button class="more">and ${m.steps.length - 3} more ›</button>`), { onclick: all }));
     v.appendChild(box);
   }
-  const tag = working && m.text ? (brain.convo.status || 'Working') + '…' : (m.source === 'error' || m.source === 'Atlas' ? '' : m.source);
+  const tag = working && text ? (brain.convo.status || 'Working') + '…' : (m.source === 'error' || m.source === 'Atlas' ? '' : m.source);
   if (tag) v.appendChild(h(`<div class="source">${esc(tag)}</div>`));
-  if (m.text && !working) v.appendChild(msgActions(m));   // >>> smooth
+  if (m.text && !working && step === null) v.appendChild(msgActions(m));   // >>> smooth
   return v;
 }
 // >>> smooth: on hover, a message offers Copy, Remember and Ask Again
@@ -596,6 +602,7 @@ async function submit(spoken = false, textOverride, given, can = null) {
   if (aloud()) voice.warmUp();
   // >>> the voice starts while the answer is still being written (R34)
   const live = aloud() ? voice.speakLive(() => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); }, { spoken }) : null;
+  aloudNow = live; if (live) showWords();
   const reply = await brain.send(text, { spoken, attachments: att, can, live });
   host.orbState({ energy: 0 });
   if (live) { if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) live.end(reply.text); else live.stop(); }
@@ -870,6 +877,7 @@ function renderMe(page) {
   vc.appendChild(settingRow('Natural Voice', voice.naturalOn(), (on) => { voice.setNatural(on); render(true); }));
   const eng = voice.engine();
   vc.appendChild(h(`<p class="small muted">${!voice.naturalOn() ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
+  if (voice.lastTimes()) vc.appendChild(h(`<p class="small muted">${esc(timesLine(voice.lastTimes()))}</p>`));   // >>> how long the last reply made him wait (R34)
   // >>> voice check: which voice really speaks, and exactly why another one can't (voice.testAll)
   const vst = Object.entries(voice.state.engines || {}).filter(([k]) => voice.ENGINES.includes(k));
   if (vst.length) vc.appendChild(h(`<p class="small muted" style="white-space:pre-line">${esc(vst.map(([k, v]) => voice.engineName(k) + ': ' + v).join('\n'))}</p>`));
@@ -1170,7 +1178,7 @@ function showFocus() {
 
 brain.ui.confirm = (title, detail, yes) => sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true });
 trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
-brain.ui.startFocus = startFocus;
+brain.ui.startFocus = startFocus; brain.ui.words = showWords;
 brain.ui.settingsText = () => {
   const on = (b) => (b ? 'on' : 'off'); const eng = voice.engine();
   return [`- speak_replies (on/off) — now ${on(pref('speakReplies', false))}`,

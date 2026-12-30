@@ -670,7 +670,7 @@ export async function send(text, { spoken = false, attachments = [], can = null,
     const tried = new Set([p.id]);
     let final = null, steps = 0, begun = false;
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
-    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = showable(t); ui.words(reply); if (live && !aware.mayAsk()) live.text(t); };
+    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; reply.text = showable(t); ui.words(reply); if (live) { if (aware.mayAsk()) live.open(); else live.text(t); } };
     const over = () => { if (!begun) return; begun = false; reply.text = ''; if (live) live.again(); };
     while (steps < MAX_STEPS) {
       steps++;

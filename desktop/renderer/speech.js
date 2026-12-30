@@ -264,6 +264,17 @@ export function ttsRestMs(code, message, retryAfterMs) {
   if (code === 401 || code === 403) return 60 * 60_000;
   return 0;
 }
+/**
+ * The last spoken reply's times as one plain line (Me → Voice). [t]: moments in ms: end (he stopped talking, or sent it),
+ * closed (Atlas took it he had finished) and words (written down) when he spoke, ai (first words of the answer), sentence
+ * (first sentence there), sound (first sound); and gap, the longest silence between pieces.
+ */
+export function timesLine(t) {
+  if (!t || !t.sound || !t.end) return '';
+  const s = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`, spoke = !!(t.closed && t.words), from = spoke ? t.words : t.end;
+  return `Last spoken reply: Atlas began ${s(t.sound - t.end)} after you ${spoke ? 'stopped talking' : 'sent it'} (${spoke ? `making sure you'd finished ${s(t.closed - t.end)}, writing it down ${s(t.words - t.closed)}, ` : ''}` +
+    `the AI's first words ${s(t.ai - from)}, its first sentence ${s(t.sentence - t.ai)}, the voice ${s(t.sound - t.sentence)}). Longest gap while talking: ${s(t.gap)}.`;
+}
 /** Natural voices: fewer, longer pieces (each is one request against a small limit), a short first one so it starts fast. */
 export const NATURAL_FIRST = 220, NATURAL_REST = 900;
 export const fallbackNote = (problem, sys = "Windows' voice") => (problem

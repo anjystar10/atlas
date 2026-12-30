@@ -86,6 +86,27 @@ test('the times of a spoken reply are kept as numbers, without a word of it', as
   await evening({ ai: { turns: [{ text: A + B }] } }); const t = sim.store.db.prefs.voiceTimes;
   assert.equal(t.length, 1); for (const v of Object.values(t[0])) assert.equal(typeof v, 'number'); assert.ok(t[0].end <= t[0].ai && t[0].ai <= t[0].sentence && t[0].sentence <= t[0].ready && t[0].ready <= t[0].sound);
 });
+test('the words on screen keep in step with the voice: never behind it, never far ahead', async (t) => {
+  const cps = sim.CPS; let worstAhead = 0, worstBehind = 0;
+  for (const every of [12, 60]) {
+    sim.fresh({ engine: 'elevenlabs' }); sim.store.db.prefs.voiceFinish = false;   // (no tail after each piece: seconds heard are characters said)
+    sim.set({ ai: { every, turns: [{ text: LONG }] } }); let end, live = null; const done = new Promise((r) => { end = r; });
+    const p = sim.ask('Tell me.', end, (l) => { live = l; }); let over = false; done.then(() => { over = true; });
+    for (let i = 0; i < 1200 && !over; i++) {
+      await sim.runTo(new Promise((r) => setTimeout(r, 100))); const on = live.shown(); if (on === null) continue;
+      const now = sim.clock.now, secs = world.heard.reduce((s, h) => s + Math.max(0, Math.min(now, h.to) - h.from), 0) / 1000;
+      const heard = secs * cps; if (!heard) { assert.equal(on, '', 'no words before the voice'); continue; }
+      worstAhead = Math.max(worstAhead, (on.length - heard) / cps); worstBehind = Math.max(worstBehind, (heard - on.length) / cps);
+    }
+    await sim.runTo(p); assert.equal(live.shown(), null);
+  }
+  t.diagnostic(`SIMULATED: at most ${worstAhead.toFixed(1)} s ahead of the voice and ${worstBehind.toFixed(1)} s behind it`);
+  assert.ok(worstAhead < 1.6, `${worstAhead} s ahead`); assert.ok(worstBehind < 0.25, `${worstBehind} s behind`);
+});
+test('a voice that is late does not hold the words back', async () => {
+  sim.fresh(); sim.set({ ai: { turns: [{ text: A + B }] }, speech: { first: 9000 } }); let live; const p = sim.ask('Tell me.', () => {}, (l) => { live = l; });
+  await sim.runTo(new Promise((r) => setTimeout(r, 2000))); assert.equal(live.shown(), ''); await sim.runTo(new Promise((r) => setTimeout(r, 2000))); assert.equal(live.shown(), null); await sim.runTo(p); voice.hush(); assert.equal(live.shown(), null);
+});
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
   sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');

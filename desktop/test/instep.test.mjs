@@ -6,13 +6,14 @@ import { readFileSync } from 'node:fs';
 import { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } from '../renderer/instep.js';
 import { plainSpoken, plainReply } from '../renderer/plain.js';
 import { strongPauses } from '../renderer/pauses.js';
-import { sentences } from '../renderer/speech.js';
+import { sentences, timesLine } from '../renderer/speech.js';
 import { maskSoFar, maskExact } from '../renderer/keyecho.js';
 const F = JSON.parse(readFileSync(new URL('../../tools/voice-stream.json', import.meta.url), 'utf8'));
 
 test('the shared cases (tools/voice-stream.json)', () => {
   assert.deepEqual([F.again, F.clauseAfter, F.opener, F.openerWaitMs], [AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT]);
   for (const c of F.pauses) { const at = strongPauses(c.s); assert.deepEqual([0, ...at].map((a, i) => c.s.slice(a, at[i] ?? c.s.length).trim()), c.pieces, c.s); }
+  for (const c of F.times) assert.equal(timesLine(c.t), c.line);
   for (const c of F.split) assert.deepEqual(sentences(c.s), c.out); for (const c of F.said) assert.equal(plainSpoken(c.t), c.said);
   for (const c of F.settled) { const m = settled(c.raw, { clause: c.clause }).pop(); assert.equal(m ? m.text : '', c.say, c.raw); }
   for (const c of F.shown) assert.equal(showable(c.raw), c.show, c.raw);

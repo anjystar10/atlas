@@ -7,8 +7,9 @@ import { applyPcm, LIGHT } from './finish.js';
 import { mask } from './keyecho.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote, sentences } from './speech.js';
-import { Script, AGAIN as OVER, OPENER_WAIT } from './instep.js';
-import { Clip, FinishLive, warm, rest } from './pcmplay.js';
+import { Script, showable, AGAIN as OVER, OPENER_WAIT } from './instep.js';
+import { Clip, FinishLive, warm, rest, level } from './pcmplay.js';
+export { level };
 import { sse, errorCode } from './streamread.js';
 import { plainSpoken } from './plain.js';
 import { UNSURE, whole, settle, late, geminiTrust, laptopTrust } from './hearsure.js';
@@ -189,7 +190,8 @@ export function speak(text, onDone) { const t = speakLive(onDone); return t.end(
 /**
  * Says an answer while the AI is still writing it (R34; what may be said when: instep.js Script). text(so far) as the
  * words come; turn(text) when that was only the words before a tool call; again() when the service dropped out and the
- * words start over; end(text) with the finished reply; stop() for silence. [onDone]: once all of it has been said.
+ * words start over; end(text) with the finished reply; stop() for silence. shown(): what of it the screen may show now, in
+ * step with the voice (null: all of it); open(): the screen needn't wait. [onDone]: once all of it has been said.
  */
 export function speakLive(onDone, { spoken = false } = {}) {
   hush(); const mine = gen, eng = engine();
@@ -280,6 +282,21 @@ export function speakLive(onDone, { spoken = false } = {}) {
     for (const p of [next, now && !now.playing ? now : null]) if (p) { p.dropped = true; if (p.stop) p.stop(); p.got.then((g) => { if (g.sound) g.sound.stop(); }); }
     next = null; small = []; return heard;
   }
+  // ---- the words on screen, in step with the voice: a little ahead of it, never behind
+  const LEAD_CHARS = 12, LATE_MS = 2500; let raw = '', whole = null, open = false, most = 0;
+  /** What of the answer may be on screen now, or null for all of it (nothing is being said, or the voice is late: then the words don't wait). */
+  function shown() {
+    const all = whole ?? raw;
+    if (open || !live() || (times.sentence && !times.sound && Date.now() - times.sentence > LATE_MS)) { open = true; return null; }
+    if (now && now.playing && now.used !== 'windows' && now.sound) {
+      const total = Math.max(now.text.length / (pastCps.get(now.used) || 14) * 1000, 1), left = now.sound.left(total), full = now.sound.total ? now.sound.total() || total : total;
+      most = Math.max(most, script.rawAt(Math.min(now.to, now.from + now.text.length * Math.min(1, Math.max(0, 1 - left / full)) + LEAD_CHARS)));
+    } else if (now && now.playing) most = Math.max(most, script.rawAt(now.to));
+    if (most >= all.length && whole != null) { open = true; return null; }
+    if (!most) return '';
+    const gap = all.slice(most).search(/\s|$/);   // whole words only
+    return showable(all.slice(0, most + gap));
+  }
   const finish = () => { if (!live()) return; rest(); state.busy = false; state.speaking = false; if (times.sound) keepTimes(times); onDone && onDone(); };
 
   async function run() {
@@ -312,10 +329,11 @@ export function speakLive(onDone, { spoken = false } = {}) {
   if (eng && inParts(eng)) warm();
   const running = run();
   return {
-    text(raw) { if (!live() || closed) return; if (!times.ai) times.ai = Date.now(); script.feed(raw); nudge(); },
-    turn(raw) { if (!live() || closed) return; script.close(raw); toolTurn = true; nudge(); },
-    again() { if (!live() || closed) return; script.restart(drop()); },
-    end(text) { if (!live() || closed) return running; closed = true; if (!times.ai) times.ai = Date.now(); if (!script.end(text)) { script.restart(drop()); script.end(text); } nudge(); return running; },
+    text(t) { if (!live() || closed) return; if (!times.ai) times.ai = Date.now(); raw = t; script.feed(t); nudge(); },
+    turn(t) { if (!live() || closed) return; script.close(t); toolTurn = true; raw = ''; most = 0; nudge(); },
+    again() { if (!live() || closed) return; script.restart(drop()); raw = ''; most = 0; },
+    shown, open: () => { open = true; },
+    end(text) { if (!live() || closed) return running; closed = true; if (!times.ai) times.ai = Date.now(); whole = String(text); if (!script.end(text)) { script.restart(drop()); script.end(text); most = 0; } nudge(); return running; },
     stop() { closed = true; if (live()) hush(); },
   };
 }
@@ -341,11 +359,11 @@ async function soundOf(eng, text, before, after, last, p = {}) {
     const v = current(eng), add = (b) => c.add(b), end = () => { if (add.stop) add.stop(); }; p.stop = end;   // taken back: its request ends too
     (eng === 'elevenlabs' ? elevenSpeech(text, before, after, add) : geminiSpeech(text, v, add)).then(() => c.end(), (e) => c.fail(e));
     try { await c.ready; } catch (e) { throw /^sent no audio/.test(e.message) ? new Error(`${engineName(eng)} sent no audio`) : e; }
-    return { stop: () => { end(); c.stop(); }, left: (total) => 1000 * (c.over ? c.left : Math.max(c.left, total / 1000 - c.played)),
+    return { stop: () => { end(); c.stop(); }, left: (total) => 1000 * (c.over ? c.left : Math.max(c.left, total / 1000 - c.played)), total: () => (c.over ? c.secs * 1000 : 0),
       play: async (began) => { clipNow = c; c.onstart = began; const r = await c.play(); if (clipNow === c) clipNow = null; return { ...r, gap: Math.round(c.late * 1000) }; } };
   }
   const url = await speechClip(eng, text, before, last ? '' : after || ' ');
-  return { whole: true, stop: () => free(url), play: (began) => play(url, mine, eng, began), left: (total) => (audio && audio.duration > 0 ? 1000 * (audio.duration - audio.currentTime) / (audio.playbackRate || 1) : total) };
+  return { whole: true, stop: () => free(url), play: (began) => play(url, mine, eng, began), left: (total) => (audio && audio.duration > 0 ? 1000 * (audio.duration - audio.currentTime) / (audio.playbackRate || 1) : total), total: () => (audio && audio.duration > 0 ? 1000 * audio.duration / (audio.playbackRate || 1) : 0) };
 }
 
 /** One piece in Windows' own voice. */

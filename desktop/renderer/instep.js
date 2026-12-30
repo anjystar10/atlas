@@ -127,6 +127,12 @@ export class Script {
     const from = this.taken + lead.indexOf(text); this.taken = from + text.length;
     return { text, from, to: this.taken, last: this.ended && !this.left };
   }
+  /** How many characters of this turn's text, as written, go with the first [at] characters of what is said. */
+  rawAt(at) {
+    const s = at - (this.done ? this.done.length + 1 : 0) - this.shift; let a = { raw: 0, say: 0 }; if (s <= 0) return 0;
+    for (const m of this.marks) { if (s <= m.say) return Math.round(a.raw + (m.raw - a.raw) * (s - a.say) / Math.max(1, m.say - a.say)); a = m; }
+    return a.raw;
+  }
   /** Only an opener is there yet ("Sure."), and more is on its way. */
   get opener() { return !this.ended && !this.taken && this.left.length < OPENER; }
   /** Gives back everything from [at] on: it will be handed over again. */

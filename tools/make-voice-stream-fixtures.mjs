@@ -6,7 +6,7 @@ globalThis.window = { atlasHost: {} };
 const { settled, showable, Script, AGAIN, CLAUSE_AFTER, OPENER, OPENER_WAIT } = await import('../desktop/renderer/instep.js');
 const { plainSpoken } = await import('../desktop/renderer/plain.js');
 const { strongPauses } = await import('../desktop/renderer/pauses.js');
-const { sentences: sentenceList } = await import('../desktop/renderer/speech.js');
+const { sentences: sentenceList, timesLine } = await import('../desktop/renderer/speech.js');
 const { maskSoFar } = await import('../desktop/renderer/keyecho.js');
 
 const long = 'Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist';
@@ -43,6 +43,7 @@ const scripts = [
   { about: 'the finished answer is not what was being said', ops: [['feed', 'It is five. The'], ['take'], ['end', 'It is six.'], ['restart', 'all'], ['end', 'It is six.'], ['take']] },
   { about: 'what his yes would allow comes whole, at the end', ops: [['feed', 'I wrote to Bob. '], ['take'], ['end', 'I wrote to Bob.\n\n**Waiting for your OK:** Send “hi” to Bob'], ['take']] },
 ];
+const times = [{ end: 1000, closed: 2300, words: 3100, ai: 3812, sentence: 3956, sound: 4699, gap: 10, requests: 2 }, { end: 1000, ai: 1712, sentence: 1856, sound: 2599, gap: 640, requests: 3 }, { end: 1000, ai: 1712, gap: 0 }];
 const run = (ops) => {
   const s = new Script(); let last = null; const out = [];
   for (const [op, a] of ops) {
@@ -63,5 +64,6 @@ writeFileSync(new URL('./voice-stream.json', import.meta.url), JSON.stringify({
   pauses: sentences.map((s) => ({ s, pieces: cutAt(s) })), split: split.map((s) => ({ s, out: sentenceList(s) })), said: spoken.map((t) => ({ t, said: plainSpoken(t) })),
   settled: texts.map(([raw, clause = false]) => { const m = settled(raw, { clause }).pop(); return { raw, clause, say: m ? m.text : '' }; }),
   shown: shown.map((raw) => ({ raw, show: showable(raw) })),
+  times: times.map((t) => ({ t, line: timesLine(t) })),
   scripts: scripts.map((s) => ({ ...s, out: run(s.ops) })), keys,
 }, null, 1) + '\n');

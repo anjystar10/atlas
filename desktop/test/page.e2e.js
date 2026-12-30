@@ -30,6 +30,22 @@ function end(why) {
   const seen = new Set();   // each page shows something of its own
   for (const t of new Set(tabs)) { const drawn = await js(`(async () => { document.querySelector('[data-tab="${t}"]').click(); await new Promise((r) => setTimeout(r, 700)); const p = document.querySelector('#page'); return { on: document.querySelector('.nav.on')?.dataset.tab, text: p.textContent.replace(/\\s+/g, ' ').trim().slice(0, 90) }; })()`);
     console.log(`${t}: ${JSON.stringify(drawn)}`); if (drawn.on !== t || !drawn.text || seen.has(drawn.text)) return end(`the ${t} page wasn't drawn`); seen.add(drawn.text); }
+  // >>> an answer read while it's still coming, and sound played as it comes: the real processes and the real sound card's clock, with silence (R34)
+  const srv = require('http').createServer((q, r) => {
+    const sse = q.url === '/words'; r.writeHead(200, { 'content-type': sse ? 'text/event-stream' : 'audio/pcm' }); let n = 0;
+    const t = setInterval(() => { if (++n > 10) { clearInterval(t); return r.end(); } r.write(sse ? `data: ${n}\n\n` : Buffer.alloc(9600)); }, 50);
+  }); await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const got = await js(`(async () => {
+    const at = 'http://127.0.0.1:${srv.address().port}', t0 = performance.now(); let words = '', first = 0;
+    const w = await atlasHost.stream(at + '/words', { method: 'POST' }, (d) => { first = first || performance.now() - t0; words += d; });
+    const whole = performance.now() - t0, { Clip } = await import(new URL('pcmplay.js', location.href).href), c = new Clip({ rate: 24000 }); let began = 0;
+    const s = atlasHost.stream(at + '/sound', { method: 'POST', binary: true }, (b) => c.add(b)).then((r) => { c.end(); return r; });
+    await c.ready; c.onstart = () => { began = performance.now(); }; const p = await Promise.race([c.play(), new Promise((r) => setTimeout(() => r({ slow: true }), 8000))]); await s;
+    return { ok: w.ok && w.streamed, lines: words.split('\\n\\n').length - 1, first: Math.round(first), whole: Math.round(whole), played: p, took: Math.round(performance.now() - began), bytes: c.bytes };
+  })()`);
+  console.log('streaming: ' + JSON.stringify(got)); srv.close();
+  if (!got.ok || got.lines !== 10 || got.first > got.whole - 200 || got.bytes !== 96000 || !got.played.ok || got.took < 1500) return end('an answer that streams was not read or played as it came');
+  // <<<
   end('');
 })().catch((e) => end(String((e && e.stack) || e)));
 require('./crawl-main.js');
