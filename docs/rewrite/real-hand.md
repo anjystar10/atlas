@@ -71,11 +71,16 @@ On the installed test build, with something harmless waiting for an OK:
 
 If one of 1 to 5 says "couldn't tell that this was your own hand", don't release: tell the main session which one.
 
-## The phone, by reading only
+## The phone
 
-It has a similar gap. An app he gave accessibility access can press Atlas's Approve, and one with notification access can
-press it on a notification. Atlas's own screen control refuses Atlas's windows. Android 12 and later block most taps
-through another app's overlay; only Erase refuses covered taps itself. Nothing was changed there.
+It had a similar gap, fixed as R32: [real-hand-phone.md](real-hand-phone.md).
+
+## His typed yes, refused by mistake (fixed 2026-12-29)
+
+The first version of "he went there himself" also refused him. The keyboard is usually in the chat box already, put there by the page or by
+Windows, so clicking it moved nothing and the click wasn't noticed. Now his own press on a box that already has the keyboard counts as going
+there. That opened a new gap for a moment: any press of his, anywhere, vouched for a button a tool had just worked. So the press has to be at
+that very place. `realhand.test.mjs` "both halves together" fails on each of the two older versions.
 
 ## Proof (CI, a real Windows desktop, the whole app)
 
@@ -87,5 +92,4 @@ after a stood-in press of his own. The packed app is checked too: the native par
 
 - Never seen: what Windows says about his real mouse, touchpad, touch screen, pen and keyboard. CI has none, so the checks above decide.
 - Not tried: two screens with different scales, a real screen reader, Remote Desktop.
-- The phone's gap needs its own item.
 - An independent test pass by a reviewer.
