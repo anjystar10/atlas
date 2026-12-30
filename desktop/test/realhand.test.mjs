@@ -38,7 +38,7 @@ test('a key counts only from hardware, and on a button he went to himself', () =
   // how the keyboard came to a control is asked as it gets there: his own Tab or press, just now
   const went = { kind: 'focus' }, there = { kind: 'focus', x: 200, y: 300, scale: 1 }; assert.equal(ok([n(KD, 20, { key: 9 })], went), true); assert.equal(ok([n(DOWN, 20)], there), true);
   assert.equal(ok([n(DOWN, 20, { x: 500 })], there), false, 'he pressed somewhere else'); assert.equal(ok([n(DOWN, 20)], went), false, 'a press has a place'); assert.equal(ok([n(KD, 20, { key: 9 })], there), false);
-  assert.equal(ok([n(KD, 900, { key: 9 })], went), false); assert.equal(ok([n(KD, 20, { key: 13 })], went), false); assert.equal(ok([], went), false);
+  assert.equal(ok([n(KD, 700, { key: 9 })], went), true, 'the PC was slow for a moment'); assert.equal(ok([n(KD, 1200, { key: 9 })], went), false); assert.equal(ok([n(KD, 20, { key: 13 })], went), false); assert.equal(ok([], went), false);
   for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(KD, 20, { key: 9, origin })], went), false);
   assert.equal(ok([n(KD, 20, { key: 13 })], enter), true); assert.equal(H.judge([n(KD, 20, { key: 13 })], { ...enter, reached: false }, at).why, 'focus', 'something else put the keyboard there');
 });
@@ -58,6 +58,21 @@ test('it fails closed, and one press is one yes', () => {
   let t = 1000; const h = H.createHand({ native: native([]), now: () => t }), notes = real(); const h2 = H.createHand({ native: native(notes), now: () => t });
   h2.window({ getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(7n); return b; }, on() {} }); assert.equal(h.press(click).ok, false);
   assert.equal(h2.press(click).ok, true); t += 50; assert.equal(h2.press(click).ok, true, 'the same press, asked about twice while it is handled'); t += 400; assert.equal(h2.press(click).ok, false, 'later it is used up');
+});
+test('Space or a button held a while is still one press, and one yes', () => {
+  for (const [held, good] of [[100, true], [400, true], [3000, true], [4500, false]]) {
+    let t = 1000; const notes = [n(KD, 5, { key: 32 })]; const h = H.createHand({ native: native(notes), now: () => t }); h.window({ getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(7n); return b; }, on() {} });
+    const down = { kind: 'key', key: 32, reached: true }, up = { ...down, held: true };
+    assert.equal(h.press(down).ok, true); t += held; notes[0].ago += held; notes.push(n(KU, 2, { key: 32 }));
+    assert.equal(h.press(up).ok, good, `let go after ${held} ms`); assert.equal(h.press(up).ok, good, 'the page asks once more as it handles it');
+    t += 300; notes[0].ago += 300; assert.equal(h.press(up).ok, false, 'and then it is used up');
+  }
+});
+test('a choice from a list: the list is a window of its own, and it needs his hand too', () => {
+  const pick = { kind: 'pick' }; assert.equal(ok([n(DOWN, 90, { root: 55 }), n(UP, 20, { root: 55 })], pick), true); assert.equal(ok([n(KD, 20, { key: 13, root: 55 })], pick), true); assert.equal(ok([], pick), false);
+  for (const origin of [MADE, NONE, GIVEN]) assert.equal(ok([n(DOWN, 90, { root: 55, origin }), n(UP, 20, { root: 55, origin })], pick), false);
+  assert.equal(ok([n(UP, 5000, { root: 55 })], pick), false); assert.equal(ok([n(DOWN, 90, { root: 55 }), n(UP, 20, { root: 55 })], { kind: 'any' }), false, 'anything else counts in his window only');
+  const list = new El('select', {}, me), p = page((x) => ({ ok: x.kind === 'pick' })); assert.equal(p.fire('change', list), true); assert.equal(page(NO).fire('change', list), false);
 });
 test('the installed app has no stand-in', () => {
   H.standIn = { all: true };
@@ -178,6 +193,6 @@ const KNOWN = {
   approve: { 'allow.js': 1, 'aware.js': 1, 'botsui.js': 1, 'crewface.js': 1, 'crewui.js': 2, 'hud.js': 1, 'linkwire.js': 1 }, approveAll: { 'aware.js': 1, 'botwire.js': 1 },
   level: { 'aware.js': 2, 'autonomyui.js': 1, 'orb-float.js': 1 }, more: { 'aware.js': 1, 'bots.js': 2, 'botwire.js': 1, 'crewface.js': 1, 'crewui.js': 1 }, control: { 'linkui.js': 1, 'linkwire.js': 2 },
   trading: { 'trade.js': 5 }, free: { 'app.js': 6, 'autonomyui.js': 1 }, later: ['app.js:Allow'],
-  focus: ['data-at=', 'o.tabIndex = -1', '[data-k=no]', '#hudcore', "b.querySelector('button')", 'img.focus()'],   // Home, a photo, a No, the HUD: nothing there needs it
+  focus: ['o.tabIndex = -1', '[data-k=no]', '#hudcore', "b.querySelector('button')", 'img.focus()'],   // a photo, a No, the HUD: nothing there needs it
      // later: gets its data-yes on the next line
 };
