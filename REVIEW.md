@@ -5382,3 +5382,55 @@ Verdict: **don't ship this commit.** `7971ce0a` may still ship as it is; this on
 
 REVIEWED fix-voice-delay e05ab80c: 1 open (R34-R20, a low rest)
 Verdict: **ship.** Not verified: as in the earlier passes (by ear, his laptop's speed, real services).
+
+## R35: Atlas starts talking sooner, the phone (`fix-voice-delay-phone`)
+
+Pass at `2b681245` (`DONE`), 2026-12-31, against `origin/main` (0.12.6). All changed product code was read, and the changed tests; `Asks.kt`'s and `Claims.kt`'s word lists were compared with the PC only through the shared cases. **Nothing was run by me:** no Gradle and no emulator here. "CI" means the branch's own runs on this commit, both green: Compile check 52861313141, and Files on device 52861316018 on Android 13 and 14. Every finding below is by reading.
+
+### R35-R1 (medium): a yes can answer a request he hasn't been shown yet
+- `Conversation.cloud`, `Voice.Reply.shown`. While something waits for his OK the voice is not fed, as intended. But `finishReply` marks the request as put to him at once, while the screen now shows the reply only as far as the voice has got (and nothing at all for up to 2.5 s before the first sound). In 0.12.6 the whole reply, with "Waiting for your OK: …", was on screen at that moment.
+- So a "yes" he types during "I wrote to Bob." counts for the request behind it, which he has neither heard nor seen. Speaking needs the microphone, which stops the voice and shows everything first, so this is about typing. The PC opens the whole text in this case (`live.open()`); the phone has no such step.
+- Fix: when this turn may ask (`asks`), or `finishReply` put something to him, show all of the reply at once. Test: `shown` gives the whole text for such a reply before any sound.
+- Status: open.
+
+### R35-R2 (medium): something he said while Atlas worked can vanish
+- `Conversation.send`, the "late" part. Words he adds while Atlas works, too late to be read, are taken out of the chat and sent again as the next request once the reply has been spoken: `say.end(reply.text) { next() }`. If that reply's voice was silenced before (he tapped to cut in, or played a voice memo), `Reply.end` returns at once and `next` never runs. The words are gone from the chat and Atlas never gets them.
+- 0.12.6 lost them only when he cut in after the reply was finished. Now Atlas speaks while it is still writing, so cutting in earlier loses them too. Rare, but it's his words, without a trace.
+- Fix: run `next` whatever happened to the voice (a dead reply calls it straight away), and take the words out of the chat only then. Status: open.
+
+### R35-R3 (medium, for the release): the part that joins it all is not tested
+- No unit test and no emulator check runs `Conversation` with a pretend AI, or `Voice.Reply`'s hush, Stop and `shown`. The pieces are well tested (`Speaker`, `Script`, `Sse`, `Writing`). Whether they're joined so that an action stays silent, a `say` line is refused and Stop reaches the voice rests on `InStepTest` looking for three lines of source text in `Conversation.kt`. That would catch a deleted line, not a wrong one. R1 and R2 are both in that joint.
+- The PC has this test (`voicelive.test.mjs`, through the real `brain.js`). The phone has what it needs: `gemini_endpoint` may point at 127.0.0.1.
+- Fix: on the emulator, one question, one action with a tool, one Stop and one cut-in, with a pretend Gemini on the phone itself. Status: open.
+
+### R35-R4 (low): opening the microphone before the first word doesn't silence the reply
+- `Voice.hush` cuts only a reply that has begun to speak. If he opens the microphone while Atlas is still working, the reply starts talking into it. 0.12.6 did the same, but the class's own note says otherwise, and on the PC a hush counts. An approval can't come of it: what the microphone can answer was fixed when it opened. Fix: `hush` also ends the reply that is waiting to speak (`saying`). Status: open.
+
+### R35-R5 (low): a hush at the very moment a reply begins can leave things on
+- `Reply.start` runs on the network's thread. If `hush` comes between `now = this` and the lines after it, `begin` still sets `busy` and takes the audio focus, and with the laptop's voice the Device Link is left listening all the time: `letGo` has already run. The next speech repairs the first two, nothing repairs the link. Fix: look at `dead` again at the end of `start`, and undo all three. Status: open.
+
+### R35-R6 (low): stopped replies keep their sound in memory
+- `Speaker.stop` empties the queue but not the piece being played, and each message keeps its `Reply`. Up to about 3 MB for a stopped long reply, until the message leaves memory. Fix: clear the pieces' sound in `stop`, and let go of `Msg.voice` when it's over. Status: open.
+
+### R35-R7 (low): while an action runs, Atlas can't answer him with a quick line
+- In a held reply the `say` tool refuses everything but a plan, so a side question ("what time is it?") gets no quick answer until the end, and the AI is told the line "says something is done or found", which isn't true. Fix: allow a line with no claim when it answers something he just said, or give the real reason. Status: open.
+
+### R35-R8 (low): a cut-off Claude tool call runs with nothing in it
+- `Sse.Claude.whole`: input that was cut short becomes `{}` and the call still runs. The PC refuses the whole answer. The phone's OpenAI-style path does the same as before this branch, and the tools I looked at refuse missing details. Fix: as on the PC. Status: open.
+
+### The questions asked, by reading unless it says otherwise
+- **Approvals:** `heard` empties what was asked, for typed, spoken and added words alike; a finished reply alone fills it again, and still says in full what a yes covers. Buttons, notifications and the laptop carry the request's own number and are untouched. Only R1 is new.
+- **Keys and thinking:** every key on the phone is taken out before the screen, the voice or the chat gets the words, half a key too, and with the R34-R1 order. Thinking is left out in all three formats. Unknown tools count as changing something (CI).
+- **Stop:** ends the voice, the connection at the next words, and nothing follows (CI, 2 and 8 ms on the emulator). `onSpoken` comes once, after the last sound, and not after a hush.
+- **Sound:** the line is closed after the last sound and on Stop, and the focus given back, but for R5. A phone call: as in 0.12.6, Atlas doesn't listen for losing the sound.
+- **Network:** 120 s of silence ends it, signs of life don't count, another key or try starts the words over.
+- **Daniel:** nothing uses Android's own voice any more (CI looks through all the code), and the changed code gives alarms no voice. Only a press downloads him, and mobile data is still asked about. Other downloaded voices speak only while in use.
+- **The laptop's voice:** the bug was real. The old code began to look for the answer after the question had been sent, and an answer nobody waits for is thrown away. The fix is right. No test covers it.
+- **The shared cases:** the file is the same as the PC's at `e05ab80c`, and all its sections are read by Kotlin tests.
+- **Weakened tests:** none that matter. Two went with the code they tested (Android's voice), and the first-piece test follows his wish for whole sentences. The longer sample on the emulator is honest: the check measures the gap between pieces, so it needs two.
+- **Shown failing first?** Not for Daniel, thinking, claims and actions. The rules themselves would catch the old behaviour, as they test code that didn't exist; the joining wouldn't (R3).
+
+**Not verified:** anything by ear or on his phone; Bluetooth, calls, screen off and rotation while Atlas speaks; the voice's process dying in the middle of a reply; real answers from any service; memory and battery over a long day.
+
+REVIEWED fix-voice-delay-phone 2b681245: 8 open (R35-R1, R2, R3 medium; R4 to R8 low)
+Verdict: **ship as a test copy for his own phone. As a release: after R35-R1, R2 and R3.**
