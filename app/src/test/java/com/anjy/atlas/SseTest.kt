@@ -116,6 +116,8 @@ class SseTest {
         fun form(o: JSONObject?) = o?.let { Thinking.Form(it.optBoolean("text"), it.optInt("clean")) }
         fun JSONArray.flags() = (0 until length()).map { getBoolean(it) }
         for (c in shared.getJSONArray("refuses").items()) assertEquals(c.getBoolean("named"), Thinking.refuses(c.getString("message")))
+        for ((said, named) in listOf("""{"detail":"enable_thinking is not supported"}""" to true, """{"detail":[{"loc":["body","chat_template_kwargs"],"msg":"Extra inputs are not permitted"}]}""" to true,
+            """{"error":{"message":"maximum context length exceeded; reasoning tokens 0"}}""" to false)) assertEquals(said, named, Thinking.refuses(said))
         for (c in shared.getJSONArray("misses").items()) { var was: Thinking.Miss? = null; for (n in c.getJSONArray("list").flags()) was = Thinking.afterMiss(was, n, c.getLong("now"))
             val want = c.getJSONObject("is"); assertEquals(want.getInt("misses") to want.optLong("until"), was!!.misses to was.until); assertEquals(c.getBoolean("mustThink"), Thinking.mustThink(was, 2000)); assertEquals(c.getBoolean("aDayLater"), Thinking.mustThink(was, 1000 + 24 * 3_600_000L)) }
         for (c in shared.getJSONArray("thinkers").items()) assertEquals(c.getBoolean("thinks"), Thinking.thinker(c.getString("model")))

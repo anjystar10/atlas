@@ -624,6 +624,91 @@
    {
     "raw": "Your next meeting is at nine. The next one",
     "show": "Your next meeting is at nine."
+   },
+   {
+    "raw": "Here are the parts.\n- Saved searches\n- Your alerts\n- Boo",
+    "show": "Here are the parts.\n- Saved searches\n- Your alerts"
+   },
+   {
+    "raw": "What it has:\n1. Saved searches\n2) Changed files\n* Sent mail\n+ Deleted items.\n• Closed off roads\n",
+    "show": "What it has:\n1. Saved searches\n2) Changed files\n* Sent mail\n+ Deleted items.\n• Closed off roads"
+   },
+   {
+    "raw": "  - Sorted by date\n  - Finished work. Kept for a year. Then",
+    "show": "- Sorted by date\n - Finished work. Kept for a year."
+   },
+   {
+    "raw": "Here it is:\n```js\nlet stopped = false;\n// Done. Sent to the log.\nsaved = true;\nset(x)\n",
+    "show": "Here it is:\n```js\nlet stopped = false;\n// Done. Sent to the log.\nsaved = true;\nset(x)"
+   },
+   {
+    "raw": "```\na\n```\nDone. Now ",
+    "show": "```\na\n```"
+   },
+   {
+    "raw": "```js\nlet a = 1;\n```\nIt is short.\n```js\nsent = 2;\nclo",
+    "show": "```js\nlet a = 1;\n```\nIt is short.\n```js\nsent = 2;"
+   },
+   {
+    "raw": "| Report | Sent |\n|---|---|\n| Done | 3 |\n| Your file is saved. Yes | 4 |\n| Sav",
+    "show": "| Report | Sent |\n|---|---|\n| Done | 3 |\n| Your file is saved. Yes | 4 |"
+   },
+   {
+    "raw": "One.\n- I've sent it to Bob.\n- Two\n",
+    "show": "One."
+   },
+   {
+    "raw": "One.\n- Saved searches\n- Your reminder is set.\n- Two\n",
+    "show": "One.\n- Saved searches"
+   },
+   {
+    "raw": "One.\n1. It's done.\nTwo\n",
+    "show": "One.\n1."
+   },
+   {
+    "raw": "One.\n- Two\n\nDone.\nThree\n",
+    "show": "One.\n- Two"
+   },
+   {
+    "raw": "Saved searches\n- Two\n",
+    "show": ""
+   }
+  ],
+  "listed": [
+   {
+    "s": "- Saved searches",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Reminder set for six",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Done.",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- I've saved it",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- It’s done",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- Your alerts",
+    "bare": false,
+    "listed": false
+   },
+   {
+    "s": "- Your alert is set",
+    "bare": true,
+    "listed": true
    }
   ],
   "beforeTool": [
@@ -1268,6 +1353,30 @@
     "Bob could not be reached.",
     true,
     null
+   ]
+  },
+  {
+   "about": "what is said stays strict: bare words in a list still wait",
+   "ops": [
+    [
+     "feed",
+     "Here are the parts.\n- Saved searches\n- Your alerts\n"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "Here are the parts.\n- Saved searches\n- Your alerts"
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "Here are the parts.",
+    true,
+    "Saved searches. Your alerts."
    ]
   },
   {

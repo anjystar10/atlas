@@ -30,7 +30,9 @@ in `tools/voice-stream.json`, which that branch owns.
   show it once.
 - **Nothing is called done before it is** (`Claims.kt`, R34-R13): a sentence that says something was sent, saved or found waits for the
   end of its turn, on screen too. If a tool call follows, it isn't said, and the `say` tool refuses it. So on screen an answer
-  now comes sentence by sentence. English only.
+  now comes sentence by sentence; code, tables and lists still come line by line. Money and orders are caught however it's put
+  ("Payment made.", "Trade executed."), and a "no" or "to" in another part of the sentence doesn't let it through (R34-R16). It's
+  a list of patterns, in English only: the instruction to the AI stands in front of it, and neither is a guarantee.
 - **A yes** answers only what a finished reply asked (`Situation.heard`, R34-R2).
 
 ## Decisions (2026-12-30)

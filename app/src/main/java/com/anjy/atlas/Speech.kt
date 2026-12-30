@@ -253,7 +253,10 @@ object Speech {
         while (i < t.length) {
             val c = t[i]
             if (c == '\n') { if (t.substring(start, i).isNotBlank()) out.add(i); start = i + 1 }
-            else if (c in ".!?…") {
+            else if (c in "。！？") {   // (no space follows these)
+                while (i + 1 < t.length && t[i + 1] in "。！？”’」』）)") i++
+                if (i + 1 < t.length) { out.add(i + 1); start = i + 1 }
+            } else if (c in ".!?…") {
                 val at = i
                 while (i + 1 < t.length && t[i + 1] in ".!?…\"')”’*_") i++
                 if (i + 1 < t.length && (t[i + 1] == ' ' || t[i + 1] == '\t')) {   // a new line ends it by itself, above

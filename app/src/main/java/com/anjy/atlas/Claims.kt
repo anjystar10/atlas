@@ -13,7 +13,7 @@ object Claims {
     private const val ED = """(?!(?:need|feed|speed|proceed|succeed|exceed|indeed|bleed|seed|weed|hundred|red|bed|naked|wicked|sacred)\b)[a-z]{2,}ed"""
     private const val DONE = "(?:$ODD|$ED)"
     // of a thing ("it is …"), only what Atlas could have done to it: "it is raining" or "is planned" is just how things are
-    private const val STATE = """(?:done|sent|set|saved|booked|paid|deleted|cancell?ed|created|added|removed|moved|updated|changed|scheduled|ordered|posted|uploaded|downloaded|installed|turned|switched|placed|logged|noted|remembered|renamed|finished|completed|sorted|fixed|found|recorded|submitted|published|filed|shared|copied|started|stopped|forwarded|replied|emailed|texted|bought|transferred|told|blocked|unlocked|locked|muted|snoozed|dismissed|cleared|archived|reset|printed|registered|signed|activated|enabled|disabled|connected|reserved|arranged|handled|settled|opened|closed off|taken care of)"""
+    private const val STATE = """(?:done|sent|set|saved|booked|paid|deleted|cancell?ed|created|added|removed|moved|updated|changed|scheduled|ordered|posted|uploaded|downloaded|installed|turned|switched|placed|logged|noted|remembered|renamed|finished|completed|sorted|fixed|found|recorded|submitted|published|filed|shared|copied|started|stopped|forwarded|replied|emailed|texted|bought|transferred|told|blocked|unlocked|locked|muted|snoozed|dismissed|cleared|archived|reset|printed|registered|signed|activated|enabled|disabled|connected|reserved|arranged|handled|settled|opened|closed off|taken care of|sold|executed|delivered|withdrawn|filled|confirmed|refunded|approved)"""
     private const val BE = """(?:'s|'re| is| are| was| were|'s been|'ve been| has been| have been| had been)"""
     private const val SOFT = """(?:\s+(?:now|just|already|also|always|all|even|[a-z]+ly))*"""
     private const val I = """(?:^|[\s,;:(“"])(?:i|we)"""
@@ -25,7 +25,7 @@ object Claims {
         Regex("""${I}(?:\s+can)?\s+(?:now\s+)?see\b"""),
     )
     /** These need nothing before them that makes it a wish, a plan, a condition or a no: "I'll tell you when it's done", "let me see what was sent". */
-    private val UNLESS = Regex("""\b(?:can|could|will|would|should|may|might|must|shall|to|let|if|unless|when|once|until|till|before|after|while|whether|not|never|no|want|need|needs|have it|have them|get it|be)\b|'ll\b|n't\b""")
+    private val UNLESS = Regex("""\b(?:can|could|will|would|should|may|might|must|shall|to (?:be|have|get|make|see|let|keep)|let|if|unless|when|once|until|till|before|after|while|whether|not|never|no|want|need|needs|have it|have them|get it|be)\b|'ll\b|n't\b""")
     /** It's set, your reminder for six is set, that went through, the lights are off now, Done. Reminder set for six. Email sent. */
     private val STATED = listOf(
         Regex("""(?:^|\s)(?:it|that|this|they|he|she|you|everything|both|all|your\b.{0,60}?|the\b.{0,60}?)${BE}${SOFT}\s+${STATE}\b"""),
@@ -37,6 +37,13 @@ object Claims {
         Regex("""^(?:all\s+)?${STATE}\b"""),
         Regex("""^(?!the\b|a\b|an\b|there\b|he\b|she\b|they\b|you\b|it\b)(?:[\p{L}\d'-]+\s+){1,5}${STATE}(?=\s*(?:[.!,]|$|(?:for|to|at|on|in|from|as)\b))"""),
     )
+    /** What happened to money, an order or a message, however it's put: "Payment made.", "Trade executed.", "Your payment to Ada has gone through" (R34-R16). */
+    private val THINGS = listOf(
+        Regex("""\b(?:payment|purchase|transfer|order|trade|deposit|withdrawal|refund|position|bet|sale|booking|reservation|money|funds|cash|bill|invoice|subscription|message|email|text|call|app|tab|window|alarm|change|swap|top-up)s?\b(?:(?!\b(?:who|which|that)\b).){0,60}?(?:\s|-)(?:made|executed|placed|closed|filled|paid|settled|completed|complete|confirmed|processed|cancell?ed|refunded|transferred|delivered|opened|submitted|sent|bought|sold|gone|successful|(?:went|gone|is|are) through)\b"""),
+        Regex("""\b(?:has|have|got) (?:your|the) (?:message|email|note|text|money|payment|file)\b"""),
+    )
+    /** Where one part of a sentence ends and the next begins: a "no" or "to" in one doesn't undo what the other says ("No problem, it's sent."). */
+    private val PART = Regex("""[,;:]\s|\s[—–-]\s""")
     private val OPENER = Regex("""^(?:(?:ok|okay|sure|right|alright|all right|yes|yep|great|perfect|good|good news|there|there you go|there we go|well|so|now)\b[\s,.!:—–-]*)+""")
     private val QUOTE = Regex("[’‘`´]"); private val MARKS = Regex("[*_~#>]"); private val HEAD = Regex("""^[\s\-•\d.)("“]+""")
 
@@ -47,6 +54,7 @@ object Claims {
     fun claims(sentence: String, listed: Boolean = false): Boolean {
         val t = sentence.lowercase().replace(QUOTE, "'").replace(MARKS, "").replace(HEAD, "").trim(); if (t.isEmpty()) return false
         if (ALWAYS.any { it.containsMatchIn(t) }) return true
-        return listOf(t, t.replace(OPENER, "")).any { x -> (if (listed) STATED.dropLast(2) else STATED).any { r -> val m = r.find(x); m != null && !UNLESS.containsMatchIn(x.substring(0, m.range.last + 1)) } }
+        val parts = t.split(PART); val rules = if (listed) STATED.dropLast(2) else STATED + THINGS
+        return (listOf(t, t.replace(OPENER, "")) + parts.drop(1)).any { x -> rules.any { r -> val m = r.find(x); m != null && !UNLESS.containsMatchIn(x.substring(0, m.range.last + 1).split(PART).last()) } }
     }
 }
