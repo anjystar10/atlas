@@ -173,7 +173,10 @@ object VoicesOnDevice {
             val frozen = pid(); android.os.Process.sendSignal(frozen!!, 19); LocalVoice.use(ctx, george.id); val t3 = SystemClock.elapsedRealtime(); var over = false
             main { Voice.speak(ctx, "Good evening again, Anjy.") { over = true } }
             check("a hung voice is given up on, and its process ended", until(25_000) { !LocalVoice.available(ctx) } && until(3_000) { pid() != frozen }, "${LocalVoice.problem}, ${pid()}"); val gave = SystemClock.elapsedRealtime() - t3
-            check("and Atlas doesn't stay silent for good", until(30_000) { over } && Voice.lastSpoke?.startsWith("George") == false, "${Voice.lastSpoke}"); note("a frozen engine was given up on after $gave ms; then ${Voice.lastSpoke} spoke")
+            check("and Atlas doesn't stay silent for good", until(30_000) { over } && Voice.lastSpoke == null, "$over ${Voice.lastSpoke}")
+            // nobody else is on this phone: Daniel is offered, once, and only a press would download him
+            check("Daniel is offered when he was needed", until(5_000) { shows("Download a Backup Voice?") } && LocalVoice.job == null, null); picture("voices-offer")
+            check("Not Now closes it, and it isn't made again", tap("Not Now") && until(3_000) { !shows("Download a Backup Voice?") } && !LocalVoice.offerDue(ctx), null); note("a frozen engine was given up on after $gave ms; then ${Voice.lastSpoke} spoke")
             LocalVoice.use(ctx, george.id); LocalVoice.patience = 20.0; check("and he speaks again afterwards", runCatching { LocalVoice.speech(ctx, "Good evening.", true) }.isSuccess, LocalVoice.problem)
 
             // too slow: another voice takes over, it's said, and he rests

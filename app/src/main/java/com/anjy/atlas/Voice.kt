@@ -33,10 +33,13 @@ object Voice {
     /** What each voice did last time it was asked ("worked 14:02" / "failed 14:02: …"), for Me → Voice. */
     val engineState = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun stamp() = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date())
+    /** The app on screen, to show why nothing was said. Main thread. */
+    var onSilent: ((String) -> Unit)? = null
     /** No voice said it: the reply stays on the screen, and one line says why. Each time, so silence is never a riddle. */
     private fun noteSilent(app: Context, why: String) {
         lastSpoke = null; Log.w(TAG, "nothing could be said: $why"); LocalVoice.wanted(app)
-        main.post { try { android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
+        // (Android cuts a toast after two lines, so the app on screen shows the line itself)
+        main.post { onSilent?.let { it(why); return@post }; try { android.widget.Toast.makeText(app, why, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
     }
 
     @Volatile private var notedAt = 0L

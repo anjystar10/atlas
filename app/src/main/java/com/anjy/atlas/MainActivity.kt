@@ -444,7 +444,7 @@ class MainActivity : Activity() {
         // quick in, a moment to read, quick out
         banner.alpha = 0f; banner.translationY = -dp(12).toFloat()
         banner.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(140).withEndAction {
-            banner.animate().alpha(0f).setStartDelay(2400).setDuration(220).start()
+            banner.animate().alpha(0f).setStartDelay(maxOf(2400L, msg.length * 45L)).setDuration(220).start()
         }.start()
     }
 
@@ -953,7 +953,7 @@ class MainActivity : Activity() {
         AvatarService.setAppInFront(this, true)
         if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
-        LocalVoice.onOffer = { if (resumedNow && !isDestroyed) offerDaniel() }; body.postDelayed({ if (resumedNow && !isDestroyed) offerDaniel() }, 600)
+        Voice.onSilent = { if (!isDestroyed) showBanner(it, MUTED) }; LocalVoice.onOffer = { if (resumedNow && !isDestroyed) offerDaniel() }; body.postDelayed({ if (resumedNow && !isDestroyed) offerDaniel() }, 600)
         Conversation.listen(onChat)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
         Sync.listen(onSync); Sync.syncSoon(this, 500); Sync.setForeground(this, true)
@@ -975,7 +975,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         ticker.removeCallbacks(tick); returnedFromSystem = true
         pausedAt = System.currentTimeMillis()
-        resumedNow = false; LocalVoice.onOffer = null
+        resumedNow = false; LocalVoice.onOffer = null; Voice.onSilent = null
         PermissionCenter.atlasInFront = false   // >>> background first
         Connections.asker = null   // >>> connections: nothing on screen to ask with
         Trading.asker = null   // >>> trading
