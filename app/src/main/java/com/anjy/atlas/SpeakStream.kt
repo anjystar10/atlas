@@ -168,7 +168,8 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
         if (ready.isEmpty() || asking >= kind.atOnce) return 0
         if (!first) { val soon = if (ended) kind.aheadMs else kind.soonMs; val a = aheadMs(); if (a > soon) return a - soon }
         else if (!ended && !resting) {
-            val need = if (script.opener) InStep.OPENER_WAIT_MS else kind.graceMs; val waited = now() - readyAt
+            // "Sure.": said in one breath with what follows, if that comes in a moment (a voice on the phone makes the next one while it says this)
+            val need = if (script.opener && kind.opening == null) InStep.OPENER_WAIT_MS else kind.graceMs; val waited = now() - readyAt
             if (waited < need) return need - waited
         }
         val p = script.take(if (first) kind.first else kind.rest, kind.rest, kind.whole, if (first) kind.opening else kind.next) ?: return 0

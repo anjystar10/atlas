@@ -11,7 +11,7 @@ object Pauses {
     private val ASKED = Regex("""\?["')”’*_]*\s*$""")
     /** Two halves that lean on each other: a condition, a choice, a contrast. */
     private val LEANS = Regex("""\b(if|unless|whether|either|neither|not only|or|the (?:more|less|sooner|longer))\b|\bnot\b[^.;:]*,\s+but\b""", RegexOption.IGNORE_CASE)
-    private val CLAUSE = Regex(""",\s+(?=(?:and|but|so|yet|because|then)\s+(?:I|you|he|she|it|we|they|there|this|that|these|those|the|your|my|his|her|our|their|nobody|everyone|nothing|everything|[A-Z]\p{Ll}+)\b)""")
+    private val CLAUSE = Regex(""",\s+(?=(?:which|where)\s+\p{Ll}|(?:and|but|so|yet|because|then)\s+(?:I|you|he|she|it|we|they|there|this|that|these|those|the|your|my|his|her|our|their|nobody|everyone|nothing|everything|[A-Z]\p{Ll}+)\b)""")
     private val STRONG = Regex("""[;:]\s+|\s+[—–]\s+|—""")
     private val LIST = Regex(""";\s""")
     private val JOINED = Regex("""^(?:if|unless|or)\b""", RegexOption.IGNORE_CASE)

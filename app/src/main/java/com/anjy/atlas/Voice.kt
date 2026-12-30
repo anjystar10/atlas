@@ -238,7 +238,7 @@ object Voice {
         // ---- the words on screen, in step with the voice
 
         @Volatile private var written = ""; @Volatile private var whole = false; @Volatile private var done = false; @Volatile private var mute = false
-        private var waitedFrom = 0L; private var before: Pair<Int, String>? = null
+        private var waitedFrom = 0L; private var movedAt = 0L; private var before: Pair<Int, String>? = null
         /** [text], the reply on screen, as far as the voice has got. All of it once the voice is over, or silenced, or too long in coming. Main thread. */
         fun shown(text: String): String {
             if (dead || done || (mute && speaker == null) || text.isEmpty()) return text   // (nothing will be heard: the words don't wait for it)
@@ -249,7 +249,9 @@ object Voice {
             }
             waitedFrom = 0L
             if (at == Speaker.ALL) return text
-            before?.let { (n, t) -> if (n == at) return t }
+            // (the voice ran dry in the middle for as long as that: the words go on without it)
+            before?.let { (n, t) -> if (n == at) return if (System.nanoTime() / 1_000_000 - movedAt < HOLD_MS) t else text }
+            movedAt = System.nanoTime() / 1_000_000
             val raw = written; val n = wordEnd(raw, at)
             return (if (whole && n >= raw.length) text else InStep.closed(if (whole) text.take(n) else InStep.showable(raw.take(n)))).also { before = at to it }
         }
