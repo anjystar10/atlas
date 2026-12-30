@@ -32,6 +32,7 @@ in `tools/voice-stream.json`, which that branch owns.
 - Gemini waits up to 0.25 s after the first sentence, in case the whole reply is there by then: most short replies stay one request.
 - If streaming speech is refused (400), the same request is made in one go before his designed voice is judged, so a
   streaming problem can never be remembered as "voice refused".
+- Kept models ("refuses not to think", "puts its thinking in the text") are remembered by address and model name only.
 - Daniel never rests after a slow piece: nobody is left to speak for him.
 - Daniel in memory: loaded when he talks to Atlas and Daniel is the only voice left, or for ten minutes after another voice
   failed; put away after 60 s of silence. Loaded and speaking he takes up to about 420 MB (R21's figure).
@@ -43,10 +44,53 @@ in `tools/voice-stream.json`, which that branch owns.
 
 ## Measurements
 
-See the end of this file once CI has run.
+**Simulated** (`SpeakStreamTest`, printed by `check.yml`): a pretend AI that thinks for 0.9 s and writes 400 letters a second, and a
+pretend voice service that needs 0.5 s to begin and makes speech 4 times faster than it plays. The same for both columns.
+
+| Part of the wait, short reply (152 letters) | 0.12.6 | Now, Gemini | Now, laptop's voice |
+|---|---|---|---|
+| Making sure he has finished (`Speech.Pace`) | 1.1 to 2.8 s | the same, on purpose | the same |
+| Writing his words down | not touched | the same | the same |
+| The AI's first words | 0.90 s | 0.90 s | 0.90 s |
+| Something can be said (0.12.6: the whole answer) | +0.35 s | +0.10 s | +0.10 s |
+| The voice's first sound arrives | +2.93 s | +0.77 s (0.25 s of it waiting for the rest) | +1.32 s |
+| Playback starts | +0.06 s | +0.05 s | 0 s |
+| **First sound after his words are written down** | **4.24 s** | **1.82 s** | **2.32 s** |
+
+A long reply (about 1,000 letters): first sound 6.36 s before, 1.72 s now (laptop 3.00 s). Longest gap 3.47 s before, 0 s now.
+
+**A voice on the phone** (Fable, George, Daniel: one engine). By R21's measurement on a phone-class processor: speech made 6 times faster
+than it plays, 0.6 s to load. Short reply, first sound: 1.84 s before and 1.59 s now when it's loaded; 2.44 s before and 1.59 s now
+when it isn't, because it now loads while the AI thinks (before, only when the microphone opened). His phone's own speed isn't known.
+It stays loaded for 60 s after the last word, or until the screen goes off; 165 to 206 MB between pieces, about 420 MB at the peak (R21).
+
+**A thinking model:** all of its thinking comes on top of every column above. For spoken questions it's now asked not to think
+(OpenRouter, NVIDIA). How long his took hasn't been measured: Me, Voice now shows it.
+
+**On an emulator (Android 13 and 14), the real sound line** with a pretend voice: first sound 0.46 and 0.48 s, no gap between
+pieces, Stop within 1 ms, and the reply lasts as long as it should at 0.86 speed.
+
+**Requests:** a reply that is whole within 0.25 s of its first sentence is one request, as before. Otherwise one more at most than 0.12.6
+for short and long replies alike (short 1 → 2, long 2 → 2 in the simulation), plus one for the first words before a tool.
+
+**The words on screen** in the simulation: at most 0.4 s ahead of the voice and 0.16 s behind it.
+
+## Proposal (not built): write his words down during the wait
+
+The wait that makes sure he has finished is now the largest part. It shouldn't be shortened. But the writing down could begin at about
+0.6 s of quiet and be thrown away if he goes on: that hides the writing down (about 0.5 to 1.5 s). It costs an extra hearing for
+every long pause, so for the laptop's own hearing only. The same proposal as the PC's.
+
+## Changelog notes
+
+- Atlas starts talking with the first sentence of its answer, while the rest is still being written.
+- The words appear on screen as they're said.
+- Voices say whole sentences, so questions and lists sound right.
+- Android's computer voice is gone: Daniel is the backup, a free download in Me, Voices.
+- A thinking AI answers spoken questions without thinking first, where its service allows that.
+- Me, Voice shows how long the last reply took to start, part by part.
 
 ## Not done / Next
 
-1. CI on the final commit; an emulator run.
-2. Nothing here was heard by a person, and no real service was called: first replies on his phone should be looked at in
+1. Nothing here was heard by a person, and no real service was called: first replies on his phone should be looked at in
    Me, Voice ("Last reply: …").

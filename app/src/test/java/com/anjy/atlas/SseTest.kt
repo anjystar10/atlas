@@ -72,7 +72,7 @@ class SseTest {
     @Test fun thinkingIsNeverTheAnswer() {
         fun run(bare: Boolean, vararg ev: String): Triple<List<String>, Int, Pair<String, List<String>>> = Server(5, SSE to ev.toList() + oa("{}", "\"stop\"")).use { s ->
             val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); val seen = mutableListOf<String>(); var thought = 0; val learned = mutableListOf<String>()
-            o.bare = bare; o.learned = { learned.add(it) }; o.onText = { seen.add(it) }; o.onThinking = { thought++ }; Triple(seen, thought, o.call("sys").text to learned) }
+            o.bare = bare; o.learned = { learned.add(it) }; o.onText = { seen.add(it) }; o.onThinking = { thought++ }; val said = o.call("sys").text; Triple(seen, thought, said to learned) }
         // in a field of its own (NVIDIA; OpenRouter)
         run(false, oa("""{"reasoning_content":"He wants the time."}"""), oa("""{"reasoning":"Hm.","reasoning_details":[{"type":"reasoning.text","text":"Hm."}]}"""), oa("""{"content":"It is five."}""")).let { assertEquals(listOf("It is five."), it.first); assertEquals(2, it.second); assertEquals("It is five.", it.third.first) }
         // in the text, the tags cut anywhere
