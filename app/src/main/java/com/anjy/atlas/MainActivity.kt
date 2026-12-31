@@ -813,8 +813,11 @@ class MainActivity : Activity() {
     /** What a message asks is in front of him, in the chat or on the talking screen. */
     private val shows: (Conversation.Msg) -> Boolean = { m ->
         if (!resumedNow) false else talkScreen?.holds(Plain.reply(m.text), m.asksFrom)
-            ?: (covers == 0 && tab == 0 && chatList?.let { l -> OnScreen.end((0 until l.childCount).map { l.getChildAt(it) }.lastOrNull { it.tag == bubbleSig(m, true) }, m.asksFrom) } == true)
+            ?: (covers == 0 && tab == 0 && chatList?.let { l -> seen.add(m.id, (0 until l.childCount).map { l.getChildAt(it) }.lastOrNull { it.tag == bubbleSig(m, true) }, m.asksFrom, askBarTop()) } == true)
     }
+    private val seen = OnScreen.Seen()
+    /** Where the "Ask Atlas" bar begins: what lies behind it isn't seen. */
+    private fun askBarTop(): Int { val r = android.graphics.Rect(); return if (::composer.isInitialized && composer.isShown && composer.getGlobalVisibleRect(r)) r.top else Int.MAX_VALUE }
     /** A sync finished: the Log and Me show what came in. */
     private val onSync: () -> Unit = { if (tab != 0) render(keepScroll = true) }
 
@@ -849,7 +852,8 @@ class MainActivity : Activity() {
             override fun onDrag(dx: Float, y: Float) = dragPage(dx, y)
             override fun onRelease(dx: Float, velocityX: Float, x: Float, y: Float) = releasePage(dx, velocityX, x, y)
         }).apply { isVerticalScrollBarEnabled = false; background = null }
-        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateLatestChip() }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateLatestChip(); if (android.os.SystemClock.uptimeMillis() > followUntil) Conversation.looked() }   // (rushing by on its way to the latest isn't seeing)
+        scroll.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) v.post { Conversation.looked() } }   // the keyboard came or went
         scroll.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) followUntil = 0L; false }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

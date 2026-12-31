@@ -283,7 +283,9 @@ object Conversation {
              /** The only requests this message can answer (a button that showed one; something said earlier). null: what Atlas last asked. */
              can: List<String>? = null,
              /** How far the words can be trusted; null: as they were just heard, or fully when typed (Situation.heard). */
-             trust: HearSure.Trust? = null) {
+             trust: HearSure.Trust? = null,
+             /** These words are in the chat already, as these messages. */
+             added: List<Msg> = emptyList()) {
         val app = ctx.applicationContext
         load(app)
         val q = text.trim().ifEmpty { when { media.isEmpty() -> ""; media.any { it.video } -> "What's in this video?"; media.any { it.isFile } -> "Have a look at this."; else -> "What's in this picture?" } }
@@ -294,8 +296,11 @@ object Conversation {
         // said while Atlas worked, and not read yet: it goes with this
         val also = (waiting + generateSequence { live.poll() }).map { it.text }; waiting.clear(); thenListen = null; goes = null
         val whole = if (also.isEmpty()) q else "$q\n(Before this I also said, and you haven't answered it yet: ${also.joinToString(" / ") { "“$it”" }})"
-        val asked = Msg(true, q, "You", System.currentTimeMillis(), media = media)
-        messages.add(asked)
+        // what's in the chat already stays the same message, so the other device doesn't get a second one; of several, the last takes the words of all (R35-R10)
+        val asked = added.lastOrNull()?.also { it.text = q } ?: Msg(true, q, "You", System.currentTimeMillis(), media = media)
+        val joined = added.dropLast(1); messages.removeAll { m -> joined.any { it === m } }
+        if (joined.isNotEmpty()) then.add { try { Sync.noteDeleted(app, "chat", joined.map { it.id }) } catch (_: Exception) {} }   // once it's saved here
+        if (messages.none { it === asked }) messages.add(asked)
         val reply = Msg(false, "", "Atlas", System.currentTimeMillis())
         messages.add(reply)
         inFlight = asked to reply
@@ -349,9 +354,8 @@ object Conversation {
         val app = goes ?: return
         if (busy || waiting.isEmpty()) return
         val late = waiting.toList(); val then = thenListen; waiting.clear(); thenListen = null; goes = null
-        messages.removeAll { m -> m.fromUser && late.any { it.msg === m } }   // (they come back as the message sent now)
         send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = then,
-            can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust }))
+            can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust }), added = late.map { it.msg })
     }
     /** The microphone closed: if he said nothing to take them along, they go now. */
     internal fun micClosed() { mainHandler.postDelayed({ if (!Hear.listening) sendWaiting() }, 400) }
@@ -362,9 +366,14 @@ object Conversation {
     internal fun showsOn(s: (Msg) -> Boolean) { if (s !in screens) screens.add(s) }
     internal fun gone(s: (Msg) -> Boolean) { screens.remove(s) }
     private fun look(m: Msg) { if (!m.reached && (m.voice?.saidAll == true || (m.shown == m.text && screens.toList().any { try { it(m) } catch (_: Exception) { false } }))) m.reached = true }
+    private var asking: Msg? = null
+    /** The chat scrolled, or its size changed: more of what was asked may have been seen by now (R35-R9). */
+    internal fun looked() { asking?.let { if (messages.lastOrNull() === it) look(it) } }
     /** [m] asks him something: a yes counts only once that was seen or heard, and while nothing newer stands below it (a bot's report, the PC's own question). */
     private fun asksNow(m: Msg) {
-        m.voice?.open(); m.asksFrom = m.text.lastIndexOf("**Waiting for your OK:**").let { if (it <= 0) 0f else 0.9f * it / m.text.length }
+        m.voice?.open(); asking = m
+        // by letters or by lines, whichever begins higher up: short lines take more room than their letters say
+        m.asksFrom = m.text.lastIndexOf("**Waiting for your OK:**").let { at -> if (at <= 0) 0f else 0.9f * minOf(at.toFloat() / m.text.length, m.text.take(at).count { it == '\n' }.toFloat() / (m.text.count { it == '\n' } + 1)) }
         Situation.reached = { if (Looper.myLooper() == Looper.getMainLooper()) look(m); m.reached && messages.lastOrNull() === m }
         for (ms in longArrayOf(150, 600, 2_000)) mainHandler.postDelayed({ look(m) }, ms)
     }
