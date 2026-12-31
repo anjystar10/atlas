@@ -172,6 +172,9 @@ object Voice {
 
     /** The emulator test's own voice, instead of any real one (ConversationOnDevice). */
     internal var standIn: Speaker.Make? = null
+    /** The same test's way to act at one exact moment of a reply's beginning: 0, about to take the voice; 1, it has just been taken. */
+    internal var atStart: ((Int) -> Unit)? = null
+    internal val holdsSound get() = focusReq != null
     /** The reply being spoken now, for [hush]. */
     @Volatile private var now: Reply? = null
 
@@ -193,9 +196,9 @@ object Voice {
             return engine(app).let { if (it == LocalVoice.ID && !english) other(app) else it } ?: LocalVoice.BACKUP.takeIf { english && LocalVoice.backup(app) != null }
         }
         private fun start(e: String): Speaker {
-            hush()
+            hush(); atStart?.invoke(0)
             synchronized(Voice) { mine = ++gen; now = this }
-            begin(app); eng = e
+            begin(app); eng = e; atStart?.invoke(1)
             if (e == LaptopVoice.ID) { Link.init(app); link.set(true); Link.setActive(true) }   // the line stays open for the whole reply, not once for each piece
             val ear: (String) -> String = if (onPhone(e)) ({ t -> Voice.clean(VoiceNumbers.keepSigns(t)) }) else ({ t -> Voice.clean(t) })
             return Speaker(SpeakKind.of(e), ear, ::make, SpeechOut(speechAttrs), Told()).also { speaker = it; if (dead) undo(it) }

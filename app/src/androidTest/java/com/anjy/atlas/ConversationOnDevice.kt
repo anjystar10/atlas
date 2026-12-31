@@ -82,6 +82,14 @@ object ConversationOnDevice {
             // ---- hushed at the very moment it begins, many times (R35-R5)
             fresh(); repeat(25) { k -> val th = thread { Voice.speak(ctx, "This is number $k.") }; if (k % 3 > 0) Thread.sleep(k % 7L); main { Voice.hush() }; th.join(); main { Voice.hush() } }; SystemClock.sleep(500)
             check("chat: hushed as it begins, nothing stays on", main { !Voice.busy && !Voice.speaking }, null)
+            // and at each exact moment, however the threads fall (R35-R11)
+            for ((what, at, how) in listOf<Triple<String, Int, (Voice.Reply) -> Unit>>(Triple("stopped just before it takes the voice", 0) { it.stop() }, Triple("silenced just before", 0) { it.hushEarly() },
+                Triple("stopped just after", 1) { it.stop() }, Triple("hushed just after", 1) { Voice.hush() })) {
+                said.clear(); val r = Voice.Reply(ctx); var hit = false
+                Voice.atStart = { k -> if (k == at && !hit) { hit = true; main { how(r) } } }; val th = thread { r.end("This one is not to be heard.", null) }; th.join(); Voice.atStart = null; SystemClock.sleep(400)
+                check("chat: a reply $what leaves nothing on", hit && main { !Voice.busy && !Voice.speaking && !Voice.holdsSound } && !Voice.speaking, "$hit busy ${Voice.busy} sound ${Voice.holdsSound}")
+                main { Voice.hush() }
+            }
 
             // ---- Stop, in the middle of the answer
             val long = List(12) { k -> text(if (k == 0) 100 else 500, "Here is line number ${k + 1} of a rather long answer. ") }
@@ -127,6 +135,29 @@ object ConversationOnDevice {
                 open("Is there anything left to do?"); check("chat: seen in the app, a typed yes answers it, before it was all said", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } == listOf(token), Voice.speaking)
                 open("And now?"); main { Conversation.mergeFromSync(ctx, listOf("from-the-pc" to JSONObject().put("user", false).put("text", "Shall I delete the old photos?").put("source", "Atlas").put("at", System.currentTimeMillis() + 5))) }
                 check("chat: with the PC's own question below it, a yes doesn't pay the gym", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), null)
+                // ---- a long one: an email to approve, more than fits above the keyboard (R35-R9)
+                ChatAsk.take(ref); val mail = (1..16).joinToString("\n") { "Line $it of the letter to the bank, as is." }.take(600); val ref2 = ChatAsk.add("Send the email to the bank", mail) { "sent" }; val token2 = ChatAsk.list().last().token
+                fun <V : android.view.View> all(c: Class<V>): List<V> { val l = mutableListOf<V>(); fun go(v: android.view.View) { if (c.isInstance(v) && v.isShown) l.add(c.cast(v)!!); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(home.window.decorView); return l }
+                val field = main { all(android.widget.EditText::class.java).last() }
+                ins.uiAutomation.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
+                fun keyboard(): Boolean { main { field.requestFocus(); ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(field, 0) }; return until(8_000) { main { home.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true } } }
+                val kb = keyboard()
+                val sc = home.scroll
+                fun top() = main { sc.getChildAt(0).height - sc.height }
+                /** The long request comes; [then] is what he does with the chat; then he sends "yes" as he does in the app. */
+                fun mailed(then: () -> Unit): List<String> { fresh(); main { home.tab = 0; home.render() }; keyboard(); g.next(listOf(text(100, "Shall I send it? [$ref2]")), listOf(text(100, "All right."))); ask("Is there anything left to do?", spoken = false); idle(); then()   // (not read aloud: only the screen counts)
+                    main { Conversation.send(ctx, "yes") }; val a = Situation.answerable; idle(); return a }
+                fun hold(ms: Long, y: () -> Int) { val end = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < end) { main { sc.scrollTo(0, y()) }; SystemClock.sleep(15) } }
+                fun read(to: () -> Int) { hold(1_800) { 0 }; var y = 0; while (y < to()) { y = minOf(to(), y + 60); hold(320) { y } } }
+                var long = 0
+                val seen = mailed { SystemClock.sleep(1500); long = main { sc.getChildAt(0).height } - main { sc.height }; read { top() }; SystemClock.sleep(500) }
+                check("chat: a long request, read by scrolling with the keyboard open: a typed yes counts", kb && long > 0 && seen == listOf(token2), "keyboard $kb, $long px more than fits, $seen")
+                check("chat: its beginning never seen: a yes doesn't count", mailed { SystemClock.sleep(3000) }.isEmpty(), null)
+                check("chat: its end never seen: a yes doesn't count", mailed { hold(1_800) { 0 }; hold(1_500) { 60 } }.isEmpty(), null)
+                /** Scrolled so that the last line stands just behind the "Ask Atlas" bar. */
+                fun behind() = main { val t = all(android.widget.TextView::class.java).last { it !is android.widget.EditText && "letter to the bank" in it.text }; val a = IntArray(2); val b = IntArray(2); t.getLocationOnScreen(a); field.getLocationOnScreen(b); sc.scrollY + (a[1] + t.height) - b[1] - 12 }
+                check("chat: its end only ever behind the ask bar: a yes doesn't count", mailed { read { behind() } }.isEmpty(), null)
+                ChatAsk.take(ref2)
             } finally { main { home.finish() }; ChatAsk.take(ref); first = 100 }
 
             // ---- what he adds while Atlas works is never lost (R35-R2)
@@ -139,7 +170,9 @@ object ConversationOnDevice {
                 val got = until(12_000) { sent() == 1 }; SystemClock.sleep(500); quiet()
                 check("chat: words added too late are sent once, and stay in the chat: $what", got && sent() == 1 && inChat() == 1, "sent ${sent()}, in the chat ${inChat()}")
             }
-            late("spoken to its end") {}
+            var ids = emptyList<String>()
+            late("spoken to its end") { ids = main { Conversation.messages.filter { it.fromUser }.map { it.id } } }
+            check("chat: and it's the same message still, so the other device has no second one (R35-R10)", main { Conversation.messages.filter { it.fromUser }.map { it.id } } == ids && ids.size == 2, "$ids")
             late("silenced") { main { Conversation.hush() } }
             late("silenced once it was written") { idle(); main { Conversation.hush() } }
             late("stopped, with his next message") { main { Conversation.stop() }; SystemClock.sleep(700); check("chat: after Stop nothing starts by itself", g.asked.size == 1 && main { !Conversation.busy }, g.asked.size); ask("Right.") }
