@@ -5434,3 +5434,47 @@ Pass at `2b681245` (`DONE`), 2026-12-31, against `origin/main` (0.12.6). All cha
 
 REVIEWED fix-voice-delay-phone 2b681245: 8 open (R35-R1, R2, R3 medium; R4 to R8 low)
 Verdict: **ship as a test copy for his own phone. As a release: after R35-R1, R2 and R3.**
+
+### R35 at `0cd54068820fb63f3d3ef3f6e2f47ef18a6559fa`, 2026-12-31: second pass (`2b681245..0cd54068` only)
+
+All changed product code and tests read. Nothing run by me; no Gradle or emulator here. **CI, looked up by me:** Compile check 52873929174 and Files on device 52873933512 are green on this commit, Android 13 and 14, every "chat:" check included. **The red run is real:** 52866924499 on `fix-voice-delay-phone-red2` is `2b681245` plus the test and its voice hook only, and the same seven checks fail on both Androids: hushed before the first word; the asking reply not whole on screen; a yes before it was seen or heard; the PC's question below it; and added words after "silenced", "silenced once written" and "stopped".
+
+| | |
+|---|---|
+| R35-R1 | **closed**: a yes counts only for a request that was on a screen in front of him, or said to its end. The way it is measured brings R35-R9 |
+| R35-R2 | **closed**: added words go once in all the ways tested. Rests: R35-R10 |
+| R35-R3 | **closed**: the real conversation and voice run on the emulator with a pretend Gemini |
+| R35-R4 | **closed** (failed first, passes now) |
+| R35-R5 | **mostly closed**, a rest in R35-R11 |
+| R35-R6 | **closed** |
+| R35-R7 | **closed** |
+| R35-R8 | **closed** for the chat: refused for Claude and the OpenAI-style services, streamed or not for the latter. Bots ask Claude for whole answers, and there `max_tokens` isn't looked at; as before this branch |
+
+### R35-R9 (medium): a typed yes to a longer request can be refused again and again
+- `OnScreen.end`, `Conversation.asksNow`. The asking part has to be in view *all at once*, and that is looked at only 0.15, 0.6 and 2 s after the reply, and when he sends his yes. He types with the keyboard open, which takes a good third of the screen, and nothing closes it when he sends. An email to approve is shown with up to 600 letters of its text; with the lines around it that is about 18 to 20 lines. By my estimate this doesn't fit above the keyboard. I couldn't measure it.
+- Then: he reads all of it, scrolling, and types "yes". It doesn't count, Atlas is told to ask again, shows the same long request, and the next yes fails the same way. In the app the typed yes is the way to allow it; the floating panel's Allow opens the chat for such a request. It fails closed, so nothing wrong is allowed. Ways out: close the keyboard and have it asked again, or have it read aloud.
+- The emulator check uses "Pay the gym £20", which always fits.
+- Fix: remember that its beginning was seen and that its end was seen, not both at once, and look again when the chat scrolls or its size changes. Test: a request with 600 letters of detail and the keyboard open, read by scrolling, then a typed yes counts; without scrolling it doesn't.
+- Status: open.
+
+### R35-R10 (low): his added words can show twice, and be forgotten in two cases
+- **Twice:** `sendWaiting` takes the added message out and sends it again as a new one. It now stays in the chat while the reply is spoken, long enough to be synced. A chat message that goes missing without `Sync.noteDeleted` isn't deleted in the cloud (`SyncPlan.stamp`), so the PC keeps both, and the first can come back to the phone. It is sent to the AI as a request only once. Fix: note the deletion, or keep the message and its id.
+- **After a restart:** the waiting list is only in memory. The words stay in the chat, but nothing sends them any more. Nothing is sent twice.
+- **Already picked up:** if Atlas had read them for a step that was then stopped or failed, they aren't sent along with the next message. The check "failed" passes in that case too, since it counts the failed request as sent.
+- Status: open.
+
+### R35-R11 (low): one moment is left in which a stopped reply stays "busy"
+- `Voice.Reply.stop` and the new `hushEarly` mark a reply as dead without waiting for its lock. If that falls between `feed`'s own look at `dead` and `now = this` in `start`, `undo` finds `now === this`, not null, and leaves `busy` and the audio focus on. Nothing is said; music stays turned down and a talk doesn't end by itself until the next speech. The new check covers `Voice.hush` only. Fix: in `undo`, `now == null || now === this`. Status: open.
+
+### The points asked about
+- **After Stop:** the added words wait and go with his next message, once (tested). Lost or doubled: see R10. A yes among them approves nothing: only the new message's own words count.
+- **A bot's report below a request:** a yes then answers nothing, and Atlas asks again; the new question stands last, so the next yes counts. It repeats only if another report arrives in between each time. A yes can't land on the report or on another request. While Atlas is answering, a report goes in above the exchange and changes nothing.
+- **`Voice.standIn`:** set only by the emulator test. It is a variable inside the app, with no setting, message or address that reaches it, so another app can't.
+- **The caption, the talking screen and the small sheet, by reading:** right in the main. The caption counts only when none of it is cut off. The talking screen shows a third of the screen at most, so a long request counts there only once it was said to its end. Two small gaps, both towards counting: the part of the chat behind the "Ask Atlas" bar counts as seen, and where the asking part begins is reckoned by letters, not lines, so with short lines at the end its first line may already have scrolled off.
+- **Not shown failing first:** the floating panel, spoken yeses, side questions, the hush as a reply begins, cut-off calls and the laptop's answer. By reading, the tests for side questions, cut-off calls and the laptop's answer would fail on the old code. The one for a typed yes in a floating panel that cuts the reply short would too. The other panel and spoken checks show what should work; "hushed as it begins" can pass by luck.
+- **Protection lost?** `ApprovalIdTest` only follows a renamed line. The source check taken out of `InStepTest` is replaced by better ones, but on the emulator, which runs only when somebody starts it, not on every push. Start "Files on device" for every later change to `Conversation.kt` or `Voice.kt`.
+
+**Not verified:** R35-R9 on a real screen; anything by ear or on his phone; sync with a real PC; Bluetooth, calls, rotation; real services.
+
+Open at `0cd54068`: 3 (R35-R9 medium; R10, R11 low). No REVIEWED line while R35-R9 is open.
+Verdict: **ship as a test copy. As a release: after R35-R9.**
