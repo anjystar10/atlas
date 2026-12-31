@@ -116,7 +116,7 @@ object ConversationOnDevice {
             val pane = main { MiniPanel(android.view.ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_NoActionBar), ctx.getSystemService(android.view.WindowManager::class.java), {}, {}, {}, {}, {}).also { it.show() } }
             val shows: (Conversation.Msg) -> Boolean = { m -> pane.holds(m.text, m.asksFrom) }
             try {
-                fun floating(answer: String): List<String> { fresh(); main { Conversation.showsOn(shows) }; g.next(listOf(text(100, answer))); ask("Is there anything left to do?"); idle(); main { pane.reply(reply().shown) }; SystemClock.sleep(900); return main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } }
+                fun floating(answer: String): List<String> { fresh(); main { Conversation.showsOn(shows) }; g.next(listOf(text(100, answer))); ask("Is there anything left to do?"); idle(); val now = reply(); main { pane.reply(now.shown) }; SystemClock.sleep(900); return main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } }
                 check("chat: seen in the floating panel, a typed yes answers it", floating("Shall I pay the gym? [$ref]") == listOf(token), main { pane.shown })
                 check("chat: cut short there (it shows twelve pieces), it doesn't", floating((1..13).joinToString("\n\n") { "```\nline $it\n```" } + "\n\nShall I pay the gym? [$ref]").isEmpty(), null)
             } finally { main { Conversation.gone(shows); pane.close() } }
