@@ -73,6 +73,16 @@ object ConversationOnDevice {
             check("chat: the say tool is refused such a line, and the tool ran", g.asked.size == 2 && g.asked[1].toString().let { "not said" in it && "Log" in it } && reply().steps.isNotEmpty(), "${g.asked.size} ${reply().steps}")
             check("chat: then he hears how it went", quiet() && said.joinToString(" ") == "Saved. It's in your Log now." && until(2_000) { dones.get() == 1 }, "$said ${dones.get()}")
 
+            // a side question while something is being done gets its short answer (R35-R7); a line nobody asked for doesn't
+            fun aside(add: String?): String { fresh(); g.next(listOf(text(700, "I'll do it now. "), call(300, "remember", JSONObject().put("text", "The ladder is in the shed"))), listOf(call(500, "say", JSONObject().put("text", "It's ten past six."))), listOf(text(100, "Saved.")))
+                ask("Remember that the ladder is in the shed."); SystemClock.sleep(250); if (add != null) main { Conversation.interject(ctx, add) }; idle(); quiet(); return g.asked.last().toString() }
+            check("chat: a side question is answered while it works", "Said it" in aside("What time is it?") && "It's ten past six." in said, said.toList())
+            check("chat: otherwise the AI is told the real reason", "While you are doing something" in aside(null) && "It's ten past six." !in said, said.toList())
+
+            // ---- hushed at the very moment it begins, many times (R35-R5)
+            fresh(); repeat(25) { k -> val th = thread { Voice.speak(ctx, "This is number $k.") }; if (k % 3 > 0) Thread.sleep(k % 7L); main { Voice.hush() }; th.join(); main { Voice.hush() } }; SystemClock.sleep(500)
+            check("chat: hushed as it begins, nothing stays on", main { !Voice.busy && !Voice.speaking }, null)
+
             // ---- Stop, in the middle of the answer
             val long = List(12) { k -> text(if (k == 0) 100 else 500, "Here is line number ${k + 1} of a rather long answer. ") }
             fresh(); g.next(long); ask("Tell me about Lagos."); val on = until(10_000) { Voice.speaking }; main { Conversation.stop() }
@@ -96,6 +106,20 @@ object ConversationOnDevice {
             check("chat: nobody has seen or heard it yet: a yes answers nothing", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), null)
             fresh(); g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); quiet(); SystemClock.sleep(300)
             check("chat: heard to its end, a yes answers it", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } == listOf(token), said.toList())
+            // spoken: what the microphone can answer is fixed when it opens
+            fun aloud(cut: Boolean): List<String> { fresh(); g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); if (cut) until(15_000) { Voice.speaking } else quiet(); SystemClock.sleep(200)
+                return main { Conversation.hush(); Situation.listening(); Situation.heard("yes", spoken = true, trust = HearSure.Trust.SURE) } }
+            first = 100; check("chat: cut off before it had asked, with no screen in front of him, a spoken yes answers nothing", aloud(true).isEmpty(), said.toList())
+            check("chat: heard to its end, a spoken yes answers it", aloud(false) == listOf(token), said.toList()); first = 1500
+            // floating Atlas: the panel over other apps, the same view the app opens
+            ins.uiAutomation.executeShellCommand("appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow").close(); until(5_000) { android.provider.Settings.canDrawOverlays(ctx) }
+            val pane = main { MiniPanel(android.view.ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_NoActionBar), ctx.getSystemService(android.view.WindowManager::class.java), {}, {}, {}, {}, {}).also { it.show() } }
+            val shows: (Conversation.Msg) -> Boolean = { m -> pane.holds(m.text, m.asksFrom) }
+            try {
+                fun floating(answer: String): List<String> { fresh(); main { Conversation.showsOn(shows) }; g.next(listOf(text(100, answer))); ask("Is there anything left to do?"); idle(); main { pane.reply(reply().shown) }; SystemClock.sleep(900); return main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } }
+                check("chat: seen in the floating panel, a typed yes answers it", floating("Shall I pay the gym? [$ref]") == listOf(token), main { pane.shown })
+                check("chat: cut short there (it shows twelve pieces), it doesn't", floating((1..13).joinToString("\n\n") { "```\nline $it\n```" } + "\n\nShall I pay the gym? [$ref]").isEmpty(), null)
+            } finally { main { Conversation.gone(shows); pane.close() } }
             // in the app, in front of him
             val home = ins.startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
             try {

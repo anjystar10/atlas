@@ -58,10 +58,18 @@ in `tools/voice-stream.json`, which that branch owns.
   strong pause, never in a question, choice, condition, contrast, quotation or list. The phone's own voices take at most 300
   letters (a question 900) at once; past their engine's limit of sounds it's cut between two words.
 
+- **A yes counts only for what reached him** (R35-R1): a reply that asks for his OK is on the screen whole at once, and a yes answers it only
+  if its asking part was in front of him (the chat, the talking screen, the small sheet, the floating panel, or uncut in the caption), or
+  was said to its end, and nothing newer stands below it: not a bot's report, nor the PC's own question. Otherwise Atlas asks again.
+- **What he adds while Atlas works** (R35-R2) stays in the chat and goes once: by itself when the voice is done with the reply or was
+  silenced (if he's just opened the microphone, with what he says), and after Stop only with his next message. Stop starts nothing.
+- A tool call that was cut short is refused and asked for again, from Claude and the OpenAI-style services (R35-R8).
+
 ## Proof
 
 `InStepTest`, `SpeakStreamTest`, `SseTest`, `AudioFinishTest`, `VoiceFixTest`, `VoicesTest`; on Android itself
-`SpeakOnDevice` (`files-on-device.yml`). The same tests on 0.12.6's behaviour fail: branch `fix-voice-delay-phone-red`.
+`SpeakOnDevice` and `ConversationOnDevice` (the real conversation and its voice, with a pretend Gemini on the phone; `files-on-device.yml`).
+The last one fails on `2b681245` in 7 of its checks: branch `fix-voice-delay-phone-red2`. The same tests on 0.12.6's behaviour fail: branch `fix-voice-delay-phone-red`.
 
 ## Measurements
 
