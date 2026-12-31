@@ -170,6 +170,8 @@ object Voice {
      */
     fun speak(ctx: Context, text: String, onDone: (() -> Unit)? = null) = Reply(ctx.applicationContext).end(text, onDone)
 
+    /** The emulator test's own voice, instead of any real one (ConversationOnDevice). */
+    internal var standIn: Speaker.Make? = null
     /** The reply being spoken now, for [hush]. */
     @Volatile private var now: Reply? = null
 
@@ -280,6 +282,7 @@ object Voice {
 
         /** One piece spoken: the chosen voice first; if it fails, the next natural voice there's a key for. A voice that failed isn't asked again in this reply. */
         private fun make(text: String, before: String?, after: String?, sink: Speaker.Sink) {
+            standIn?.let { it.speak(text, before, after, sink); return }
             val chosen = eng!!; var rest = text; var why: String? = null
             for (e in (listOf(chosen) + if (only != null) emptyList() else listOfNotNull(other(app)) + engines(app) + LocalVoice.BACKUP).distinct()) {
                 if (sink.gone) return
