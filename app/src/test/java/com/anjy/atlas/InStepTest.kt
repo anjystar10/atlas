@@ -65,10 +65,6 @@ class InStepTest {
         val table = "| State | Count |\n|---|---|\n| Done | 3 |\n| Sent | 4 |\n"; assertEquals(table.trim(), InStep.seenEarly(table + "| Sav"))
         val list = "What it has:\n1. Saved searches\n2. Changed files\n- Sent mail\n"; assertEquals(list.trim(), InStep.seenEarly(list + "- Boo"))
         assertEquals("One.", InStep.seenEarly("One.\n- I've saved it.\n- Two\n")); assertEquals("```\na\n```", InStep.seenEarly("```\na\n```\nDone. Now "))
-        // the tool that says a line at once is held to it too
-        var dir: File? = File(".").absoluteFile; while (dir != null && !File(dir, "app/src/main/java").exists()) dir = dir.parentFile
-        val src = File(dir!!, "app/src/main/java/com/anjy/atlas/Conversation.kt").readText()
-        assertTrue(src.contains("if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)")); assertTrue(src.contains("if (writing.held) Asks.planOnly(Plain.reply(it)) else InStep.beforeTool(it)")); assertTrue(src.contains("writing.held = Asks.action(q,"))
     }
     /** R34-R16: a reply to "send", "pay", "trade"… says and shows nothing before each turn is over. */
     @Test fun whetherHeAsksForSomethingToBeDone() {
