@@ -345,6 +345,9 @@ object Providers {
         })   // no piece of a key the service quoted (review R12)
     }
 
+    /** A tool call that was cut short isn't run; the answer is asked for again (502: it may pass). */
+    private const val CUT = "%s's answer broke off in the middle of an action, so nothing was done."
+
     // ---- a conversation with tools, one task long ----
 
     abstract class Session {
@@ -474,10 +477,11 @@ object Providers {
             m.optJSONArray("tool_calls")?.let { a ->
                 for (i in 0 until a.length()) {
                     val tc = a.getJSONObject(i); val f = tc.optJSONObject("function") ?: continue
-                    val args = try { JSONObject(f.optString("arguments").ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
+                    val args = try { JSONObject(f.optString("arguments").ifBlank { "{}" }) } catch (_: Exception) { throw Gemini.Failure(CUT.format(p.name), code = 502) }   // never run with half its words, or none (R35-R8)
                     calls.add(Gemini.Call(f.optString("name"), args, tc.optString("id").ifEmpty { "call_$i" }))
                 }
             }
+            if (calls.isNotEmpty() && choice.optString("finish_reason") == "length") throw Gemini.Failure(CUT.format(p.name), code = 502)
             // keep the assistant turn as sent, minus fields some services refuse to get back
             val keep = JSONObject().put("role", "assistant").put("content", if (text.isEmpty() && calls.isNotEmpty()) JSONObject.NULL else text)
             m.optJSONArray("tool_calls")?.let { keep.put("tool_calls", it) }
@@ -513,6 +517,7 @@ object Providers {
             val said = Sse.Claude()
             val r = written("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude", said)
             said.problem?.let { (code, e) -> throw Gemini.Failure(explain("Claude", code, e.toString(), listOf(key)), code = code) }
+            if (said.broken) throw Gemini.Failure(CUT.format("Claude"), code = 502)
             val content = r.optJSONArray("content") ?: JSONArray()
             val text = StringBuilder(); val calls = mutableListOf<Gemini.Call>()
             for (i in 0 until content.length()) {

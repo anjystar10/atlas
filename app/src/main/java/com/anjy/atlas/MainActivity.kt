@@ -810,6 +810,11 @@ class MainActivity : Activity() {
     override fun onBackPressed() = handleBack()
 
     private val onChat: () -> Unit = { chatChanged() }
+    /** What a message asks is in front of him, in the chat or on the talking screen. */
+    private val shows: (Conversation.Msg) -> Boolean = { m ->
+        if (!resumedNow) false else talkScreen?.holds(Plain.reply(m.text), m.asksFrom)
+            ?: (covers == 0 && tab == 0 && chatList?.let { l -> OnScreen.end((0 until l.childCount).map { l.getChildAt(it) }.lastOrNull { it.tag == bubbleSig(m, true) }, m.asksFrom) } == true)
+    }
     /** A sync finished: the Log and Me show what came in. */
     private val onSync: () -> Unit = { if (tab != 0) render(keepScroll = true) }
 
@@ -954,7 +959,7 @@ class MainActivity : Activity() {
         if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
         Voice.onSilent = { if (!isDestroyed) showBanner(it, MUTED) }; LocalVoice.onOffer = { if (resumedNow && !isDestroyed) offerDaniel() }; body.postDelayed({ if (resumedNow && !isDestroyed) offerDaniel() }, 600)
-        Conversation.listen(onChat)
+        Conversation.listen(onChat); Conversation.showsOn(shows)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
         Sync.listen(onSync); Sync.syncSoon(this, 500); Sync.setForeground(this, true)
         if (Sync.linked(this)) SyncJob.schedule(this)
@@ -980,7 +985,7 @@ class MainActivity : Activity() {
         Connections.asker = null   // >>> connections: nothing on screen to ask with
         Trading.asker = null   // >>> trading
         talkScreen?.watch(false)
-        Conversation.unlisten(onChat); Bots.unlisten(onBots); Threads.unlisten(onBots); BotExtras.unlisten(onBots); Sync.unlisten(onSync); Sync.setForeground(this, false)
+        Conversation.unlisten(onChat); Conversation.gone(shows); Bots.unlisten(onBots); Threads.unlisten(onBots); BotExtras.unlisten(onBots); Sync.unlisten(onSync); Sync.setForeground(this, false)
         Link.unlisten(onLink); Link.setForeground(this, false)   // >>> device link
         stopVoice()
         AvatarService.setAppInFront(this, false)

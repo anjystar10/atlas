@@ -252,14 +252,17 @@ class MiniPanel(
         heard.text = s ?: ""
     }
 
+    private var holding: String? = null
+    /** [md] is what it shows, all of it, and its asking part is in front of him. */
+    fun holds(md: String, from: Float) = holding == md && OnScreen.end(reply, from)
     /** Atlas's reply, with light formatting (bold, lists, headings); blank clears it. */
     fun reply(md: String) {
-        reply.removeAllViews()
+        reply.removeAllViews(); holding = null
         if (md.isBlank()) return
         val st = Markdown.Style(body, semi, semi, Typeface.MONOSPACE, pal.fg, pal.muted, pal.accentInk,
             Color.argb(if (dark) 40 else 24, Color.red(pal.fg), Color.green(pal.fg), Color.blue(pal.fg)), dm.density, 16f)
         try {
-            Markdown.parse(md, st).take(12).forEach { b ->
+            Markdown.parse(md, st).also { if (it.size <= 12) holding = md }.take(12).forEach { b ->
                 val tv = TextView(ctx).apply {
                     setTextColor(pal.fg); textSize = 16f; typeface = body; setLineSpacing(0f, 1.06f); setTextIsSelectable(false)
                     text = when (b) { is Markdown.Prose -> b.text; is Markdown.Code -> b.text }

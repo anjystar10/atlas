@@ -133,8 +133,14 @@ object Hear {
     fun open(ctx: Context, afterWake: Boolean = false, keep: Boolean = true, byItself: Boolean = false, aside: Boolean = false, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing {
         Situation.listening()   // what they say now answers what has been asked by now
         LocalVoice.getReady(ctx)   // the answer's voice, if it's one on this phone, loads while they talk
-        return if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, keep, byItself, aside, onPartial, onLevel, onDone, onError) else VoiceInput(ctx, onPartial, onLevel, onDone, onError)
+        val me = Any(); val done: (String?) -> Unit = { ended(me); onDone(it) }; val failed: (String) -> Unit = { ended(me); onError(it) }
+        val h = if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, keep, byItself, aside, onPartial, onLevel, done, failed) else VoiceInput(ctx, onPartial, onLevel, done, failed)
+        return object : Hearing by h { override fun start() { if (!aside) open = me; h.start() }; override fun cancel() { ended(me); h.cancel() } }
     }
+    /** The microphone is open for him now (not beside Atlas's work). */
+    val listening get() = open != null
+    @Volatile private var open: Any? = null
+    private fun ended(who: Any) { if (open === who) { open = null; Conversation.micClosed() } }
 
     /** Where the wake listener (its own process) leaves what was said right after "Hey Atlas". */
     fun tailFile(ctx: Context) = java.io.File(ctx.filesDir, "wake-tail.pcm")

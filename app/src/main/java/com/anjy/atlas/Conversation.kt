@@ -35,6 +35,9 @@ object Conversation {
               var media: List<Attach.Item> = emptyList(), val id: String = java.util.UUID.randomUUID().toString()) {
         /** The voice saying it, while it does. */
         internal var voice: Voice.Reply? = null
+        /** Where what it asks begins, as a part of its text; and whether that was on a screen in front of him, or was said (R35-R1). */
+        internal var asksFrom = 0f
+        @Volatile internal var reached = false
         /** [text] as far as Atlas's voice has got with it: what screens show. */
         val shown get() = voice?.shown(text) ?: text
     }
@@ -200,7 +203,7 @@ object Conversation {
         // New Chat clears the conversation on the other device too
         val ids = messages.map { it.id }; val app = ctx.applicationContext
         then.add { try { Sync.noteDeleted(app, "chat", ids) } catch (_: Exception) {} }   // once it's saved here
-        messages.clear(); history.clear(); save(ctx); changed()
+        messages.clear(); history.clear(); waiting.clear(); goes = null; save(ctx); changed()
     }
 
     /** New chat: the conversation so far is kept in the Chats list (on this phone), then a fresh one starts. Returns its id there (for Undo). */
@@ -245,6 +248,8 @@ object Conversation {
             // bubble stayed empty with nothing working
             inFlight?.second?.let { r -> if (r.text.isBlank()) r.text = "Stopped." }
             saying?.stop(); saying = null   // it may be speaking already: nothing is said after Stop
+            waiting.addAll(generateSequence { live.poll() })   // what he added and Atlas hadn't read goes with his next message; after Stop nothing starts by itself (R35-R2)
+            goes = null
             busy = false; status = null; usingPhone = false; changed()
         }
     }
@@ -255,7 +260,7 @@ object Conversation {
     /** What the user said (by voice) while Atlas was working: read at its next step, newest last. */
     private val live = java.util.concurrent.ConcurrentLinkedQueue<Said>()
     /** [can]: the requests it could answer when it was said (Situation.heard). */
-    private class Said(val text: String, val can: List<String>, val trust: HearSure.Trust)
+    private class Said(val text: String, val can: List<String>, val trust: HearSure.Trust, val msg: Msg)
 
     /**
      * Something said while Atlas is working. It doesn't stop the work: it shows in the chat and Atlas reads it at its
@@ -268,8 +273,8 @@ object Conversation {
         if (!busy) { send(ctx, t, spoken = !typed, onSpoken = onSpoken); return }
         // what the user says while Atlas is still working is theirs too: a spoken "yes, go ahead" can approve (Situation.consent)
         val can = Situation.heard(t, spoken = true, trust = if (typed) HearSure.Trust.TYPED else null)
-        messages.add(Msg(true, t, "You", System.currentTimeMillis()))
-        live.add(Said(t, can, Situation.heardTrust))
+        val m = Msg(true, t, "You", System.currentTimeMillis()); messages.add(m)
+        live.add(Said(t, can, Situation.heardTrust, m))
         changed()
     }
 
@@ -286,7 +291,9 @@ object Conversation {
         Situation.heard(text.trim(), spoken, can, trust)   // only what the user actually typed or said can approve things (Situation.consent)
         ScreenGate.stops.cleared("chat")   // a new request: a Stop on the screen was for the last one
         if (busy) stop()
-        live.clear()
+        // said while Atlas worked, and not read yet: it goes with this
+        val also = (waiting + generateSequence { live.poll() }).map { it.text }; waiting.clear(); thenListen = null; goes = null
+        val whole = if (also.isEmpty()) q else "$q\n(Before this I also said, and you haven't answered it yet: ${also.joinToString(" / ") { "“$it”" }})"
         val asked = Msg(true, q, "You", System.currentTimeMillis(), media = media)
         messages.add(asked)
         val reply = Msg(false, "", "Atlas", System.currentTimeMillis())
@@ -300,7 +307,7 @@ object Conversation {
         changed()
         job = scope.launch {
             try {
-                answer(app, q, spoken, reply, media, say)
+                answer(app, whole, spoken, reply, media, say)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 reply.text = reply.text.ifBlank { "Stopped." }
                 if (reply.source == "Atlas") reply.source = "Stopped"
@@ -317,16 +324,49 @@ object Conversation {
                 changed()
             }
             // said while it worked but too late to be read (it had already finished): that's the next request
+            // (it stays in the chat, and goes once the voice is done with this reply, however that ends: R35-R2)
             val late = generateSequence { live.poll() }.toList()
             if (late.isNotEmpty() && mine == gen) {
-                messages.removeAll { m -> m.fromUser && late.any { it.text == m.text } && m.at > reply.at }
-                val next = { send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = onSpoken,
-                    can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust })) }
-                if (say != null) say.end(reply.text) { next() } else next()
+                waiting.addAll(late); thenListen = onSpoken; goes = app
+                if (say == null) { sendWaiting(); return@launch }
+                // (silenced: he may be about to speak, and then it goes with what he says)
+                say.whenLeft { left(reply, say); if (say.saidAll) sendWaiting() else mainHandler.postDelayed({ if (!Hear.listening) sendWaiting() }, 400) }
+                say.end(reply.text, null)
                 return@launch
             }
+            say?.let { v -> v.whenLeft { left(reply, v) } }
             if (say != null) say.end(reply.text, onSpoken) else onSpoken?.invoke()
         }
+    }
+
+    /** Said while Atlas worked and not read by it yet, and what to do once their answer was spoken. */
+    private val waiting = mutableListOf<Said>(); private var thenListen: (() -> Unit)? = null
+    /** They go by themselves once the voice and the microphone are free; null: only with his next message. */
+    private var goes: Context? = null
+    private fun left(reply: Msg, say: Voice.Reply) { if (say.saidAll) reply.reached = true; if (reply.voice === say) reply.voice = null }
+    /** Sends them now, as one message; not while something else is being answered (it takes them along, [send]). */
+    private fun sendWaiting() {
+        val app = goes ?: return
+        if (busy || waiting.isEmpty()) return
+        val late = waiting.toList(); val then = thenListen; waiting.clear(); thenListen = null; goes = null
+        messages.removeAll { m -> m.fromUser && late.any { it.msg === m } }   // (they come back as the message sent now)
+        send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = then,
+            can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust }))
+    }
+    /** The microphone closed: if he said nothing to take them along, they go now. */
+    internal fun micClosed() { mainHandler.postDelayed({ if (!Hear.listening) sendWaiting() }, 400) }
+
+    // ---- did what the last reply asks reach him? (R35-R1)
+    /** The screens that show the conversation: each says whether the asking part of a message is in front of him now. */
+    private val screens = mutableListOf<(Msg) -> Boolean>()
+    internal fun showsOn(s: (Msg) -> Boolean) { if (s !in screens) screens.add(s) }
+    internal fun gone(s: (Msg) -> Boolean) { screens.remove(s) }
+    private fun look(m: Msg) { if (!m.reached && (m.voice?.saidAll == true || (m.shown == m.text && screens.toList().any { try { it(m) } catch (_: Exception) { false } }))) m.reached = true }
+    /** [m] asks him something: a yes counts only once that was seen or heard, and while nothing newer stands below it (a bot's report, the PC's own question). */
+    private fun asksNow(m: Msg) {
+        m.voice?.open(); m.asksFrom = m.text.lastIndexOf("**Waiting for your OK:**").let { if (it <= 0) 0f else 0.9f * it / m.text.length }
+        Situation.reached = { if (Looper.myLooper() == Looper.getMainLooper()) look(m); m.reached && messages.lastOrNull() === m }
+        for (ms in longArrayOf(150, 600, 2_000)) mainHandler.postDelayed({ look(m) }, ms)
     }
 
     /** The voice of the answer being written ([Voice.Reply]), null when it isn't spoken. */
@@ -456,7 +496,7 @@ ${Tools.logContext(ctx)}
         var steps = 0
         val tried = mutableSetOf(p.id)
         val heard = mutableListOf<String>()   // said while this request was being worked on
-        var newFrom = 0
+        var newFrom = 0; var answered = 0
         // >>> streaming: the words are shown, and spoken, as they're written (InStep), with every key out of them first
         val keys = withContext(Dispatchers.IO) { try { Providers.everyKey(ctx) } catch (_: Exception) { emptyList() } }
         val job = currentCoroutineContext()[Job]
@@ -473,7 +513,8 @@ ${Tools.logContext(ctx)}
             generateSequence { live.poll() }.forEach { heard.add(it.text); if (Asks.action(it.text, q)) writing.held = true }
             val system = withContext(Dispatchers.IO) { systemPrompt(ctx, spoken, brief) } + saidMeanwhile(heard, newFrom)
             newFrom = heard.size
-            asks = Situation.mayAsk()
+            asks = Situation.mayAsk(); if (asks) say?.open()
+            val justSaid = heard.drop(answered).takeIf { it.isNotEmpty() && it.none { x -> Asks.action(x, q) } } != null; answered = heard.size   // he just asked something on the side
             val turn = try { callWithKeys(ctx, p, session) { writing.begin(); session.onText = writing::more; session.onThinking = { say?.thinking() }; Thinking.prepare(ctx, session, spoken); session.call(system) } } catch (sw: KeyRouter.SwitchService) {
                 // carry on with the next service; it hears what was already done so nothing is repeated
                 if (!tried.add(sw.to.id)) throw Gemini.Failure(sw.message ?: "All your keys have run out for now.")
@@ -499,9 +540,9 @@ ${Tools.logContext(ctx)}
                 if (c.name == "say") {   // a short line spoken now; the work carries on
                     val line = c.args.optString("text").trim()
                     // (what a tool did is for the finished reply to say, never before it's known: R34-R13)
-                    val early = InStep.beforeTool(line) != line || (writing.held && Asks.planOnly(line) != line)
-                    if (line.isNotEmpty() && !early) (say ?: Voice.Reply(ctx)).line(line)
-                    results.add(c to if (line.isEmpty()) "Error: nothing to say." else if (early) SAID_TOO_SOON else "Said it. Carry on.")
+                    val early = InStep.beforeTool(line) != line; val aside = writing.held && !justSaid && Asks.planOnly(line) != line
+                    if (line.isNotEmpty() && !early && !aside) (say ?: Voice.Reply(ctx)).line(line)
+                    results.add(c to if (line.isEmpty()) "Error: nothing to say." else if (early) SAID_TOO_SOON else if (aside) SAID_ASIDE else "Said it. Carry on.")
                     continue
                 }
                 status = label(c); changed()
@@ -516,6 +557,7 @@ ${Tools.logContext(ctx)}
         }
         val text = final ?: "I stopped after $MAX_STEPS steps without finishing. Tell me how you'd like me to continue."
         reply.text = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." }, text)   // what the next "yes" can be about, said in full
+        if (Situation.asked()) asksNow(reply)
         // keep the exchange for next time as plain words, with a note of what was done
         history.add(true to (if (media.isEmpty()) q else "$q\n(sent: ${media.joinToString(", ") { if (it.isFile) it.name else if (it.video) "a video" else "a picture" }})") +
             (if (heard.isEmpty()) "" else "\n(while you worked I also said: ${heard.joinToString(" / ")})"))
@@ -579,11 +621,13 @@ ${Tools.logContext(ctx)}
     // ---------------------------------------------------------------- speaking
 
     fun speak(ctx: Context, s: String, onDone: (() -> Unit)? = null) = Voice.speak(ctx, s, onDone)
-    fun hush() = Voice.hush()
+    /** Silence: also for a reply that is still on its way and has said nothing yet (R35-R4). */
+    fun hush() { Voice.hush(); if (busy) saying?.hushEarly() }
     private var lastShown = 0
     /** The voice got further: screens follow, when that shows more. Main thread. */
     internal fun voiceMoved() { val n = messages.lastOrNull()?.shown?.length ?: return; if (n != lastShown) { lastShown = n; changed() } }
 
+    private const val SAID_ASIDE = "Error: not said. While you are doing something for them, only a line about what you are about to do is said now, or a short answer to something they just asked. Put the rest in your finished reply."
     internal const val SAID_TOO_SOON = "Error: not said, because it says something is done or found. Say only what you are about to do; your finished reply tells what came of it."
     /** For a voice conversation while Atlas works: a short line spoken now, without ending its turn. */
     private val SAY_TOOL: org.json.JSONObject = org.json.JSONObject().put("name", "say")

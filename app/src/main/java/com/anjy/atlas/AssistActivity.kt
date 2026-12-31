@@ -41,6 +41,7 @@ class AssistActivity : Activity() {
     /** The reply this panel is showing (the last message once it asked something). */
     private var asked = false
     private val onChat: () -> Unit = { show() }
+    private val shows: (Conversation.Msg) -> Boolean = { m -> answer.tag == m.text && OnScreen.end(answer, m.asksFrom) }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private fun font(id: Int, fb: Typeface) = try { resources.getFont(id) } catch (_: Throwable) { fb }
@@ -179,12 +180,12 @@ class AssistActivity : Activity() {
         super.onResume()
         AvatarService.setAppInFront(this, true)
         AvatarService.holdMic(this, true)
-        Conversation.listen(onChat)
+        Conversation.listen(onChat); Conversation.showsOn(shows)
         show()
     }
 
     override fun onPause() {
-        Conversation.unlisten(onChat)
+        Conversation.unlisten(onChat); Conversation.gone(shows)
         voice?.cancel(); voice = null; listening = false; mind.level = 0f
         AvatarService.setAppInFront(this, false)
         AvatarService.holdMic(this, false)
@@ -245,7 +246,7 @@ class AssistActivity : Activity() {
         greet.visibility = View.GONE
         said.visibility = if (q != null) View.VISIBLE else View.GONE
         said.setTextColor(MUTED); said.text = q?.text ?: ""
-        answer.visibility = View.VISIBLE
+        answer.visibility = View.VISIBLE; answer.tag = last.shown
         answer.text = when {
             last.shown.isNotBlank() -> formatted(last.shown)
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…"

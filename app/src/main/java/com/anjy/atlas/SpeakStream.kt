@@ -149,7 +149,7 @@ class Speaker(private val kind: SpeakKind, clean: (String) -> String, private va
         script.written(p.from + ((p.to - p.from) * (at - p.began).coerceIn(0, p.plays) / p.plays).toInt())
     }
     /** Silence, now and for good. */
-    fun stop() { synchronized(lock) { if (stopped) return; stopped = true; queue.clear(); lock.notifyAll() }; out.stop() }
+    fun stop() { synchronized(lock) { if (stopped) return; stopped = true; (queue + begun).forEach { it.bits.clear() }; queue.clear(); begun.clear(); lock.notifyAll() }; out.stop() }
 
     // ---- which words next
 

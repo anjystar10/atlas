@@ -150,6 +150,21 @@ class SseTest {
         assertEquals(listOf("One ", "One moment."), seen); assertEquals("x", t.calls.single().args.getString("q")); assertEquals("t1", t.calls.single().id)
         assertEquals("SG", t.content.getJSONArray("content").getJSONObject(0).getString("signature"))
     }
+    /** R35-R8: an action whose details were cut off is refused, never run with none. */
+    @Test fun aToolCallCutShortIsNotRun() {
+        val start = cl("""{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"send_sms","input":{}}}"""); val half = cl("""{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"to\": \"Bo"}}""")
+        fun end(why: String) = listOf(cl("""{"type":"message_delta","delta":{"stop_reason":"$why"}}"""), cl("""{"type":"message_stop"}"""))
+        fun code(f: () -> Unit): Int { try { f() } catch (e: Gemini.Failure) { return e.code }; return 0 }
+        for (parts in listOf(listOf(start, half) + end("tool_use"), listOf(start) + end("max_tokens"))) Server(5, SSE to parts).use { s ->
+            val a = Providers.AnthropicSession("k", "m", s.at, emptyList(), "hi", tools = tools); a.onText = {}; assertEquals(502, code { a.call("sys") }) }
+        for ((args, why) in listOf("{\\\"to\\\": \\\"Bo" to "tool_calls", "" to "length")) for (stream in listOf(true, false)) {
+            val c = """[{"index":0,"id":"c1","type":"function","function":{"name":"send_sms","arguments":"$args"}}]"""
+            Server(5, if (stream) SSE to listOf(oa("""{"tool_calls":$c}"""), oa("{}", "\"$why\"")) else "application/json" to listOf("""{"choices":[{"message":{"content":null,"tool_calls":$c},"finish_reason":"$why"}]}""")).use { s ->
+                val o = Providers.OpenAiSession("k", "m", s.at, custom, emptyList(), "hi", tools = tools); o.onText = {}; assertEquals("$args $why", 502, code { o.call("sys") }) }
+        }
+        // one that simply has no details is fine
+        Server(5, SSE to listOf(start) + end("tool_use")).use { s -> val a = Providers.AnthropicSession("k", "m", s.at, emptyList(), "hi", tools = tools); a.onText = {}; assertEquals("send_sms", a.call("sys").calls.single().name) }
+    }
     @Test fun claudeOverloaded() = Server(5, SSE to listOf(cl("""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""))).use { s ->
         val a = Providers.AnthropicSession("k", "m", s.at, emptyList(), "hi", tools = tools); a.onText = {}
         try { a.call("sys"); fail() } catch (f: Gemini.Failure) { assertEquals(529, f.code) }

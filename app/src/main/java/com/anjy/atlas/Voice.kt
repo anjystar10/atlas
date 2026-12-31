@@ -170,6 +170,8 @@ object Voice {
      */
     fun speak(ctx: Context, text: String, onDone: (() -> Unit)? = null) = Reply(ctx.applicationContext).end(text, onDone)
 
+    /** The emulator test's own voice, instead of any real one (ConversationOnDevice). */
+    internal var standIn: Speaker.Make? = null
     /** The reply being spoken now, for [hush]. */
     @Volatile private var now: Reply? = null
 
@@ -196,8 +198,10 @@ object Voice {
             begin(app); eng = e
             if (e == LaptopVoice.ID) { Link.init(app); link.set(true); Link.setActive(true) }   // the line stays open for the whole reply, not once for each piece
             val ear: (String) -> String = if (onPhone(e)) ({ t -> Voice.clean(VoiceNumbers.keepSigns(t)) }) else ({ t -> Voice.clean(t) })
-            return Speaker(SpeakKind.of(e), ear, ::make, SpeechOut(speechAttrs), Told()).also { speaker = it; if (dead) it.stop() }
+            return Speaker(SpeakKind.of(e), ear, ::make, SpeechOut(speechAttrs), Told()).also { speaker = it; if (dead) undo(it) }
         }
+        /** Hushed at the very moment it began: what was just switched on goes off again (R35-R5). */
+        private fun undo(s: Speaker) { s.stop(); letGo(); synchronized(Voice) { if (now == null) { busy = false; speaking = false; focus(app, false) } } }
         private fun letGo() { if (link.getAndSet(false)) Link.setActive(false) }
 
         /** The AI is thinking. */
@@ -227,7 +231,7 @@ object Voice {
             times?.words(); written = text; whole = true
             onDone = done; val say = clean(text)
             if (speaker == null) {
-                if (say.isEmpty()) { hush(); done?.let { main.post(it) }; return }
+                if (say.isEmpty()) { hush(); main.post { this.done = true; done?.invoke(); left() }; return }
                 val e = voiceFor(say)
                 if (e == null) { mute = true; hush(); synchronized(Voice) { mine = ++gen; now = this }; noteSilent(app, silence(say, null), VoiceRules.english(say, Hear.lastLanguage)); later { over() }; return }
                 start(e)
@@ -235,16 +239,27 @@ object Voice {
             speaker!!.end(text)
         }
         /** Silence, now and for good. */
-        fun stop() { val s = synchronized(this) { if (dead) return; dead = true; letGo(); speaker }; if (now === this) hush() else s?.stop() }
+        fun stop() { if (now === this) hush() else cut() }
         /** From [hush]: it's this one's voice that was cut. (Its own lock isn't taken: the call may come while it speaks.) */
-        internal fun cut() { dead = true; main.post { Conversation.voiceMoved() }; speaker?.stop(); letGo() }
+        internal fun cut() { if (dead) return; dead = true; speaker?.stop(); letGo(); main.post { Conversation.voiceMoved(); left() } }
+        /** The microphone opened, or he hushed Atlas, before this reply had a word to say: it stays silent (R35-R4). */
+        fun hushEarly() { if (speaker == null) cut() }
+        /** It asks for his OK: all of it is on the screen at once, whatever the voice has got to (R35-R1). */
+        fun open() { open = true }
+        @Volatile private var open = false
+        /** All of it was said. */
+        @Volatile var saidAll = false; private set
+        /** Runs once on the main thread when the voice is done with this reply: said, cut, or nothing could say it. */
+        fun whenLeft(f: () -> Unit) { if (dead || done) main.post(f) else onLeft = f }
+        private var onLeft: (() -> Unit)? = null
+        private fun left() { val f = onLeft; onLeft = null; f?.invoke() }
         // ---- the words on screen, in step with the voice
 
         @Volatile private var written = ""; @Volatile private var whole = false; @Volatile private var done = false; @Volatile private var mute = false
         private var waitedFrom = 0L; private var movedAt = 0L; private var before: Pair<Int, String>? = null
         /** [text], the reply on screen, as far as the voice has got. All of it once the voice is over, or silenced, or too long in coming. Main thread. */
         fun shown(text: String): String {
-            if (dead || done || (mute && speaker == null) || text.isEmpty()) return text   // (nothing will be heard: the words don't wait for it)
+            if (dead || done || open || (mute && speaker == null) || text.isEmpty()) return text   // (nothing will be heard: the words don't wait for it)
             val at = speaker?.written()
             if (at == null) {
                 val now = System.nanoTime() / 1_000_000; if (waitedFrom == 0L) { waitedFrom = now; main.postDelayed({ Conversation.voiceMoved() }, HOLD_MS + 20) }
@@ -263,7 +278,7 @@ object Voice {
         /** Why [words] weren't said. */
         private fun silence(words: String, problem: String?, some: Boolean = false) = VoiceRules.quietNote(VoiceRules.quiet(VoiceRules.english(words, Hear.lastLanguage), LocalVoice.backup(app) != null), problem, some, LocalVoice.unfit(app))
         @Volatile private var sounded = false
-        private fun over() { done = true; times?.let { VoiceTimes.keep(app, it) }; Conversation.voiceMoved(); letGo(); ended(app, mine); onDone?.also { onDone = null }?.invoke() }
+        private fun over() { done = true; times?.let { VoiceTimes.keep(app, it) }; Conversation.voiceMoved(); letGo(); ended(app, mine); onDone?.also { onDone = null }?.invoke(); left() }
         private fun later(f: () -> Unit) { main.post { if (mine == gen && !dead) f() } }
 
         private inner class Told : Speaker.Tell {
@@ -274,12 +289,13 @@ object Voice {
             override fun gap(ms: Long) { times?.gap(ms) }
             override fun sound() { times?.sound(); later { speaking = true; main.removeCallbacks(tick); tick.run() } }
             override fun quiet() = later { ended(app, mine) }
-            override fun done() = later { over() }
+            override fun done() = later { saidAll = true; over() }
             override fun cant(rest: String) = later { noteSilent(app, silence(rest, lastProblem, some = sounded), VoiceRules.english(rest, Hear.lastLanguage)); over() }
         }
 
         /** One piece spoken: the chosen voice first; if it fails, the next natural voice there's a key for. A voice that failed isn't asked again in this reply. */
         private fun make(text: String, before: String?, after: String?, sink: Speaker.Sink) {
+            standIn?.let { it.speak(text, before, after, sink); return }
             val chosen = eng!!; var rest = text; var why: String? = null
             for (e in (listOf(chosen) + if (only != null) emptyList() else listOfNotNull(other(app)) + engines(app) + LocalVoice.BACKUP).distinct()) {
                 if (sink.gone) return

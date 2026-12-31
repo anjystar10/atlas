@@ -1,0 +1,128 @@
+package com.anjy.atlas
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/**
+ * R35-R3: the real [Conversation] and [Voice.Reply], joined as in the app, with a pretend Gemini on this phone (127.0.0.1) and a pretend voice.
+ * The key is made up, nothing leaves the phone, and the only tool used writes a line in this emulator's own Log.
+ */
+object ConversationOnDevice {
+    /** Answers streamGenerateContent with the next of [answers]: parts, each after its wait. */
+    private class PretendGemini : AutoCloseable {
+        class Part(val wait: Long, val part: JSONObject)
+        private val socket = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")); val at = "http://127.0.0.1:${socket.localPort}/models/"
+        val asked = CopyOnWriteArrayList<JSONObject>(); val answers = ArrayDeque<List<Part>?>(); @Volatile var broke = false
+        init { thread(isDaemon = true) { while (!socket.isClosed) { val s = try { socket.accept() } catch (_: Exception) { break }
+            thread(isDaemon = true) { try { s.use {
+                val i = s.getInputStream(); val head = StringBuilder(); while (!head.endsWith("\r\n\r\n")) { val c = i.read(); if (c < 0) return@use; head.append(c.toChar()) }
+                val n = Regex("(?i)content-length: (\\d+)").find(head)!!.groupValues[1].toInt(); val body = ByteArray(n); var got = 0; while (got < n) { val k = i.read(body, got, n - got); if (k < 0) return@use; got += k }
+                val o = s.getOutputStream(); val parts = synchronized(answers) { asked.add(JSONObject(String(body))); if (answers.isEmpty()) listOf(text(0, "Nothing more.")) else answers.removeFirst() }
+                if (parts == null) { val e = """{"error":{"code":400,"message":"no such thing"}}"""; o.write("HTTP/1.1 400 X\r\nContent-Type: application/json\r\nContent-Length: ${e.length}\r\nConnection: close\r\n\r\n$e".toByteArray()); o.flush(); return@use }
+                o.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray()); o.flush()
+                parts.forEachIndexed { k, p -> Thread.sleep(p.wait); val c = JSONObject().put("content", JSONObject().put("role", "model").put("parts", JSONArray().put(p.part))); if (k == parts.lastIndex) c.put("finishReason", "STOP")
+                    o.write("data: ${JSONObject().put("candidates", JSONArray().put(c))}\r\n\r\n".toByteArray()); o.flush() }
+            } } catch (_: Exception) { broke = true } }
+        } } }
+        fun next(vararg a: List<Part>?) = synchronized(answers) { asked.clear(); answers.clear(); broke = false; a.forEach { answers.addLast(it) } }
+        /** Everything he is quoted as saying in the last request. */
+        fun words(k: Int = asked.lastIndex): String { val c = asked[k].getJSONArray("contents"); val sys = asked[k].optJSONObject("systemInstruction")?.toString() ?: ""
+            return (0 until c.length()).map { c.getJSONObject(it) }.filter { it.optString("role") == "user" }.joinToString("\n") + sys }
+        override fun close() = socket.close()
+    }
+    private fun text(wait: Long, t: String) = PretendGemini.Part(wait, JSONObject().put("text", t))
+    private fun call(wait: Long, name: String, args: JSONObject) = PretendGemini.Part(wait, JSONObject().put("functionCall", JSONObject().put("name", name).put("args", args)))
+
+    fun run(ins: Instrumentation, check: (String, Boolean, Any?) -> Unit) {
+        val ctx = ins.targetContext; val g = PretendGemini(); val said = CopyOnWriteArrayList<String>()
+        fun <T> main(f: () -> T): T { var r: Result<T>? = null; ins.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
+        fun until(ms: Long, f: () -> Boolean): Boolean { val end = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < end) { if (f()) return true; SystemClock.sleep(20) }; return f() }
+        fun reply() = main { Conversation.messages.last { !it.fromUser } }
+        fun idle(ms: Long = 20_000) = until(ms) { main { !Conversation.busy } }
+        fun quiet(ms: Long = 30_000) = until(ms) { main { !Conversation.busy && !Voice.busy } }
+        val dones = AtomicInteger(); val key = "AIza-made-up-for-the-test-1111111111111"; val was = Store.getString(ctx, "gemini_endpoint") ?: ""; val chosen = Store.getString(ctx, "provider") ?: ""
+        fun ask(q: String, spoken: Boolean = true) = main { Conversation.send(ctx, q, spoken = spoken, onSpoken = { dones.incrementAndGet() }) }
+        fun fresh() { main { Conversation.stop(); Voice.hush(); Conversation.clear(ctx) }; SystemClock.sleep(200); said.clear(); dones.set(0) }
+        try {
+            Providers.addKey(ctx, "gemini", key); Store.putString(ctx, "gemini_endpoint", g.at); Store.putString(ctx, "provider", "gemini")
+            // a voice that says what it was asked, 40 ms a letter, its sound arriving four times faster than it plays
+            var first = 100L
+            Voice.standIn = Speaker.Make { t, _, _, sink -> said.add(t); Thread.sleep(first); repeat(t.length) { if (!sink.gone) { sink.sound(24_000, 1f, ByteArray(24_000 * 40 / 1000 * 2)); Thread.sleep(10) } } }
+
+            // ---- a question: spoken while it's being written, whole, once
+            fresh(); g.next(listOf(text(100, "The shop closes at nine tonight. "), text(1500, "It opens at eight again "), text(300, "in the morning.")))
+            ask("When does the shop close?"); val early = until(10_000) { said.isNotEmpty() } && main { Conversation.busy }
+            check("chat: a question is answered aloud while it's still being written", early, said.toList())
+            check("chat: all of it is said, once, and then he may talk", quiet() && until(2_000) { dones.get() == 1 } && said.joinToString(" ") == "The shop closes at nine tonight. It opens at eight again in the morning.", "${dones.get()} $said")
+            check("chat: and all of it is on the screen", reply().let { it.shown == it.text && it.text == "The shop closes at nine tonight. It opens at eight again in the morning." }, reply().text)
+
+            // ---- something to be done, with a tool: no claim before it's done, not through `say` either
+            fresh(); g.next(listOf(text(100, "I've saved it for you. "), text(700, "It is in your Log. "), call(200, "say", JSONObject().put("text", "It's saved.")), call(50, "remember", JSONObject().put("text", "The spare key is with the neighbour"))),
+                listOf(text(100, "Saved. "), text(600, "It's in your Log now.")))
+            var soon: String? = null; ask("Remember that the spare key is with the neighbour.")
+            while (main { Conversation.busy }) { val s = reply().shown; if (g.asked.size < 2 && (said.isNotEmpty() || s.contains("saved", true))) soon = "$said / $s"; SystemClock.sleep(15) }
+            check("chat: nothing is called done before the tool has answered", soon == null, soon)
+            check("chat: the say tool is refused such a line, and the tool ran", g.asked.size == 2 && g.asked[1].toString().let { "not said" in it && "Log" in it } && reply().steps.isNotEmpty(), "${g.asked.size} ${reply().steps}")
+            check("chat: then he hears how it went", quiet() && said.joinToString(" ") == "Saved. It's in your Log now." && until(2_000) { dones.get() == 1 }, "$said ${dones.get()}")
+
+            // ---- Stop, in the middle of the answer
+            val long = List(12) { k -> text(if (k == 0) 100 else 500, "Here is line number ${k + 1} of a rather long answer. ") }
+            fresh(); g.next(long); ask("Tell me about Lagos."); val on = until(10_000) { Voice.speaking }; main { Conversation.stop() }
+            val n = said.size; val now = main { !Voice.speaking && !Voice.busy && !Conversation.busy }; val left = reply().text; SystemClock.sleep(2500)
+            check("chat: Stop silences it at once", on && now, "$on $now"); check("chat: and nothing follows", said.size == n && reply().text == left && !Voice.speaking && dones.get() == 0, "${said.size - n} more, ${dones.get()}")
+            check("chat: the AI's line is let go of", until(3_000) { g.broke }, null)
+
+            // ---- cut in while it speaks and still writes
+            fresh(); g.next(long); ask("Tell me about Lagos."); until(10_000) { Voice.speaking }; main { Conversation.hush() }; val m = said.size
+            check("chat: cut in, it's silent, writes on, and all of it is on the screen", main { !Voice.speaking } && idle() && said.size == m && reply().let { it.shown == it.text && "number 12" in it.text }, "${said.size - m} more")
+
+            // ---- the microphone opens before its first word (R35-R4)
+            fresh(); g.next(listOf(text(1200, "The shop closes at nine tonight. "), text(300, "Good night."))); ask("When does the shop close?"); SystemClock.sleep(300); main { Conversation.hush() }
+            check("chat: hushed before its first word, it stays silent", idle() && !until(1_500) { said.isNotEmpty() } && reply().text.contains("nine"), said.toList())
+
+            // ---- it asks for his OK (R35-R1)
+            fresh(); val ref = ChatAsk.add("Pay the gym £20") { "paid" }; val token = ChatAsk.list().last().token; first = 1500
+            g.next(listOf(text(100, "I wrote to Bob. "), text(300, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); idle()
+            val r = reply(); val whole = main { r.shown == r.text && "Pay the gym £20" in r.shown }
+            check("chat: a reply that asks for his OK is whole on the screen before a word is heard", whole && !Voice.speaking, "“${main { r.shown }}”")
+            check("chat: nobody has seen or heard it yet: a yes answers nothing", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), null)
+            fresh(); g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); quiet(); SystemClock.sleep(300)
+            check("chat: heard to its end, a yes answers it", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } == listOf(token), said.toList())
+            // in the app, in front of him
+            val home = ins.startActivitySync(Intent(ctx, MainActivity::class.java).putExtra("tab", "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+            try {
+                fun open(q: String) { fresh(); main { home.tab = 0; home.render() }; g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask(q); idle(); SystemClock.sleep(900) }
+                open("Is there anything left to do?"); check("chat: seen in the app, a typed yes answers it, before it was all said", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } == listOf(token), Voice.speaking)
+                open("And now?"); main { Conversation.mergeFromSync(ctx, listOf("from-the-pc" to JSONObject().put("user", false).put("text", "Shall I delete the old photos?").put("source", "Atlas").put("at", System.currentTimeMillis() + 5))) }
+                check("chat: with the PC's own question below it, a yes doesn't pay the gym", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), null)
+            } finally { main { home.finish() }; ChatAsk.take(ref); first = 100 }
+
+            // ---- what he adds while Atlas works is never lost (R35-R2)
+            val add = "also check the tyres"
+            fun inChat() = main { Conversation.messages.count { it.fromUser && it.text.contains(add) } }
+            fun sent() = g.asked.indices.count { add in g.words(it) }
+            fun late(what: String, act: () -> Unit) {
+                fresh(); g.next(listOf(text(100, "The car is due for a service in May. "), text(1800, "It has done forty thousand miles.")), listOf(text(100, "They look fine."))); ask("When is the car due?")
+                until(10_000) { said.isNotEmpty() }; SystemClock.sleep(400); main { Conversation.interject(ctx, add) }; act()
+                val got = until(12_000) { sent() == 1 }; SystemClock.sleep(500); quiet()
+                check("chat: words added too late are sent once, and stay in the chat: $what", got && sent() == 1 && inChat() == 1, "sent ${sent()}, in the chat ${inChat()}")
+            }
+            late("spoken to its end") {}
+            late("silenced") { main { Conversation.hush() } }
+            late("silenced once it was written") { idle(); main { Conversation.hush() } }
+            late("stopped, with his next message") { main { Conversation.stop() }; SystemClock.sleep(700); check("chat: after Stop nothing starts by itself", g.asked.size == 1 && main { !Conversation.busy }, g.asked.size); ask("Right.") }
+            fresh(); g.next(null, listOf(text(100, "They look fine."))); ask("When is the car due?"); main { Conversation.interject(ctx, add) }
+            check("chat: words added too late are sent once, and stay in the chat: failed", until(15_000) { sent() == 1 } && inChat() == 1, "sent ${sent()}, in the chat ${inChat()}")
+        } finally {
+            Voice.standIn = null; fresh(); Store.putString(ctx, "gemini_endpoint", was); Store.putString(ctx, "provider", chosen); Providers.removeKey(ctx, "gemini", key); g.close()
+        }
+    }
+}

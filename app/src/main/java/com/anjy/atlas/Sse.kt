@@ -115,6 +115,8 @@ object Sse {
         private val blocks = java.util.TreeMap<Int, JSONObject>(); private val inputs = HashMap<Int, StringBuilder>(); private var stop = ""
         /** An "error" event: what went wrong, as the HTTP status it stands for. */
         var problem: Pair<Int, JSONObject>? = null; private set
+        /** A tool call in it was cut short. */
+        var broken = false; private set
         override fun add(e: JSONObject) {
             val i = e.optInt("index")
             when (e.optString("type")) {
@@ -133,7 +135,9 @@ object Sse {
             }
         }
         override fun whole(): JSONObject {
-            for ((i, s) in inputs) if (s.isNotBlank()) blocks[i]?.put("input", try { JSONObject(s.toString()) } catch (_: org.json.JSONException) { JSONObject() })
+            // a tool call cut short must never run with half its words, or none (R35-R8)
+            for ((i, s) in inputs) if (s.isNotBlank()) try { blocks[i]?.put("input", JSONObject(s.toString())) } catch (_: org.json.JSONException) { broken = true }
+            if (stop == "max_tokens" && blocks.values.lastOrNull()?.optString("type") == "tool_use") broken = true
             return JSONObject().put("stop_reason", stop).put("content", JSONArray(blocks.values))
         }
     }
