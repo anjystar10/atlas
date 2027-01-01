@@ -61,15 +61,20 @@ in `tools/voice-stream.json`, which that branch owns.
 - **A yes counts only for what reached him** (R35-R1): a reply that asks for his OK is on the screen whole at once, and a yes answers it only
   if its asking part was in front of him (the chat, the talking screen, the small sheet, the floating panel, or uncut in the caption), or
   was said to its end, and nothing newer stands below it: not a bot's report, nor the PC's own question. Otherwise Atlas asks again.
+  In the chat, a request that doesn't fit above the keyboard counts once every part of it was on the screen, in any order, as he scrolled
+  (R35-R9). What lies behind the "Ask Atlas" bar isn't on the screen. How fast he scrolled isn't judged. If the message is laid out anew
+  (the phone is turned), he has to look again. On the floating panel, the talking screen and the small sheet it still has to be in view at
+  once, or said to its end.
 - **What he adds while Atlas works** (R35-R2) stays in the chat and goes once: by itself when the voice is done with the reply or was
   silenced (if he's just opened the microphone, with what he says), and after Stop only with his next message. Stop starts nothing.
+  They stay the same chat message when they're sent, so the PC gets no second copy; two or more become the last of them (R35-R10).
 - A tool call that was cut short is refused and asked for again, from Claude and the OpenAI-style services (R35-R8).
 
 ## Proof
 
 `InStepTest`, `SpeakStreamTest`, `SseTest`, `AudioFinishTest`, `VoiceFixTest`, `VoicesTest`; on Android itself
 `SpeakOnDevice` and `ConversationOnDevice` (the real conversation and its voice, with a pretend Gemini on the phone; `files-on-device.yml`).
-The last one fails on `2b681245` in 7 of its checks: branch `fix-voice-delay-phone-red2`. The same tests on 0.12.6's behaviour fail: branch `fix-voice-delay-phone-red`.
+The last one fails on `2b681245` in 7 of its checks: branch `fix-voice-delay-phone-red2`; its checks for R35-R9 to R11 on `0cd54068`: branch `fix-voice-delay-phone-red3`. The same tests on 0.12.6's behaviour fail: branch `fix-voice-delay-phone-red`.
 
 ## Measurements
 
@@ -135,3 +140,8 @@ hearing is reached through the Device Link, so each pause would send the recordi
 
 1. Nothing here was heard by a person, and no real service was called: first replies on his phone should be looked at in
    Me, Voice ("Last reply: …").
+2. Added words that Atlas hadn't read when the app was closed stay in the chat but aren't sent any more (R35-R10). The waiting list is
+   only in memory. Keeping it on disk isn't small: it would have to be sure, after a crash, that they hadn't gone out already.
+3. Added words that Atlas had read for a step that was then stopped or failed aren't sent again (R35-R10), on purpose: it may already have
+   acted on them, and sending them again could do it twice. They stay in the chat, and he can say them again.
+4. The deletion noted for the PC when two or more added messages become one hasn't been tried against a real sync.

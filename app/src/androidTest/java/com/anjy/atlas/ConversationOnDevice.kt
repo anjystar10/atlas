@@ -137,7 +137,7 @@ object ConversationOnDevice {
                 check("chat: with the PC's own question below it, a yes doesn't pay the gym", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), null)
                 // ---- a long one: an email to approve, more than fits above the keyboard (R35-R9)
                 ChatAsk.take(ref); val mail = (1..16).joinToString("\n") { "Line $it of the letter to the bank, as is." }.take(600); val ref2 = ChatAsk.add("Send the email to the bank", mail) { "sent" }; val token2 = ChatAsk.list().last().token
-                fun <V : android.view.View> all(c: Class<V>): List<V> { val l = mutableListOf<V>(); fun go(v: android.view.View) { if (c.isInstance(v) && v.isShown) l.add(c.cast(v)!!); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(home.window.decorView); return l }
+                fun <V : android.view.View> all(c: Class<V>, hidden: Boolean = false): List<V> { val l = mutableListOf<V>(); fun go(v: android.view.View) { if (c.isInstance(v) && (hidden || v.isShown)) l.add(c.cast(v)!!); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) go(v.getChildAt(i)) }; go(home.window.decorView); return l }
                 val field = main { all(android.widget.EditText::class.java).last() }
                 ins.uiAutomation.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
                 fun keyboard(): Boolean { main { field.requestFocus(); ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(field, 0) }; return until(8_000) { main { home.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true } } }
@@ -145,19 +145,25 @@ object ConversationOnDevice {
                 val sc = home.scroll
                 fun top() = main { sc.getChildAt(0).height - sc.height }
                 /** The long request comes; [then] is what he does with the chat; then he sends "yes" as he does in the app. */
-                fun mailed(then: () -> Unit): List<String> { fresh(); main { home.tab = 0; home.render() }; keyboard(); g.next(listOf(text(100, "Shall I send it? [$ref2]")), listOf(text(100, "All right."))); ask("Is there anything left to do?", spoken = false); idle(); then()   // (not read aloud: only the screen counts)
+                fun mailed(q: String = "Is there anything left to do?", says: String = "Shall I send it? [$ref2]", then: () -> Unit): List<String> { fresh(); main { home.tab = 0; home.render() }; keyboard(); g.next(listOf(text(100, says)), listOf(text(100, "All right."))); ask(q, spoken = false); idle(); then()   // (not read aloud: only the screen counts)
                     main { Conversation.send(ctx, "yes") }; val a = Situation.answerable; idle(); return a }
-                fun hold(ms: Long, y: () -> Int) { val end = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < end) { main { sc.scrollTo(0, y()) }; SystemClock.sleep(15) } }
+                fun hold(ms: Long, y: () -> Int) { val end = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < end) { val to = y(); main { sc.scrollTo(0, to) }; SystemClock.sleep(15) } }
                 fun read(to: () -> Int) { hold(1_800) { 0 }; var y = 0; while (y < to()) { y = minOf(to(), y + 60); hold(320) { y } } }
                 var long = 0
                 val seen = mailed { SystemClock.sleep(1500); long = main { sc.getChildAt(0).height } - main { sc.height }; read { top() }; SystemClock.sleep(500) }
                 check("chat: a long request, read by scrolling with the keyboard open: a typed yes counts", kb && long > 0 && seen == listOf(token2), "keyboard $kb, $long px more than fits, $seen")
                 check("chat: its beginning never seen: a yes doesn't count", mailed { SystemClock.sleep(3000) }.isEmpty(), null)
-                check("chat: its end never seen: a yes doesn't count", mailed { hold(1_800) { 0 }; hold(1_500) { 60 } }.isEmpty(), null)
-                /** Scrolled so that the last line stands just behind the "Ask Atlas" bar. */
-                fun behind() = main { val t = all(android.widget.TextView::class.java).last { it !is android.widget.EditText && "letter to the bank" in it.text }; val a = IntArray(2); val b = IntArray(2); t.getLocationOnScreen(a); field.getLocationOnScreen(b); sc.scrollY + (a[1] + t.height) - b[1] - 12 }
-                check("chat: its end only ever behind the ask bar: a yes doesn't count", mailed { read { behind() } }.isEmpty(), null)
-                ChatAsk.take(ref2)
+                /** The reply comes while he looks away (the chat goes to its end by itself, and that shows it); then he looks, from [y] on. */
+                fun away(y: () -> Int) { main { sc.visibility = android.view.View.INVISIBLE }; hold(2_800, y); main { sc.visibility = android.view.View.VISIBLE }; hold(600, y) }
+                check("chat: come while he looked away, read from its beginning to its end: a yes counts", mailed { away { 0 }; read { top() } } == listOf(token2), null)
+                check("chat: its end never seen: a yes doesn't count", mailed { away { 0 }; read { top() - 260 } }.isEmpty(), null)
+                /** Scrolled so that the last line with [what] stands just behind the "Ask Atlas" bar. */
+                fun behind(what: String) = main { val t = all(android.widget.TextView::class.java, hidden = true).last { it !is android.widget.EditText && what in it.text }; val a = IntArray(2); val b = IntArray(2); t.getLocationOnScreen(a); field.getLocationOnScreen(b); sc.scrollY + (a[1] + t.height) - b[1] - 12 }
+                check("chat: its end only ever behind the ask bar: a yes doesn't count", mailed { away { 0 }; read { behind("letter to the bank") } }.isEmpty(), null)
+                ChatAsk.take(ref2); val ref3 = ChatAsk.add("Pay the rent £500", "") { "paid" }; val token3 = ChatAsk.list().last().token; val asks = "Is there anything left to do? ".repeat(20); val rent = "Shall I pay it? [$ref3]"
+                check("chat: a short one that came while he looked away, then in front of him: a yes counts", mailed(asks, rent) { away { top() } } == listOf(token3), null)
+                check("chat: a short one with its last line behind the ask bar: a yes doesn't count", mailed(asks, rent) { away { behind("Pay the rent") } }.isEmpty(), null)
+                ChatAsk.take(ref3); ins.uiAutomation.executeShellCommand("settings delete secure show_ime_with_hard_keyboard").close()
             } finally { main { home.finish() }; ChatAsk.take(ref); first = 100 }
 
             // ---- what he adds while Atlas works is never lost (R35-R2)
