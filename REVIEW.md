@@ -5478,3 +5478,32 @@ All changed product code and tests read. Nothing run by me; no Gradle or emulato
 
 Open at `0cd54068`: 3 (R35-R9 medium; R10, R11 low). No REVIEWED line while R35-R9 is open.
 Verdict: **ship as a test copy. As a release: after R35-R9.**
+
+### R35 at `dbfffffcd0efecb683f538a1a5440b56246fec11`, 2027-01-01: third pass (`0cd54068..dbfffffc` only)
+
+All of the change read; nothing run by me. **CI, looked up by me:** Compile check 53202664271 and Files on device 53202675658 are green on this commit, every "chat:" check on Android 13 and 14 included. **The red run fails for the right reasons:** 53199118591 is `0cd54068` plus the checks and the test hooks in `Voice.kt`, with the very same check file as this commit. The same six fail on both Androids: stopped, and silenced, just before the voice is taken (busy and sound left on); a long request read by scrolling, with the keyboard open and when it came while he looked away; a last line behind the "Ask Atlas" bar that counted; and a second message where there should be one.
+
+### R35-R9: closed
+- **Another request or an older message:** the strips belong to one message's own id and are wiped when another one is looked at. Only the message that asks is ever looked at, only once its text is final, and only while it is the newest. So nothing seen of one request counts for another, and with two in one reply a plain yes still answers neither.
+- **Another layout:** they're wiped when the message's height changes. Its width isn't compared, and turning the phone doesn't start the page afresh. Only a message with exactly the same height both ways would keep its strips; I don't see a real case, but adding the width costs nothing.
+- **Never seen:** a strip counts only when it was wholly in view above the ask bar, with the chat in front and nothing over it. The chat's own rush to the newest message isn't counted. A fast flick by his own finger is; the notes say so, and that is a fair limit.
+
+### R35-R10: closed for the PC's second copy; the rest accepted
+- **Can it delete the wrong message?** No. Only the added messages that were waiting, except the last, are taken out, by the objects themselves, and only their ids are noted as deleted, after the chat is saved. Their words are in the one that stays. If Atlas is closed before that save, the old messages are all still there.
+- The one that stays keeps its id and gets the joined text, which reaches the PC as an edit. By reading; no real sync was tried, and the notes say so.
+- **Left open: after a restart, and words read for a step that was then stopped.** Acceptable. They stay in the chat, he can say them again, and sending them by itself could do something twice. Low, no fix asked for.
+
+### R35-R11: closed
+- `now === this` covers both exact moments (failed first, passes now), and a newer reply's sound isn't touched.
+- **The hooks** (`standIn`, `atStart`, `holdsSound`) are variables inside the app. Nothing in the shipped code sets them, and no intent, setting or address reaches them. Only code inside Atlas's own process could, which the tests are.
+
+### R35-R12 (low): on the small screens a typed yes to a long email still has to be in view at once
+- The floating panel shows a reply in at most 40 % of the screen's height, the small sheet 42 %, the talking screen 34 %. A usual request (a text message, a payment, a tap) is a few lines and fits. Only emails show their text below the request, so one of more than roughly 350 letters, by my estimate, is refused there when he types yes, and would be refused again.
+- Low, not medium: it fails closed, a reply that is read aloud to its end counts, which is how these screens are mostly used, and opening the chat works, where the panel's own Allow already sends him for such a request.
+- Fix, later: use `OnScreen.Seen` there too, or say "open the chat to read all of it" when the yes is refused for that reason.
+- Status: open.
+
+**Not verified:** anything by ear or on his phone; a real sync with the PC; real screen sizes and large text; Bluetooth, calls, rotation; real services.
+
+REVIEWED fix-voice-delay-phone dbfffffcd0efecb683f538a1a5440b56246fec11: 2 open (R35-R12 low; R35-R10's rest, low, accepted)
+Verdict: **ship**, as a test copy and as a release.
