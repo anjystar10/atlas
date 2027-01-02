@@ -26,12 +26,12 @@ const loadMs = Date.now() - t0;
 const middle = new Float32Array(256); for (let r = 0; r < 510; r++) for (let i = 0; i < 256; i++) middle[i] += style[r * 256 + i] / 510;
 const f0s = [];
 /** One piece of sounds → samples. row: which length's style; push: how far the manner half of it is taken from the voice's average. */
-function run(ps, { speed = 1, range = 1, shift = 1, row = null, push = 1, tone = null, pace = null }) {
+function run(ps, { speed = 1, range = 1, shift = 1, row = null, push = 1, tone = null, keep = null, pace = null }) {
   const kept = [...ps].map((c, i) => [vocab[c], i]).filter(([v]) => v !== undefined), ids = kept.map(([v]) => v), at = Math.min(509, row ?? ids.length - 1) * 256, st = style.slice(at, at + 256);
   for (let i = 128; i < 256; i++) st[i] = middle[i] + (st[i] - middle[i]) * push;
   const each = (a, none) => new Tensor('float32', Float32Array.from([none, ...kept.map(([, i]) => (a ? a[i] : none)), none]), [1, ids.length + 2]);
   const f = (x) => new Tensor('float32', Float32Array.of(x), [1]);
-  const r = session.run({ input_ids: new Tensor('int64', BigInt64Array.from([0, ...ids, 0].map(BigInt)), [1, ids.length + 2]), style: new Tensor('float32', st, [1, 256]), speed: f(speed), f0_middle: f(o.middle || 115), f0_range: f(range), f0_shift: f(shift), f0_tone: each(tone, 0), pace: each(pace, 1) }, { waveform: null, '/encoder/F0_proj/Conv_output_0': null }, {});
+  const r = session.run({ input_ids: new Tensor('int64', BigInt64Array.from([0, ...ids, 0].map(BigInt)), [1, ids.length + 2]), style: new Tensor('float32', st, [1, 256]), speed: f(speed), f0_middle: f(o.middle || 115), f0_range: f(range), f0_shift: f(shift), f0_tone: each(tone, 0), f0_keep: each(keep, 1), pace: each(pace, 1) }, { waveform: null, '/encoder/F0_proj/Conv_output_0': null }, {});
   f0s.push([...r['/encoder/F0_proj/Conv_output_0'].data].map((v) => Math.round(v * 10) / 10)); return r.waveform.data;
 }
 
@@ -44,13 +44,13 @@ const contrast = (t) => { const m = /\bnot (?:on |in |at |the |a )*([\w']+)\s*[,
 const VOICED = /[AIOQWYaiuæɑɒɔəɛɜɪʊʌɐᵊᵻ]/;
 /** For each sound of [ps]: how many semitones up or down, and how much longer. [k]: how strongly. */
 function tune(text, ps, k, sad) {
-  const c = [...ps], tone = c.map(() => 0), pace = c.map(() => 1);
+  const c = [...ps], tone = c.map(() => 0), pace = c.map(() => 1), keep = c.map(() => 1);
   // the sounds of a stretch from [a] to [b], gliding from one height to the other
   const glide = (a, b, from, to) => { for (let i = a; i <= b; i++) tone[i] += k * (from + (to - from) * (b > a ? (i - a) / (b - a) : 1)); };
   const loud = (from, to) => { let i = to; while (i >= from && c[i] !== 'ˈ') i--; return i < from ? from : i; };   // the last stressed syllable in there
   const ends = c.map((x, i) => i).filter((i) => ',;:—.!?…'.includes(c[i])); const last = ends.at(-1) ?? c.length;
   const two = contrast(text);
-  if (YESNO.test(text) && !/\bor\b/i.test(text)) { const s = loud(0, last - 1); glide(s, last, 0, 12); for (let i = s; i < last; i++) pace[i] = 1.08; }   // up at the end, on the last stressed word
+  if (YESNO.test(text) && !/\bor\b/i.test(text)) { const s = loud(0, last - 1); glide(s, last, 0, 11); for (let i = s; i <= last; i++) { pace[i] = i < last ? 1.1 : 1; keep[i] = 0.15; } }   // up at the end, from the last stressed word on, in place of the model's own fall
   else if (two) {
     // the two words set against each other stand out, the first left hanging, the second falling for good
     const words = text.split(/\s+/).map((w) => w.replace(/[^\w']/g, '')), starts = [0]; c.forEach((x, i) => { if (x === ' ') starts.push(i + 1); });
@@ -61,7 +61,7 @@ function tune(text, ps, k, sad) {
   else if (GLAD.test(text) && !sad) { const s = c.indexOf('ˈ'); glide(Math.max(0, s), Math.min(c.length - 1, s + 6), 3, 1); const e = loud(0, last - 1); glide(e, last, 4, -1); }
   else if (!sad) { const s = Math.max(0, c.indexOf('ˈ')); glide(s, Math.min(c.length - 1, s + 8), 2.5, 0); const e = loud(0, last - 1); glide(e, last, 2.5, -2.5); }   // telling: starts up, lands on the last important word
   else { const e = loud(0, last - 1); glide(e, last, 0, -2.5); }
-  return { tone, pace };
+  return { tone, pace, keep };
 }
 /** One piece ready to join: like engine.finishPiece, but the model's own long breath after a sentence goes too, which left gaps of over a second. */
 function tight(x, endsWith, isLast) {
