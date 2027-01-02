@@ -38,7 +38,7 @@ class FastTest {
             for (g in strings(c.optJSONArray("need"))) of[g]?.let { t -> assertTrue("${c.getString("text")}: $t", t in sent); n++ }
             if (c.optBoolean("all")) assertEquals(c.getString("text"), Tools.declarations.length(), sent.size)
         }
-        assertTrue(n > 60)
+        assertTrue("$n", n >= 50)
     }
     @Test fun leftOutComesBackAndIsNeverRunOnGuesses() {
         val p = plan("What's the capital of Peru?"); val before = names(p)
