@@ -122,11 +122,12 @@ mod imp {
         static ASKED: OnceLock<bool> = OnceLock::new();
         ASKED.get_or_init(|| {
             let who = DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(told), Context: std::ptr::null_mut() };
+            let what = GUID_CONSOLE_DISPLAY_STATE;
             let mut handle = std::ptr::null_mut();
-            // SAFETY: Windows copies `who`; `told` lives as long as the program, and takes no context
+            // SAFETY: Windows copies `what` and `who`; `told` lives as long as the program, and takes no context
             unsafe {
                 PowerSettingRegisterNotification(
-                    &raw const GUID_CONSOLE_DISPLAY_STATE,
+                    &raw const what,
                     DEVICE_NOTIFY_CALLBACK,
                     HANDLE((&raw const who).cast_mut().cast()),
                     &raw mut handle,
