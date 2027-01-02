@@ -456,6 +456,13 @@ impl Ready {
     }
 }
 
+/// For tests on a phone: from now on nothing the core sends leaves this machine (`atlas_core::http::only_this_machine`). It can't be undone,
+/// and nothing in the app calls it (NoInternetTest).
+#[uniffi::export]
+pub fn net_only_this_machine() {
+    atlas_core::http::only_this_machine();
+}
+
 /// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
 #[uniffi::export]
 pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {

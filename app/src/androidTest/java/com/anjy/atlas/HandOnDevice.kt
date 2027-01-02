@@ -41,8 +41,8 @@ class HandOnDevice : Instrumentation() {
     private fun put(vararg js: BotJob) = main { Bots.jobs.removeAll { it.id.startsWith("hand-") }; Bots.jobs.addAll(js); Unit }
 
     override fun onStart() {
-        super.onStart()
-        try { run() } catch (e: Throwable) { ok = false; report.append("FAIL ").append(Log.getStackTraceString(e).take(1500)) }
+        super.onStart(); NoInternet.hold()
+        try { run(); check("nothing tried to reach the internet", NoInternet.failure() == null, NoInternet.failure()) } catch (e: Throwable) { ok = false; report.append("FAIL ").append(Log.getStackTraceString(e).take(1500)) }
         report.append(if (ok) "HAND ON DEVICE OK" else "HAND ON DEVICE FAILED")
         finish(Activity.RESULT_OK, Bundle().apply { putString(REPORT_KEY_STREAMRESULT, "\n$report\n") })
     }

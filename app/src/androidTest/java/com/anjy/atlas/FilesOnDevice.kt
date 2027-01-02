@@ -21,6 +21,7 @@ class FilesOnDevice : Instrumentation() {
 
     override fun onStart() {
         // the test APK has this one runner: the other on-device checks start here too (tools/https_on_device.sh)
+        if (args.getString("set") != "https") NoInternet.hold()   // before anything of Atlas's asks for something ("https": its own servers, on the machine the emulator runs on)
         when (args.getString("set")) { "https" -> { HttpsOnDevice.run(this, args); return }; "touch" -> { TouchOnDevice.run(this); return } }
         val out = StringBuilder(); var ok = true
         fun check(what: String, good: Boolean, saw: Any?) { ok = ok && good; out.append(if (good) "ok   " else "FAIL ").append(what).append("  (").append(saw.toString().take(200)).append(")\n") }
@@ -60,6 +61,8 @@ class FilesOnDevice : Instrumentation() {
             SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
             ConversationOnDevice.run(this, ::check)   // R35-R3: the real conversation and its voice, with a pretend Gemini on this phone
             ConversationOnDevice.throughRust(this, ::check)   // R38: all of it again, as with "New Engine for Thinking" on in Me
+            check("an address on the internet is refused", try { java.net.URL("https://sync.invalid/").openConnection().getInputStream(); false } catch (_: java.io.IOException) { true }, null)
+            check("nothing tried to reach the internet", NoInternet.failure() == null, NoInternet.failure())
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
             HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
             // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)

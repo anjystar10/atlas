@@ -10,7 +10,7 @@ name: atlas-win
 # Also runs on atlas-one, the branch where every part is joined (docs/rewrite/one.md).
 on:
   push:
-    branches: ['rewrite*', 'rewrite/**', 'atlas-one', 'v120']
+    branches: ['rewrite*', 'rewrite/**', 'atlas-one', 'v120', 'atlas-netguard*']
     paths:
       - 'rust/crates/atlas-win/**'
       - 'rust/Cargo.lock'

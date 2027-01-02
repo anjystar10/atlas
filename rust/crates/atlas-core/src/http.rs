@@ -54,6 +54,75 @@ static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 static QUICK: OnceLock<reqwest::Client> = OnceLock::new();
 static LOOPBACK: OnceLock<reqwest::Client> = OnceLock::new();
 
+/// Set by [`only_this_machine`].
+static ONLY_HERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on, and for as long as the process lives, no request leaves this machine: for tests on a phone, where a stand-in put in the place of
+/// Kotlin's network code says nothing to Rust's (board R42: a PC test went around its stand-in and reached the real sync cloud). In a CI run
+/// it's on by itself. There is no way to turn it off again.
+pub fn only_this_machine() {
+    ONLY_HERE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Is this a test run that must not reach the internet? Never by itself on a phone: there only [`only_this_machine`] does it, which nothing in the app
+/// calls. Elsewhere on a GitHub machine, or with `ATLAS_GUARD=on` (Gradle's unit tests); `ATLAS_GUARD=off` is for a job that must download.
+fn guarded() -> bool {
+    static RUN: OnceLock<bool> = OnceLock::new();
+    ONLY_HERE.load(std::sync::atomic::Ordering::SeqCst)
+        || *RUN.get_or_init(|| !cfg!(target_os = "android") && test_run(|k| std::env::var(k).ok()))
+}
+
+fn test_run(var: impl Fn(&str) -> Option<String>) -> bool {
+    let is = |k: &str, v: &str| var(k).is_some_and(|x| x.eq_ignore_ascii_case(v));
+    let github = is("CI", "true") && is("GITHUB_ACTIONS", "true") && var("GITHUB_RUN_ID").is_some();
+    !is("ATLAS_GUARD", "off") && (github || is("ATLAS_GUARD", "on"))
+}
+
+fn here(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']);
+    h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// An address somebody could really have: not one of those set aside for tests (RFC 2606, RFC 5737).
+fn real(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    let set_aside = ["invalid", "test", "example"].iter().any(|x| h == *x || h.ends_with(&format!(".{x}")));
+    !set_aside && !["192.0.2.", "198.51.100.", "203.0.113."].iter().any(|x| h.starts_with(x))
+}
+
+/// Said aloud, and a real address is noted in the file `ATLAS_GUARD_LOG` names: CI fails when it holds anything.
+#[allow(clippy::print_stderr)]
+fn refused(host: &str) {
+    eprintln!("[netguard] REFUSED {host}");
+    tracing::error!(target: "atlas::http", host, "a test tried to reach the internet: refused");
+    if let Some(f) = std::env::var_os("ATLAS_GUARD_LOG").filter(|_| real(host)) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+            let _ = writeln!(f, "{host}");
+        }
+    }
+}
+
+/// Name lookup, the lowest place every request with a name passes, whoever built it: in a guarded run only this machine has a name.
+struct Names;
+impl reqwest::dns::Resolve for Names {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            if guarded() && !here(&host) {
+                refused(&host);
+                return Err(Box::<dyn std::error::Error + Send + Sync>::from("a test may not reach the internet"));
+            }
+            let found = tokio::task::spawn_blocking(move || {
+                use std::net::ToSocketAddrs;
+                (host.as_str(), 0_u16).to_socket_addrs().map(Iterator::collect::<Vec<_>>)
+            });
+            let addrs: reqwest::dns::Addrs = Box::new(found.await??.into_iter());
+            Ok(addrs)
+        })
+    }
+}
+
 /// The process's HTTP client, built on first use. Cloning a `reqwest::Client` is cheap (it's a handle to one pool).
 ///
 /// **HTTPS only** (P3-R1), as the phone's `network_security_config.xml` makes every 0.12 call: a plain `http://`
@@ -154,6 +223,7 @@ fn build(https_only: bool, connect: Duration) -> Result<reqwest::Client, Failure
         .pool_idle_timeout(POOL_IDLE)
         .connect_timeout(connect)
         .tcp_keepalive(Duration::from_secs(60))
+        .dns_resolver(std::sync::Arc::new(Names))
         .user_agent(concat!("Atlas/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| Failure::bug(&format!("couldn't build the HTTP client ({})", e.without_url())))
@@ -274,6 +344,11 @@ pub async fn try_send_idle(
     if !(url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some(LOOPBACK_HOST))) {
         return Err(SendError::NotSent(cleartext_refused(url.host_str().unwrap_or("?")).service(service)));
     }
+    // an address written as numbers never passes [`Names`]
+    if let Some(host) = url.host_str().filter(|h| guarded() && !here(h)) {
+        refused(host);
+        return Err(SendError::NotSent(Failure::new(Kind::Offline).service(service)));
+    }
     match tokio::time::timeout(idle, c.execute(request)).await {
         Ok(Ok(resp)) => Ok(resp),
         Ok(Err(e)) => {
@@ -369,6 +444,52 @@ pub fn check(resp: reqwest::Response, service: &str) -> Result<reqwest::Response
 mod tests {
     use super::*;
     use crate::{Kind, rt};
+
+    /// His installed app: one variable left behind by some other program doesn't shut it off from the world.
+    #[test]
+    fn the_guard_needs_all_of_githubs_marks_or_its_own() {
+        let with =
+            |vars: &[(&str, &str)]| test_run(|k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned()));
+        assert!(
+            !with(&[])
+                && !with(&[("CI", "true")])
+                && !with(&[("CI", "true"), ("GITHUB_ACTIONS", "true")])
+                && !with(&[("GITHUB_RUN_ID", "1")])
+        );
+        let github = [("CI", "true"), ("GITHUB_ACTIONS", "true"), ("GITHUB_RUN_ID", "1")];
+        assert!(
+            with(&github)
+                && with(&[("ATLAS_GUARD", "on")])
+                && !with(&[github[0], github[1], github[2], ("ATLAS_GUARD", "off")])
+        );
+    }
+
+    /// Whatever way a request is built, a guarded run keeps it on this machine. (The names can't exist: nobody is reached should this fail.)
+    #[test]
+    fn a_test_run_never_leaves_this_machine() {
+        only_this_machine();
+        let mut ways =
+            vec![get("https://sync.invalid/rest"), post_quick("https://sync.invalid/rest"), get("https://192.0.2.1/")];
+        ways.push(client().map(|c| c.get("https://sync.invalid/direct")));
+        for req in ways {
+            let t = std::time::Instant::now();
+            let got = crate::rt::block_on(async move { Ok(try_send_idle(req?, Duration::from_secs(5), "test").await) })
+                .unwrap();
+            assert!(matches!(got, Err(SendError::NotSent(ref f)) if matches!(f.kind, Kind::Offline)), "{got:?}");
+            assert!(t.elapsed() < Duration::from_secs(4));
+        }
+        // and not through the client itself either
+        let direct =
+            crate::rt::block_on(async { Ok(client()?.get("https://sync.invalid/").send().await.is_err()) }).unwrap();
+        assert!(direct);
+        assert!(
+            here("127.0.0.1")
+                && here("localhost")
+                && here("[::1]")
+                && !here("localhost.example.com")
+                && !here("127.0.0.1.example.com")
+        );
+    }
 
     #[test]
     fn retry_after_seconds() {

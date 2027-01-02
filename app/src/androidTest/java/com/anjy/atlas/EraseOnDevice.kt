@@ -35,6 +35,7 @@ class EraseOnDevice : Instrumentation() {
         val ctx = targetContext
         // the emulator's Atlas only: never one with someone's data in it
         check(android.os.Build.HARDWARE.contains("ranchu") || android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.PRODUCT.contains("sdk")) { "only on an emulator" }
+        NoInternet.hold()
         val why = try { when (args.getString("step")) {
             "fill" -> fill(ctx)
             "press" -> press(ctx, args.getString("theme") ?: "dark")
@@ -47,7 +48,7 @@ class EraseOnDevice : Instrumentation() {
                 val part = LocalVoice.list(ctx).voices.first { it.id == "kokoro-bm_george" }.files.first(); val kept = listOf(HotwordFiles.ready(ctx), ModelManager.modelName(ctx) == "Offline model", LocalVoice.store(ctx).has(part), File(ctx.filesDir, "models/atlas-model.gguf").readText() == "plain")
                 if (kept.any { !it }) "what it needs is gone: wake word, model, voice, file: $kept" else if (keys.isEmpty() && !Sync.linked(ctx) && !File(ctx.filesDir, "sync-gone.json").exists() && !File(ctx.filesDir, "sync-state.json").exists() && pictures == args.getString("pictures")!!.toInt() && jobs.isEmpty() && Store.read(ctx) { it.tasks.size + it.memories.size } == 0 && ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.showIntent?.creatorPackage != ctx.packageName) null else "keys $keys, alarms ${alarms.size}, jobs ${jobs.size}, linked ${Sync.linked(ctx)}, saved pictures $pictures" }
             else -> "no such step"
-        } } catch (e: Throwable) { say(android.util.Log.getStackTraceString(e)); "$e" }
+        } ?: NoInternet.failure() } catch (e: Throwable) { say(android.util.Log.getStackTraceString(e)); "$e" }
         say(if (why == null) "STEP OK" else "STEP FAILED $why"); finish(if (why == null) Activity.RESULT_OK else 1, Bundle().apply { putString("stream", if (why == null) "ERASE STEP OK\n" else "ERASE STEP FAILED: $why\n") })
     }
 
