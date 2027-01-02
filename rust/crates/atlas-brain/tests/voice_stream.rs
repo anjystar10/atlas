@@ -201,7 +201,7 @@ async fn geminis_words_come_before_the_answer_is_over() {
     })
     .await
     .unwrap();
-    assert!(start.elapsed() - first.unwrap() > Duration::from_millis(500), "the first words came early");
+    assert!(start.elapsed() > first.unwrap() + Duration::from_millis(500), "the first words came early");
     assert_eq!(t.text, "It is five. The shop is open.");
     assert!(asked.lock().unwrap()[0].0.ends_with(":streamGenerateContent?alt=sse"));
     // the signature goes back in a part of its own, as Google asks
@@ -354,7 +354,7 @@ async fn the_shared_cases() {
     }
     for c in list("ready") {
         let s = |k: &str| c[k].as_str().unwrap();
-        let was = c["was"].as_object().map(|w| w["text"].as_bool().unwrap());
+        let was = c["was"].as_object().map(|w| w.get("text").and_then(Value::as_bool).unwrap_or(false));
         let ready = thinking::words_ready(was, s("model"), s("text"), c["apart"].as_bool().unwrap());
         assert_eq!(ready, c["ready"].as_bool().unwrap(), "{c}");
     }
@@ -377,10 +377,9 @@ async fn asking_for_no_thinking_and_what_a_refusal_said() {
     assert_eq!(f.code, 400);
     assert!(f.body.contains("Reasoning is mandatory"), "the phone looks in it for the reason");
     assert_eq!(ask(&at, Ask::default()).await.answer.unwrap().text, "Hi.");
-    let asked = asked.lock().unwrap();
+    let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[0].1["reasoning"], extra["reasoning"]);
     assert!(asked[1].1.get("reasoning").is_none());
-    drop(asked);
 
     // a key the service quotes back is in neither
     let quoted = r#"{"error":{"message":"reasoning refused for sk-CANARY-abcdef0123456789"}}"#;
