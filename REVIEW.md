@@ -6316,12 +6316,12 @@ Read: all of the guard's part of `ec974317..1048f7b3`. What came in from `atlas-
 | Finding | Now | Why |
 |---|---|---|
 | NG-R1 | **Closed** | Chromium goes to a door that writes down who was asked for. In CI eight ways (page, session, a page's own request, plain HTTP, a number) were refused and noted |
-| NG-R2 | **Closed by reading,** green still to come | Rust hands its list over, and the question is the last one in Files on device |
+| NG-R2 | **Closed,** green at `75471841` | Rust hands its list over, and the question is the last one in Files on device |
 | NG-R3 | **Closed** | Every Node and Electron step loads the guard, threads too, and a test reads `package.json` and the workflows. Green |
 | NG-R4 | **Closed** | The link step is gone, and Atlas is cut off for the whole of smoke and deep. What that costs: NG-R9 |
 | NG-R5 | **Closed for the jobs named** | Cut off at the machine; what is left is below |
 | NG-R6 | **Closed** | No variable alone takes the network from his installed app or opens his data without it. What the new way brings: NG-R10 |
-| NG-R7 | **Closed by reading** | The tests ask for the guard's own list, no longer for a failure. The PC's are green, Rust's own wait for Rust core |
+| NG-R7 | **Closed,** green at `75471841` | The tests ask for the guard's own list, no longer for a failure. The PC's are green, Rust's own wait for Rust core |
 | NG-R8 | **Closed** | The list and the last step are in all five |
 
 **The cuts at the machine**
@@ -6351,3 +6351,46 @@ Read: all of the guard's part of `ec974317..1048f7b3`. What came in from `atlas-
 
 Open at `1048f7b3`: 3 (NG-R9 medium; NG-R10 and NG-R11 low). No REVIEWED line: a medium is open, and CI hasn't run on this commit.
 Verdict: **ship after NG-R9,** all five waiting workflows green, and one smoke run in this form before it gates a release (started by hand on the branch it takes the APK already built and publishes only its results).
+
+### Last pass, at `75471841` (2027-01-02)
+
+Read: all of the guard's part of `1048f7b3..75471841`, and `desktop.yml` whole. The PC rules' fixes and the new Windows app's came in from branches reviewed on their own; I didn't judge them again. By reading and CI; nothing was run here.
+
+**CI, every run looked up by me**
+- **On this commit, all green:** Compile check 53288473862, Rust core 53288473885 (its first finished run on this branch), Files on device 53288474006, Voice engines 53288473878, atlas-win 53288473856, Desktop integrations 53288473881, Emulator smoke test 53288512166.
+- **On `77ae6ba7`, all green:** Real hand 53283284262, Rust rules on the PC 53283284116, Real hand on device 53283284121. They count: between the two commits only the smoke and canary scripts and a comment or a path in three workflows changed.
+- **Erase on device: the evidence is enough.** 53283451342 ran on `atlas-fast` `d04ee668`, which is `77ae6ba7` plus that branch's own work. The erase code, its check and its scripts, with the new "only an emulator" question, are the same there as here. What differs is `atlas-fast`'s extra code. This branch's own app, unchanged since, passed the same check at `291dc576` (53270972388). Each half is covered.
+
+| Finding | Now | Why |
+|---|---|---|
+| NG-R9 | **Closed** | The model is fetched before the cut, held to the app's own checksum and put in place. In the run the engine was loaded, crashed twice as it does on this emulator, and Atlas left it off. Not ready, not found, never started or crashing on: each now fails the run. It asks more than before |
+| NG-R10 | **Closed by reading** | A Windows message says why, that his data is safe, and what to remove. The bar is solid amber with dark words in both themes, and the little window says TEST. Nobody has seen either yet |
+| NG-R11 | **Closed** | The emulator question comes first in all three scripts, by two signs. `offline.ps1` wants six signs of a GitHub machine and changes nothing without them. A test checks the order |
+
+**The voice downloads** still prove what matters: stopped, gone on with, Wi-Fi lost, one at a time, and every voice fetched and made to speak, all through the app's own code. The files are the real ones, fetched from the addresses on the list and held to size and checksum, so a dead address still fails the run. What is no longer tried is the phone's own way to the real servers (NG-R12).
+
+**The canary** proves the same, and more surely. It looks for the same planted code with the same rule; only the end of the search is new: the end of the page instead of 25 swipes. Not found still fails. The smoke run used the published 0.12.7, not this branch's app, so it proves the scripts; the next app is tried when it is built.
+
+**`desktop.yml`, line by line:** I found nothing in it that breaks a genuine release. Every new line stops before publishing, so the worst is no release, never a half one.
+- *Trigger:* a change to the shared Rust rules on `main` now publishes too. Known (PC-R4).
+- *`npm ci`* now also builds the Rust rules, and a failed build stops the job. The same step is green in `pc-rules.yml`.
+- *`npm test`, the installer's build:* as in the green runs.
+- *The pictures:* now on made-up data with its mark. Opening Me, and the packed app on made-up data, left the guard's list empty elsewhere. The PC tools have not been tried together with made-up data; a fault there is printed and stops nothing.
+- *"Answers from Rust":* the same script as in `pc-rules.yml`. Of ten runs I looked at, one needed a second try for the known installer crash; six in a row, which would stop the release, is very unlikely.
+- *The guard's last step:* now after every start of the app and before publishing. It stops a release only if a real address other than GitHub's was asked for.
+- *Publishing:* unchanged.
+
+**To try by hand before it is used for a real one**
+1. The main session starts `desktop.yml` on the release branch, not on `main`, as for the versions before. It then publishes to `desktop-test` only, which his Atlas never looks at.
+2. That installer on a real PC, started the normal way: Atlas opens with his own data, without the amber bar, and it syncs. **No CI run starts the installed app like that any more;** all of them use made-up data.
+3. The same copy started once with `ATLAS_DATA` naming an empty folder, set for that one start only: the message appears and can be read, Atlas doesn't open, and the next normal start is as always.
+4. On his phone: one voice downloaded over Wi-Fi, with Cancel and Continue in between, and "Hey Atlas" switched on once.
+
+### NG-R12 (low): two real ways are no longer walked by any run
+- The installed PC app on its normal start (above), and the phone's own download from the real servers: its `https` call, where the server sends it on, and going on from the middle (`VoiceStore.kt:203`). Both follow from the guard and are right; they just need a hand before each release.
+- Fix: put steps 2 and 4 into the test list of each release. Status: open.
+
+Open at `75471841`: 1 (NG-R12 low).
+
+REVIEWED atlas-netguard 754718416e4fd38877938fc40375d7d13bf19dbf: 1 open (low), 0 high, 0 medium
+Verdict: **ship.** It can join `atlas-one` now. Before a release from it: the four steps above.
