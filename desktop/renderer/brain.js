@@ -662,7 +662,7 @@ ${brief ? `\nWhat's going on right now (for you; don't read it out):\n${brief}\n
 export async function send(text, { spoken = false, attachments = [], live = null, can = null, hand = false } = {}) {
   const q = (text || '').trim() || (attachments.length ? (attachments.some((x) => x.kind === 'video') ? "What's in this video?" : attachments.some((x) => x.kind === 'image') ? "What's in this picture?" : 'Have a look at this.') : '');
   if (!q) return null;
-  aware.heard((text || '').trim(), { spoken, can, hand: hand === true || spoken, ...(spoken && !can ? { trust: trustFor(text) } : {}) });   // only what the user actually typed or said can approve things (aware.consent)
+  aware.heard((text || '').trim(), { spoken, can, ...(spoken && !can ? { trust: trustFor(text) } : {}) });   // only what the user actually typed or said can approve things (aware.consent)
   if (convo.live) convo.live.stop();   // a new question: the old answer's voice stops
   if (convo.abort) { convo.abort(); convo.abort = null; }
   convo.live = live;

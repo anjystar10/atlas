@@ -294,7 +294,7 @@ object Conversation {
         load(app)
         val q = text.trim().ifEmpty { when { media.isEmpty() -> ""; media.any { it.video } -> "What's in this video?"; media.any { it.isFile } -> "Have a look at this."; else -> "What's in this picture?" } }
         if (q.isEmpty()) return
-        Situation.heard(text.trim(), spoken, can, trust, hand = hand ?: (spoken || can != null || byHand))   // only what the user actually typed or said can approve things (Situation.consent)
+        Situation.heard(text.trim(), spoken, can, trust)   // only what the user actually typed or said can approve things (Situation.consent)
         ScreenGate.stops.cleared("chat")   // a new request: a Stop on the screen was for the last one
         if (busy) stop()
         // said while Atlas worked, and not read yet: it goes with this
@@ -359,7 +359,7 @@ object Conversation {
         if (busy || waiting.isEmpty()) return
         val late = waiting.toList(); val then = thenListen; waiting.clear(); thenListen = null; goes = null
         send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = then,
-            can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust }), hand = late.all { it.hand }, added = late.map { it.msg })
+            can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust }), added = late.map { it.msg })
     }
     /** The microphone closed: if he said nothing to take them along, they go now. */
     internal fun micClosed() { mainHandler.postDelayed({ if (!Hear.listening) sendWaiting() }, 400) }
