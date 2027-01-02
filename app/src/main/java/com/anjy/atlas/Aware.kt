@@ -107,13 +107,14 @@ object Situation {
      * ones as surely as they were just heard ([Hear.trustFor]).
      */
     fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
-        heardHand = hand
+        heardHand = hand; trace.add("${android.os.SystemClock.uptimeMillis() % 1000000} “$text” hand=$hand can=$can " + Throwable().stackTrace.drop(1).take(3).joinToString("<") { it.methodName + ":" + it.lineNumber })
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
         heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: put(); atListen = null; naming = null
         told = emptyList()   // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
         return answerable
     }
     @Volatile private var heardHand = true
+    val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
     private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
     @Volatile private var atListen: List<String>? = null

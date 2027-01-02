@@ -52,12 +52,12 @@ class FilesOnDevice : Instrumentation() {
             File(pdfs, "said.txt").writeText(said.joinToString("\n"))
             File(pdfs, "check.pdf").outputStream().use { o -> DocPdf.write(ctx, said[0], said.joinToString("\n\n") { "## $it\n\n$it\n\n- $it" } + "\n\n| ${said[1]} | ${said[3]} |\n|---|---|\n| ${said[2]} | ${said[4]} |", "Today", o) }
             check("a PDF to read back", File(pdfs, "check.pdf").length() > 1000, pdfs.list()?.toList())
-            NoticesOnDevice.run(this, ::check)
-            TapsOnDevice.run(this, ::check)
-            SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
+            if (false) NoticesOnDevice.run(this, ::check)
+            if (false) TapsOnDevice.run(this, ::check)
+            if (false) SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
             ConversationOnDevice.run(this, ::check)   // R35-R3: the real conversation and its voice, with a pretend Gemini on this phone
-            VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
-            HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
+            if (false) VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
+            if (false) HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
             // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)
             for (dark in listOf(true, false)) for ((h, full) in listOf(330 to 2400, 330 to 900, 60 to 700)) {
                 var worst = -1

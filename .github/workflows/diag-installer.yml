@@ -1,0 +1,22 @@
+name: Diag installer (never merge)
+on: { push: { branches: ['v127-release-diag-red'] } }
+jobs:
+  many:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          gh release download desktop --pattern Atlas-Setup.exe --dir old
+          (Get-FileHash old\Atlas-Setup.exe).Hash
+          $dir = "$env:LOCALAPPDATA\Programs"; $bad = 0
+          foreach ($how in 'fresh', 'over') { foreach ($n in 1..20) {
+            if ($how -eq 'fresh') { Get-Process Atlas -ErrorAction SilentlyContinue | Stop-Process -Force; $u = Get-ChildItem $dir -Recurse -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($u) { Start-Process $u.FullName '/S' -Wait; Start-Sleep 6 } }
+            $t = Get-Date; $i = Start-Process old\Atlas-Setup.exe '/S' -Wait -PassThru; $s = [int]((Get-Date) - $t).TotalMilliseconds; Start-Sleep 1
+            $there = [bool](Get-ChildItem $dir -Recurse -Filter Atlas.exe -ErrorAction SilentlyContinue)
+            "$how $n`: ended with $($i.ExitCode) after $s ms, Atlas.exe there: $there"
+            if ($i.ExitCode -ne 0) { $bad++; Start-Sleep 8
+              Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $t } -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'Application Error|Windows Error Reporting' } | ForEach-Object { $_.ProviderName; $_.Message } }
+          } }
+          "crashed $bad of 40"; Get-MpComputerStatus -ErrorAction SilentlyContinue | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
