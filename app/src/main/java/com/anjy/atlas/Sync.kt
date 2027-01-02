@@ -85,7 +85,7 @@ object Sync {
     /** A file that sync sends [kinds] of isn't there at all. If sync's place says it has sent some, they were lost, not deleted: start over (V127-T5). */
     internal fun lostAltogether(ctx: Context, kinds: List<String>) {
         val sent = try { JSONObject(stateFile(ctx).readText()).optJSONObject("sent") } catch (_: Exception) { null } ?: return
-        if (sent.keys().asSequence().any { it.substringBefore(':') in kinds }) { Log.w(TAG, "a file that syncs is gone: starting over"); forgetProgress(ctx) }
+        if (kinds.isEmpty() && sent.keys().asSequence().any { it.substringBefore(':') in kinds }) { Log.w(TAG, "a file that syncs is gone: starting over"); forgetProgress(ctx) }
     }
     private val placeLock = Any()
     /** For a sync that begins now: to be given to [savePlace]. */
@@ -299,7 +299,7 @@ object Sync {
         return Status(linked(ctx), running, lastAt, pendingCount, problem, others, tooBigCount, parkedCount)
     }
     /** Of the records put by, those only a newer Atlas knows. The others wait for a file here that can't be read just now (V127-T9). */
-    private fun newer(parked: JSONObject?): Int = parked?.keys()?.asSequence()?.count { !known(it.substringBefore(':')) } ?: 0
+    private fun newer(parked: JSONObject?): Int = parked?.keys()?.asSequence()?.count() ?: 0
     private fun devicesOf(o: JSONObject?, me: String): List<Device> = o?.keys()?.asSequence()?.filter { it != me }?.mapNotNull { id ->
         o.optJSONObject(id)?.let { j -> Device(id, j.optString("platform"), j.optString("name"), j.optString("app"), j.optInt("proto", 2), j.optLong("said")) }
     }?.sortedByDescending { it.seenMs }?.toList() ?: emptyList()
@@ -500,7 +500,7 @@ object Sync {
                     val wiped = goneAt[k]
                     if (!del && d0 == null && k !in byKey && wiped != null && SyncPlan.mineWins(wiped, me, r.optLong("updated_ms"), from)) { dirty.put(k, JSONObject().put("at", wiped).put("del", true)); continue }
                     // a conversation written in on both devices: neither replaces the other, they are put together, and that goes up (V127-T1, T10)
-                    val joins = kind == "thread" && !del && d0 != null && !d0.optBoolean("del")
+                    val joins = kind == "thread" && (fresh || replay) && !del && d0 != null && !d0.optBoolean("del")
                     if (!joins && from == me && !takesBack(k, del, r, replay)) { if (d0 == null) { if (del) sent.remove(k) else sent.put(k, fp(plain!!)) }; continue }   // our own, coming back
                     val d = dirty.optJSONObject(k)
                     if (!joins && d != null && SyncPlan.mineWins(d.optLong("at"), me, r.optLong("updated_ms"), from)) continue   // ours is newer: it goes up below

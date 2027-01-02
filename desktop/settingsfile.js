@@ -104,12 +104,12 @@ function checkEmail(a) {
  * file. After 2 seconds the user is asked, and it keeps trying behind the question, which closes once the file reads. A
  * damaged one is kept aside first, then reads as none.
  *
- * deps: fs, dir, log(line); wait(ms); lost(name, copy): a file was kept aside. absent(name): there is none. before(name, text): what [reset] is about to drop. checks: name → check(value).
+ * deps: fs, dir, log(line); wait(ms); lost(name, copy): a file was kept aside. before(name, text): what [reset] is about to drop. checks: name → check(value).
  * ask(name, { signal, canSetAside, failed }): 'again', 'aside' (his own choice: the file is moved, never deleted, and Atlas
  * starts without it) or 'quit'; signal aborts when the file reads after all. never: files that may not be set aside.
  * fresh: name → (copy) => the text a lost file reads as instead of nothing (bots' permissions: ask before everything).
  */
-function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, absent = () => {}, before = () => {}, checks = {}, fresh = {}, never: fixed = [], now = Date.now }) {
+function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, before = () => {}, checks = {}, fresh = {}, never: fixed = [], now = Date.now }) {
   const never = new Promise(() => {});
   const waiting = new Set();
   async function until(name, step) {
@@ -157,7 +157,7 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
     resets.delete(name);
     if (unwritten(name)) { reset(name); resets.delete(name); return '{}'; }   // its reset hasn't reached the disk: what's there is out of date (R13-R13)
     const raw = await bytes(name);
-    if (raw == null) { const copy = gone.get(name); gone.delete(name); if (copy) return lose(name, copy); absent(name); return null; }
+    if (raw == null) { const copy = gone.get(name); gone.delete(name); return copy ? lose(name, copy) : null; }
     const t = raw.toString('utf8');
     try { const v = JSON.parse(t); if (checks[name]) checks[name](v); return t; } catch {}
     const copy = await until(name, () => asideCopies({ fs, dir, name, now }).keep(raw)); if (copy == null) return null;
@@ -189,12 +189,6 @@ function createPageFiles({ fs, dir, log = () => {}, wait, ask, lost = () => {}, 
   return { read, bytes, mayWrite, reset, written, stale: (name) => resets.has(name) };
 }
 
-/** Does sync's place ([place], sync-state.json) say that it has sent records of one of [kinds]? */
-function hasSent(place, kinds) {
-  let p; try { p = JSON.parse(place); } catch { return false; }
-  return isObject(p) && isObject(p.sent) && Object.keys(p.sent).some((k) => kinds.includes(k.split(':')[0]));
-}
-
 /**
  * sync-gone.json with the deletions added that sync's place ([place], sync-state.json) still had to send: without its place,
  * nothing else says that he deleted them, and they'd come back from the cloud (SY-R2). Its times are the cloud's; gone's are this PC's.
@@ -206,4 +200,4 @@ function keepDeletions(place, gone) {
   return n ? JSON.stringify(g) : null;
 }
 
-module.exports = { createSettingsFile, createPageFiles, keepDeletions, hasSent, checkTrading, checkConnections, checkBots, checkEmail };
+module.exports = { createSettingsFile, createPageFiles, keepDeletions, checkTrading, checkConnections, checkBots, checkEmail };

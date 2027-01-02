@@ -130,7 +130,7 @@ object ChatArchive {
         media?.let { return it }
         val keep = HashSet<String>()
         chatFiles(ctx).forEach { file ->
-            val a = try { JSONArray(String(AtomicFile(file).readFully(), Charsets.UTF_8)) } catch (e: Exception) { throw java.io.IOException("a saved chat can't be read, so no picture is deleted", e) }
+            val a = try { JSONArray(String(AtomicFile(file).readFully(), Charsets.UTF_8)) } catch (_: Exception) { return@forEach }
             for (i in 0 until a.length()) a.optJSONObject(i)?.optJSONArray("media")?.let { md ->
                 for (k in 0 until md.length()) md.optJSONObject(k)?.optString("path")?.takeIf { it.isNotEmpty() }?.let { keep.add(it) }
             }

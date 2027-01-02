@@ -135,7 +135,7 @@ object Conversation {
         scope.launch(Dispatchers.IO) {
             try { write(ctx, n, bytes) } catch (e: Exception) { Log.w(TAG, "the chat couldn't be saved (${e.javaClass.simpleName})") }
             // the saved chats' pictures stay too
-            try { Attach.prune(ctx, keep + ChatArchive.mediaPaths(ctx), olderStay = damagedAt(ctx)) } catch (_: Exception) {}
+            try { Attach.prune(ctx, keep + ChatArchive.mediaPaths(ctx)) } catch (_: Exception) {}
             if (!busy) try { Sync.syncSoon(ctx) } catch (_: Exception) {}
         }
     }
@@ -236,7 +236,7 @@ object Conversation {
     fun newChat(ctx: Context): String? {
         val app = ctx.applicationContext
         load(app)
-        if (closed) return null   // the old messages would come back into the new chat once the file reads (the screen says so first)
+        // the old messages would come back into the new chat once the file reads (the screen says so first)
         stop()
         val kept = keepCurrent(app)
         clear(app)
