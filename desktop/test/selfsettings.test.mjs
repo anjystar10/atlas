@@ -117,8 +117,10 @@ test('every setting kept on the phone or the PC is on the list, with its class',
   // those whose name isn't written on the line itself: each was looked at, and none is a setting
   const fine = { 'Focus.kt': /^K \+/, 'LinkTasks.kt': /^key$/, 'MindView.kt': /^versionKey\(/, 'Voice.kt': /^cacheKey\(/ };
   assert.deepEqual([...p.odd].filter(([a, f]) => !(fine[f] && fine[f].test(a))), [], 'phone: a setting whose key can\'t be read here');
+  // (brain.js notes what each model does with its thinking, under names given a few words further on)
+  const noted = [...read('desktop/renderer/brain.js').matchAll(/\b(?:of|note)\('(\w+)'/g)].map((m) => m[1]); assert.ok(noted.length); assert.deepEqual(unlisted(noted, 'pc'), []);
   const vars = JS.flatMap(([f, t]) => [...t.matchAll(/\b(?:pref|setPref)\(\s*([^'\s)][^,)]*)/g)].map((m) => `${f} ${m[1].trim()}`));
-  assert.deepEqual([...new Set(vars)].filter((v) => !['app.js F', 'store.js k', 'settingswire.js k'].includes(v) && !/^voice\.js designKey\(/.test(v)), [], 'PC: a setting whose key can\'t be read here');
+  assert.deepEqual([...new Set(vars)].filter((v) => !['app.js F', 'store.js k', 'settingswire.js k', 'brain.js name'].includes(v) && !/^voice\.js designKey\(/.test(v)), [], 'PC: a setting whose key can\'t be read here');
 });
 
 test('every row on the settings pages is on the list', () => {
