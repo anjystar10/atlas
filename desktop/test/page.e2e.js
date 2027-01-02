@@ -30,6 +30,22 @@ function end(why) {
   const seen = new Set();   // each page shows something of its own
   for (const t of new Set(tabs)) { const drawn = await js(`(async () => { document.querySelector('[data-tab="${t}"]').click(); await new Promise((r) => setTimeout(r, 700)); const p = document.querySelector('#page'); return { on: document.querySelector('.nav.on')?.dataset.tab, text: p.textContent.replace(/\\s+/g, ' ').trim().slice(0, 90) }; })()`);
     console.log(`${t}: ${JSON.stringify(drawn)}`); if (drawn.on !== t || !drawn.text || seen.has(drawn.text)) return end(`the ${t} page wasn't drawn`); seen.add(drawn.text); }
+  // Atlas changes its own settings, through the tool its AI calls, in the real page (settingswire.js): Me shows it, and it goes back
+  const own = await js(`(async () => {
+    const brain = await import('./brain.js'), aware = await import('./aware.js'), rules = await import('./settingsrules.js');
+    const tool = (args) => brain.runTool({ name: 'change_setting', args }), root = document.documentElement;
+    const row = () => [...document.querySelectorAll('#page .setting')].find((r) => /^Light Look/.test(r.textContent))?.querySelector('.switch').classList.contains('on');
+    document.querySelector('[data-tab="me"]').click();
+    const was = root.dataset.theme, other = was === 'light' ? 'dark' : 'light';
+    aware.heard('summarise this page'); await tool({ action: 'change', setting: 'theme', value: other }); const kept = root.dataset.theme === was;
+    aware.heard(other + ' mode please'); const say = (await tool({ action: 'change', setting: 'theme', value: other })).out; const changed = root.dataset.theme === other && row() === (other === 'light');
+    aware.heard('put it back'); await tool({ action: 'undo' }); const back = root.dataset.theme === was && row() === (was === 'light');
+    aware.heard('turn on live trading'); const no = (await tool({ action: 'change', setting: 'live trading', value: 'on' })).out;
+    const list = (await tool({ action: 'list' })).out, missing = rules.idsOn('pc').filter((id) => !list.includes('- ' + id + ' ('));
+    return { kept, changed, back, refused: /can't change LIVE Trading myself/.test(no), missing, unknown: list.split('\\n').filter((l) => l.includes('not known')), say };
+  })()`);
+  console.log('its own settings: ' + JSON.stringify(own));
+  if (!own.kept || !own.changed || !own.back || !own.refused || own.missing.length || own.unknown.length) return end("Atlas's own settings don't work in the page");
   end('');
 })().catch((e) => end(String((e && e.stack) || e)));
 require('./crawl-main.js');

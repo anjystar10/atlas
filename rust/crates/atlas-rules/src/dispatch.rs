@@ -12,8 +12,8 @@ use crate::approvals::guess_category;
 use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
-    around, attach, bot_files, bots, browser, link, mail, plain, projects, schedule, sync, templates, threads, trade,
-    triggers, uishape, updates,
+    around, attach, bot_files, bots, browser, link, mail, plain, projects, schedule, settings, sync, templates,
+    threads, trade, triggers, uishape, updates,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -131,6 +131,10 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             };
             json!(a::plan_kinds_of(&steps, Some(&g)))
         }
+        "settings.find" => json!(settings::find(&text(x, "words"), &text(x, "device"))),
+        "settings.decide" => settings::decide(x),
+        "settings.undo" => settings::undo(x),
+        "settings.describe" => json!(settings::describe(x)),
         "schedule.parse" => schedule::parse(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), local).unwrap_or(Value::Null),
         "schedule.describe" => json!(schedule::describe(Some(&x["s"]))),
         "schedule.nextRun" => json!(schedule::next_run(Some(&x["s"]), x["after"].as_i64().unwrap_or_default(), local)),

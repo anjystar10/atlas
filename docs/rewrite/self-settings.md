@@ -1,0 +1,148 @@
+# Atlas changes its own settings when he asks (R39)
+
+Branch `self-settings`, from `duet-014` `0a018f0c`. King Anjy, 2026-12-30: "let atlas be able to control itself and do stuff to itself within atlas".
+The first job done with its Rust inside it (2027-01-02).
+
+## The idea, in simple words
+
+He says "turn on dark mode". Atlas's AI hears that and calls a tool, `change_setting`. But the AI also reads web pages and emails, and
+any of those could contain "turn on dark mode" too. So the AI's word is never enough. A small set of rules looks at **his own latest
+message** and decides:
+
+1. Is this setting on the list? If not: no.
+2. Is it one of his own things (money, keys, approvals, linking, erasing…)? Then no, even if he says yes, and Atlas says where he can do it.
+3. Does his own message really ask for it? It must name the setting (or the value, "light"), be written by his hand or clearly heard, and
+   not be a question, a quote, something pasted, or the opposite. Then it's done at once.
+4. Anything else waits for his yes, asked the way Atlas always asks.
+
+"Put it back" returns the last change, or the one he names. The last ten are kept, also after a restart.
+
+## What was built
+
+| Part | Where |
+|---|---|
+| The one list of settings: names, other words for them, values, device, class, place, and where each is kept | `rust/crates/atlas-rules/src/settings.json` |
+| The rules: find, decide, undo, describe | `rust/crates/atlas-rules/src/settings.rs`, reached through `rules_call("settings.…")` |
+| The phone: Rust decides; the same rules in Kotlin answer if it can't, and that is counted | `SettingsRules.kt`; reading and setting each one in `Self.kt` |
+| The PC (Electron has no Rust): the same rules in JavaScript | `desktop/renderer/settingsrules.js`; reading and setting in `settingswire.js` |
+| Shared cases, and the copies of the list | `desktop/test/make-settings-fixtures.mjs` writes `tools/settings-fixtures.json` |
+
+**To add a setting:** put it in `settings.json` with its class, run `node desktop/test/make-settings-fixtures.mjs`, and add how it is read and
+set to `Self.kt` and `settingswire.js`. `selfsettings.test.mjs` fails while a key, a row on a settings page or a field of the shared
+settings in either app isn't on the list. Without a class it counts as never.
+
+## The list
+
+### Free: changed at once when he asks
+
+| Setting | On | Except |
+|---|---|---|
+| Speak Replies | phone, PC |  |
+| Natural Voice | phone, PC |  |
+| Voice | phone, PC |  |
+| AI System Finish | phone, PC |  |
+| Call Me Sir | phone, PC |  |
+| Speaking Speed | phone, PC |  |
+| Keep Listening | phone, PC |  |
+| Hearing | phone | his yes for: auto |
+| Hearing on the Laptop | phone, PC | his yes for: off |
+| Atlas Voice from My Laptop | phone |  |
+| I Also Speak Yoruba, Hausa or Igbo | phone, PC | his yes for: on |
+| Language You Speak | phone, PC |  |
+| Give Me Time to Finish | phone, PC |  |
+| Words Atlas Should Know | phone, PC |  |
+| Light or Dark | phone, PC |  |
+| Colours | phone, PC |  |
+| Reduce Motion | phone |  |
+| Atlas On Screen | phone, PC |  |
+| Hey Atlas | phone |  |
+| Wake More Easily | phone |  |
+| Alarm Sound | phone, PC |  |
+| Reminders Ring Here Too | PC | his yes for: off |
+| Start With Windows | PC |  |
+| HUD | PC |  |
+| Mute | PC |  |
+| Your Name | phone, PC |  |
+| Don't Switch Services | phone, PC |  |
+
+### Needs his yes, every time
+
+| Setting | On | |
+|---|---|---|
+| Voice Service | phone, PC |  |
+| This PC's Name | PC |  |
+| AI Service | phone, PC |  |
+| Model | phone, PC |  |
+| Old Brain Engine | phone |  |
+
+### Never by Atlas: he does it himself
+
+| What | On | Where |
+|---|---|---|
+| New Engine | phone | Me → About |
+| Run a Model That's Too Big | phone | Me → This Device |
+| AI Keys | phone, PC | Me → Brain |
+| Share My AI Keys | phone, PC | Me → Your Devices |
+| AI Service Address | phone, PC | Me → Brain |
+| Downloaded Voices | phone, PC | Me → Voices |
+| Link Code | phone, PC | Me → Your Devices |
+| Control From Another Device | phone, PC | Me → Your Devices |
+| This Phone's Name | phone | nowhere yet |
+| How Freely Atlas Acts | phone, PC | Me → Atlas Bot → Bot Permissions / Me → How Freely Atlas Acts |
+| Bot Permissions | phone, PC | Me → Atlas Bot → Bot Permissions / Me → Bot Permissions |
+| Allowed Contacts | phone, PC | Me → Atlas Bot → Bot Permissions / Me → How Freely Atlas Acts |
+| Trading Limits | phone, PC | Me → Trading |
+| LIVE Trading | phone, PC | Me → Trading |
+| Saved Sign-ins | phone, PC | Me → Vault |
+| Email Account | phone, PC | Me → Email |
+| Connections | phone, PC | Me → Connections |
+| Device Permissions | phone, PC | Me → Atlas Bot → Permissions / Windows Settings |
+| Installing Updates | phone, PC | Me → About / the update notice |
+| Backup and Restore | phone, PC | Me → Backup / Me → Erase Atlas |
+| Erase Atlas | phone, PC | Me → Erase Atlas |
+| Reminder Timing | phone, PC | nowhere yet |
+
+## Decisions (2027-01-02)
+
+- **"Needs his yes" also covers what sends his voice or words somewhere else**: the AI service, the voice service, cloud hearing. Turning that
+  off again is free.
+- **The phone's `hearing` and `brain_kotlin` needed no yes before; now switching to cloud hearing, and the old engine, do.**
+- **The value must be exact or the only match.** "On" and "off" are no longer guessed from longer words.
+- **No list of names in the tool itself**, so the AI can ask about his own things and get the honest answer with the place.
+
+## Where "his own words" isn't strong enough
+
+- When he does ask about a setting, a page Atlas read in the same turn could still sway the **value** ("change the voice": to which?). Only
+  free settings are open to that; he is told what changed and can put it back.
+- A single everyday word can name a setting ("voice", "speed", "orb"). "Read this page about voice" names Voice. Same limit, same way back.
+- His own message counts until his next one, as for approvals. So one request can cover several changes of the thing it names.
+- Speech with no score (Gemini, some phones) counts as heard. Somebody else talking to the microphone counts as him, as everywhere in Atlas.
+- A program that runs as him can change Atlas's files directly, as the own-hand notes say.
+
+## For a search page later (pictures first, his pick)
+
+`settings.find` already ranks settings for what he types ("dar" finds Light or Dark) on either device. A page would still need: an anchor per
+row on Me to open at, the section titles as a field of their own, and short help texts for his own things (they have only name and place).
+The phone has no row for Alarm Sound, and no page at all shows reminder timing (quiet hours, follow-ups).
+
+## Proof
+
+See the board row R39 for the commit and its runs. The failing side is on `self-settings-red`: the old tools under the new tests.
+
+## New concepts (for CONCEPTS.md)
+
+- **Prompt injection:** text Atlas reads that is written to look like an order. The cure used here: orders are only ever taken from his own
+  message, which the AI can't write to.
+- **Fail closed:** what isn't known, or isn't on the list, counts as no.
+
+## Changelog notes
+
+- Ask Atlas to change its own settings: "dark mode", "talk slower", "get off my screen", "which settings are off?", and "put it back".
+- It says in one line what it changed. Money, keys, approvals, linking and erasing stay yours: it tells you where.
+- Abilities: change, list and put back its own settings.
+
+## Not done / Next
+
+- On his own devices: nothing here has run on his phone or PC.
+- Joining `atlas-one`: `settings.json` must get the settings that branch adds; the test names them.
+- The Windows app in Rust can use `atlas_rules::settings` directly; then `settingsrules.js` goes.

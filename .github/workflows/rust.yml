@@ -6,7 +6,7 @@ name: Rust core
 on:
   push:
     # the rewrite's branches, the release branch it ships on (0.12.0: v120), and main once it's merged there
-    branches: ['rewrite*', 'rewrite/**', 'v120', 'main']
+    branches: ['rewrite*', 'rewrite/**', 'v120', 'main', 'self-settings']
   workflow_dispatch:
 
 permissions:
@@ -89,10 +89,10 @@ jobs:
         run: |
           for g in make-bots2-fixtures.mjs make-autonomy-fixtures.mjs make-thread-fixtures.mjs make-trigger-fixtures.mjs \
                    make-trade-stop-fixtures.mjs make-trade-failclosed-fixtures.mjs make-trade-number-fixtures.mjs make-mail-fixtures.js \
-                   make-scan3-fixtures.mjs; do   # scan3 last: it writes its compact "generated" keys at the end
+                   make-settings-fixtures.mjs make-scan3-fixtures.mjs; do   # scan3 last: it writes its compact "generated" keys at the end
             node --no-warnings "desktop/test/$g" > /dev/null
           done
-          if ! git diff --exit-code --stat -- tools/; then
+          if ! git diff --exit-code --stat -- tools/ desktop/renderer/settingslist.js app/src/main/resources/; then
             echo "::error::tools/*.json no longer match what the JavaScript produces: regenerate and commit them"
             exit 1
           fi
@@ -103,7 +103,7 @@ jobs:
           workspaces: rust
           cache-on-failure: true
       - name: Fixture parity (every tools/*.json case through Rust)
-        run: cargo test -p atlas-rules --locked --test fixtures --test autonomy --test bots --test mail --test sync --test threads --test trade --test triggers --test when --test small_rules
+        run: cargo test -p atlas-rules --locked --test fixtures --test autonomy --test bots --test mail --test sync --test threads --test settings --test trade --test triggers --test when --test small_rules
       - name: Differential test, 3 x 50,000 generated messages through crew.js and Rust
         run: |
           for seed in 20261201 7 424242; do

@@ -1,0 +1,230 @@
+package com.anjy.atlas
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Atlas's own settings: finding one from his words, and deciding a change. The Rust core decides (atlas-rules
+ * settings.rs, which says why each rule is there); the Kotlin below is its fallback, like the other rules', and gives the
+ * same answers (tools/settings-fixtures.json). The list is the core's own, copied to resources/atlas-settings.json.
+ */
+object SettingsRules {
+    private val all: List<JSONObject> by lazy {
+        val text = SettingsRules::class.java.getResourceAsStream("/atlas-settings.json")?.bufferedReader()?.use { it.readText() } ?: return@lazy emptyList()
+        JSONObject(text).getJSONArray("settings").let { a -> List(a.length()) { a.getJSONObject(it) } }
+    }
+
+    // ---------------------------------------------------------------- what the app calls
+
+    fun find(words: String, device: String = ""): List<String> = RustCore.rule("settings.find", RustCore.args("words" to words, "device" to device),
+        { RustCore.strings(JSONArray(it)) }) { findKt(words, device) }
+    fun decide(x: JSONObject): JSONObject = RustCore.rule("settings.decide", x, { JSONObject(it) }) { decideKt(x) }
+    fun undo(x: JSONObject): JSONObject = RustCore.rule("settings.undo", x, { JSONObject(it) }) { undoKt(x) }
+    fun describe(x: JSONObject): String = RustCore.rule("settings.describe", x, { RustCore.str(it)!! }) { describeKt(x) }
+
+    /** The settings Atlas may change on [device], with or without his yes. */
+    fun idsOn(device: String): List<String> = all.filter { may(it) && here(it, device) }.map { it.getString("id") }
+
+    // ---------------------------------------------------------------- words
+
+    private const val MAX_OWN = 300   // his own words longer than this are more likely pasted than said
+    private val STOP = setOf("the", "my", "a", "to", "is", "it", "on", "off", "turn", "set", "setting", "settings", "change", "switch", "me", "of",
+        "in", "for", "please", "atlas", "your", "i", "want", "open", "show", "what", "which", "are", "and")
+    private val ASKS = setOf("is", "are", "what", "whats", "which", "how", "hows", "why", "does", "did", "when", "who", "where", "wheres")
+    private val UNDO = listOf("undo", "revert", "restore", "put back", "change back", "go back", "turn back", "switch back", "set back",
+        "bring back", "as it was", "how it was", "like before")
+    private val NOT = listOf("dont", "never", "not")
+    private val BLANK = charArrayOf(' ', '\t', '\r')
+    private val BLANKS = charArrayOf(' ', '\t', '\r', '\n')
+
+    private fun tokens(text: String): List<String> = buildString(text.length) {
+        for (c in text) when (c) {
+            in 'a'..'z', in '0'..'9' -> append(c)
+            in 'A'..'Z' -> append(c + 32)
+            '\'', '’', '‘' -> {}
+            else -> append(' ')
+        }
+    }.split(' ').filter { it.isNotEmpty() }
+
+    private fun holds(said: Set<String>, phrase: String): Int = tokens(phrase).let { p -> if (p.isNotEmpty() && p.all { it in said }) p.sumOf { it.length } else 0 }
+
+    private fun cutBetween(line: String, open: Char, close: Char): String {
+        val out = StringBuilder(); var rest = line
+        while (true) {
+            val i = rest.indexOf(open); if (i < 0) break
+            out.append(rest, 0, i).append(' ')
+            val after = rest.substring(i + 1); val j = after.indexOf(close); if (j < 0) return out.toString()
+            rest = after.substring(j + 1)
+        }
+        return out.append(rest).toString()
+    }
+
+    internal fun ownWords(text: String): String {
+        val t = StringBuilder(); var rest = text
+        while (true) {
+            val i = rest.indexOf("```"); if (i < 0) break
+            t.append(rest, 0, i).append(' ')
+            val after = rest.substring(i + 3); val j = after.indexOf("```"); rest = if (j < 0) "" else after.substring(j + 3)
+        }
+        t.append(rest)
+        var own = t.split("\n").map { it.trim(*BLANK) }.firstOrNull { it.isNotEmpty() && !it.startsWith(">") } ?: return ""
+        if (own.length > MAX_OWN) return ""
+        for ((a, b) in listOf('`' to '`', '"' to '"', '“' to '”', '«' to '»')) own = cutBetween(own, a, b)
+        return own.trim(*BLANK)
+    }
+
+    // ---------------------------------------------------------------- the list
+
+    /** A text field, or "" (Android's optString gives "null" for a JSON null). */
+    private fun JSONObject.text(k: String): String = opt(k) as? String ?: ""
+    private fun strs(v: Any?): List<String> = (v as? JSONArray)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } } ?: emptyList()
+    private fun objs(v: Any?): List<JSONObject> = (v as? JSONArray)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? JSONObject } } ?: emptyList()
+    private fun here(s: JSONObject, device: String) = s.getJSONObject("where").opt(device) is String
+    private fun may(s: JSONObject) = s.text("who").let { it == "free" || it == "ask" }   // anything but a clear yes is a no
+    private fun phrases(s: JSONObject) = listOf(s.text("name"), s.text("id").replace('_', ' ')) + strs(s.opt("words"))
+    private fun score(s: JSONObject, said: Set<String>): Int = phrases(s).maxOf { holds(said, it) }
+
+    internal fun findKt(words: String, device: String): List<String> {
+        val said = tokens(words).toSet(); val on = all.filter { device.isEmpty() || here(it, device) }
+        val hits = on.map { score(it, said) to it }.filter { it.first > 0 }.sortedByDescending { it.first }
+        if (hits.isNotEmpty()) return hits.map { it.second.text("id") }
+        val q = tokens(words).filter { it !in STOP }; if (q.isEmpty()) return emptyList()
+        return on.filter { s -> val have = phrases(s).flatMap { tokens(it) }; q.all { w -> have.any { it.startsWith(w) } } }.map { it.text("id") }
+    }
+
+    private fun resolve(name: String): JSONObject? {
+        val t = tokens(name); if (t.isEmpty()) return null
+        all.firstOrNull { it.text("id") == t.joinToString("_") }?.let { return it }
+        return all.filter { s -> phrases(s).any { tokens(it) == t } }.singleOrNull()
+    }
+
+    // ---------------------------------------------------------------- values
+
+    private fun valuePhrases(v: JSONObject) = listOf(v.text("id")) + strs(v.opt("words"))
+    private fun oneOf(s: JSONObject, value: String): String? {
+        val t = tokens(value); val vs = objs(s.opt("values"))
+        vs.firstOrNull { v -> valuePhrases(v).any { tokens(it) == t } }?.let { return it.text("id") }
+        val set = t.toSet()
+        return vs.filter { v -> valuePhrases(v).any { holds(set, it) > 0 } }.singleOrNull()?.text("id")
+    }
+    private fun pick(choices: List<String>, value: String): String? {
+        val t = tokens(value); if (t.isEmpty()) return null
+        choices.firstOrNull { tokens(it) == t }?.let { return it }
+        return choices.filter { c -> val ct = tokens(c); ct.isNotEmpty() && (t.containsAll(ct) || ct.containsAll(t)) }.singleOrNull()
+    }
+    private val CODE = Regex("[A-Za-z]{2,3}(-[A-Za-z]{2})?")
+    private fun normal(s: JSONObject, value: String, choices: List<String>): String? = when (s.text("kind")) {
+        "flag" -> when (tokens(value).joinToString(" ")) {
+            "on", "true", "yes", "enable", "enabled", "1" -> "on"
+            "off", "false", "no", "disable", "disabled", "0" -> "off"
+            else -> null
+        }
+        "choice" -> oneOf(s, value)
+        "pick" -> pick(choices, value)
+        "language" -> value.trim(*BLANKS).let { v -> oneOf(s, v) ?: v.takeIf { CODE.matches(it) } }
+        "text" -> value.map { if (it < ' ') ' ' else it }.joinToString("").trim(' ').takeIf { it.isNotEmpty() && it.length <= s.optInt("max", 40) }
+        "list" -> value.split('\n', ',', ';').map { it.trim(*BLANKS) }.filter { it.isNotEmpty() }.takeIf { it.size in 1..60 }?.joinToString("\n")
+        else -> null
+    }
+    private fun allowed(s: JSONObject, choices: List<String>): String = when (s.text("kind")) {
+        "flag" -> "on or off"
+        "choice" -> objs(s.opt("values")).joinToString(", ") { it.text("id") }
+        "pick" -> if (choices.isEmpty()) "nothing to choose from right now" else choices.joinToString(", ")
+        "language" -> "a language code such as en, en-GB, fr or yo, or auto"
+        "list" -> "up to 60 words or names, with commas"
+        else -> "text of up to ${s.optInt("max", 40)} characters"
+    }
+
+    // ---------------------------------------------------------------- deciding
+
+    private fun askedFor(s: JSONObject, v: String, own: String): Boolean {
+        val t = tokens(own); if (t.isEmpty() || t[0] in ASKS) return false
+        val said = t.toSet(); val kind = s.text("kind")
+        val byValue = when (kind) {
+            "choice", "language" -> objs(s.opt("values")).any { x -> x.text("id") == v && valuePhrases(x).any { holds(said, it) > 0 } }
+            "pick" -> holds(said, v) > 0
+            else -> false
+        }
+        if (score(s, said) == 0 && !byValue) return false
+        if (s.opt("inverse") == true) return true
+        if (NOT.any { it in said } && v != "off") return false
+        if (kind == "flag") {
+            val turn = "turn" in said || "switch" in said
+            val on = (turn && "on" in said) || "enable" in said; val off = (turn && "off" in said) || "disable" in said
+            if (on != off && on != (v == "on")) return false
+        }
+        return true
+    }
+    private fun whereOf(s: JSONObject, device: String): String = s.getJSONObject("where").let { w ->
+        w.opt(device) as? String ?: w.opt(if (device == "pc") "phone" else "pc") as? String ?: "" }
+    private fun shown(s: JSONObject, v: String) = if (s.text("kind") == "list") v.replace("\n", ", ") else v
+    private fun answer(act: String, s: JSONObject?, value: String, why: String, where: String, say: String): JSONObject =
+        JSONObject().put("do", act).put("id", s?.text("id") ?: "").put("value", value).put("why", why).put("where", where).put("say", say)
+    private fun refuse(s: JSONObject, why: String, device: String): JSONObject {
+        val name = s.text("name"); val where = whereOf(s, device)
+        return answer("refuse", s, "", why, where, when {
+            why == "elsewhere" && device == "pc" -> "$name is on your phone, not this PC: $where there."
+            why == "elsewhere" -> "$name is on your PC, not this phone: $where there."
+            where == "nowhere yet" -> "I can't change $name, and there's no page for it yet."
+            else -> "I can't change $name myself. You can, by hand: $where."
+        })
+    }
+    private fun barred(s: JSONObject, device: String): JSONObject? = if (!may(s)) refuse(s, "never", device) else if (here(s, device)) null else refuse(s, "elsewhere", device)
+    private fun wish(s: JSONObject, v: String) = if (s.text("kind") == "flag") "Turn ${s.text("name")} $v" else "Change ${s.text("name")} to ${shown(s, v)}"
+    private fun done(s: JSONObject, v: String) = "${s.text("name")} is now ${if (v.isEmpty()) "empty" else shown(s, v)}."
+
+    internal fun decideKt(x: JSONObject): JSONObject {
+        val device = x.text("device")
+        val s = resolve(x.text("setting")) ?: return answer("refuse", null, "", "unknown", "", "There's no setting called that, so nothing was changed.")
+        barred(s, device)?.let { return it }
+        val where = whereOf(s, device); val choices = strs(x.opt("choices"))
+        val v = normal(s, x.text("value"), choices) ?: return answer("bad", s, "", "value", where, "${s.text("name")} can be: ${allowed(s, choices)}.")
+        if (x.opt("current") == v) return answer("same", s, v, "", where, "${s.text("name")} is already ${shown(s, v)}.")
+        val why = when {
+            x.opt("approved") == true -> ""
+            s.text("who") == "ask" || v in strs(s.opt("ask_when")) -> "choice"
+            x.opt("hand") != true -> "hand"
+            x.opt("sure") != true -> "unsure"
+            askedFor(s, v, ownWords(x.text("said"))) -> ""
+            else -> "words"
+        }
+        return if (why.isEmpty()) answer("change", s, v, "", where, done(s, v)) else answer("ask", s, v, why, where, wish(s, v))
+    }
+
+    internal fun undoKt(x: JSONObject): JSONObject {
+        val device = x.text("device"); val history = objs(x.opt("history")); val said = tokens(ownWords(x.text("said"))).toSet()
+        val asked = x.text("setting")
+        val e = if (asked.isEmpty()) history.firstOrNull { c -> resolve(c.text("id"))?.let { score(it, said) > 0 } == true } ?: history.firstOrNull()
+            else resolve(asked)?.let { want -> history.firstOrNull { it.text("id") == want.text("id") } }
+        val s = e?.let { resolve(it.text("id")) } ?: return answer("refuse", null, "", "nothing", "", "There's no change of mine to put back.")
+        barred(s, device)?.let { return it }
+        val where = whereOf(s, device); val v = e.text("from"); val now = (x.opt("now") as? JSONObject)?.opt(s.text("id")) as? String
+        if (now == v) return answer("same", s, v, "", where, "${s.text("name")} is already back as it was.")
+        val why = when {
+            x.opt("approved") == true -> ""
+            x.opt("hand") != true -> "hand"
+            x.opt("sure") != true -> "unsure"
+            UNDO.none { holds(said, it) > 0 } || NOT.any { it in said } -> "words"
+            now != e.text("to") -> "moved"
+            else -> ""
+        }
+        return if (why.isEmpty()) answer("change", s, v, "", where, done(s, v)) else answer("ask", s, v, why, where, wish(s, v))
+    }
+
+    internal fun describeKt(x: JSONObject): String {
+        val device = x.text("device"); val words = x.text("words")
+        val found = if (words.isEmpty()) null else findKt(words, device)
+        val nows = x.opt("now") as? JSONObject; val picks = x.opt("choices") as? JSONObject
+        val out = mutableListOf<String>(); val his = mutableListOf<String>()
+        for (s in all.filter { here(it, device) }) {
+            val id = s.text("id"); val name = s.text("name")
+            if (found != null && id !in found) continue
+            if (!may(s)) { his += if (found != null) "$name (${whereOf(s, device)})" else name; continue }
+            val values = when (s.text("kind")) { "flag" -> "on/off"; "choice", "pick" -> allowed(s, strs(picks?.opt(id))); else -> "text" }
+            val now = (nows?.opt(id) as? String)?.let { shown(s, it).ifEmpty { "not set" } } ?: "not known"
+            out += "- $id ($values): $name, ${s.text("about")} — now $now${if (s.text("who") == "ask") "; needs their yes" else ""}"
+        }
+        if (his.isNotEmpty()) out += "- Only they can change, by hand: ${his.joinToString(", ")}"
+        return if (out.isEmpty()) "- No setting like that here." else out.joinToString("\n")
+    }
+}

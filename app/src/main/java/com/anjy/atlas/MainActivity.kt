@@ -1438,6 +1438,7 @@ class MainActivity : Activity() {
         // Atlas may have switched the theme itself (change_setting): follow it
         Store.getString(this, "theme2")?.let { want -> if ((want == "dark" && !dark) || (want == "light" && dark)) { relook(); return } }
         if ((Store.getString(this, Themes.KEY) ?: ThemeData.DEFAULT) != shownTheme) { relook(); return }   // >>> themes: or the colour theme
+        if (Self.takeMoved() && tab == 2) render(keepScroll = true)   // it changed one of its own settings while Me is open
         updateSend(); talkMoved()
         if (tab == HOME) page?.mind?.state = Mind.doing(voiceInput != null)
         if (tab != 0) return

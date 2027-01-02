@@ -30,6 +30,7 @@
 //! | [`templates`] | `bottemplates.js` / `BotTemplates.kt` (instantiate, match, validation) | the phone's asset |
 //! | [`browser`] | `BrowserRules.kt` (the phone's; the PC's browser asks on the same money signals) | `BrowserRulesTest.kt` |
 //! | [`bot_files`] | `BotFileRules.kt` (the PC's: `botfiles.js`, `sheets.js`) | `BotFileRulesTest.kt` |
+//! | [`settings`] | `settingsrules.js` / `SettingsRules.kt` (Atlas's own settings) | `tools/settings-fixtures.json` |
 //! | [`projects`] | `projectrules.js` (laptop only) | `logic.test.mjs` |
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
@@ -64,6 +65,7 @@ pub mod mail;
 pub mod plain;
 pub mod projects;
 pub mod schedule;
+pub mod settings;
 pub mod sync;
 pub mod templates;
 pub mod threads;
