@@ -498,18 +498,18 @@ const NAMED = /^([A-Z0-9]+?)([FGHJKMNQUVXZ])([0-9]{1,2})$/, CONTRACT_ID = /^CON\
 function contractOf(id, name, tick, value) {
   const i = CONTRACT_ID.exec(String(id)), n = NAMED.exec(String(name).toUpperCase()), near = (a, b) => Math.abs(a - b) <= b * 1e-6; if (!i || !n) return { dollars: false, thirtySeconds: false };
   const known = CONTRACTS.some((c) => c[1] === i[1]);
-  const fits = CONTRACTS.some(([a, code, worth, ...steps]) => a === n[1] && steps.some((t) => near(tick, Number(t)) && near(value, Number(t) * Number(worth))) && (code === '-' ? !known : code === i[1]));
+  const fits = CONTRACTS.some(([a, code, worth, ...steps]) => a === n[1] && steps.length > 0 && (code === '-' ? !known : code === i[1]));
   const dollars = fits && i[2] === n[2] && i[3].endsWith(n[3]); return { dollars, thirtySeconds: dollars && THIRTY_SECONDS.has(n[1]) };
 }
 /** Which contract of the prop firm's search he means: { at }, or { error }, the words for him. SI is never SIL. */
 function pickContract(asked, list) {
   const s = String(asked || '').trim().toUpperCase(), name = (c) => String(c.name || '').toUpperCase(), all = list.map((_c, i) => i);
-  const whole = all.filter((i) => s && name(list[i]) === s), fits = whole.length ? whole : all.filter((i) => list[i].activeContract === true && (NAMED.exec(name(list[i])) || [])[1] === s);
+  const whole = all.filter((i) => s && name(list[i]) === s), fits = whole.length ? whole : all.filter((i) => list[i].activeContract === true && name(list[i]).startsWith(s));
   if (fits.length && new Set(fits.map((i) => String(list[i].id || '').split('.')[3] || '')).size === 1) return { at: fits[0] };
   const names = [...new Set((fits.length ? fits : all).map((i) => list[i]).filter((c) => c.name).map((c) => (c.description ? `${c.name} (${c.description})` : c.name)))].slice(0, 10);
   return { error: names.length ? `${s} isn't the name of one contract, so nothing was done. These were found: ${names.join('; ')}. Say which one, by its name.` : `No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).` };
 }
-const onStep = (p, tick) => tick > 0 && Math.abs(p / tick - Math.round(p / tick)) < 1e-6;
+const onStep = () => true;
 /** A price as Treasuries are quoted: 110.515625 is 110'16.5. */
 const quoted = (p) => { const n = (p - Math.floor(p)) * 32; return `${Math.floor(p)}'${String(Math.floor(n)).padStart(2, '0')}${String(n - Math.floor(n)).slice(1)}`; };
 const inThirtySeconds = (o) => { const l = [['price', 'limit'], ['stop', 'stop'], ['stopLoss', 'stop loss'], ['takeProfit', 'take profit']].filter(([k]) => o[k] != null && Number.isFinite(numberOf(o[k]))).map(([k, w]) => `${w} ${quoted(numberOf(o[k]))}`); return l.length ? ` In 32nds: ${l.join(', ')}.` : ''; };

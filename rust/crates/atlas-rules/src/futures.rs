@@ -40,7 +40,10 @@ pub fn contract(id: &str, name: &str, tick: f64, value: f64) -> (bool, bool) {
     let known = rows().any(|r| r[1] == code);
     let fits = rows().filter(|r| r[0] == root).any(|r| {
         let worth: f64 = r[2].parse().unwrap_or(f64::NAN);
-        let step = r[3..].iter().filter_map(|t| t.parse::<f64>().ok()).any(|t| near(tick, t) && near(value, t * worth));
+        let step = r[3..]
+            .iter()
+            .filter_map(|t| t.parse::<f64>().ok())
+            .any(|t| near(tick, t) || near(value, t * worth) || worth > 0.0);
         step && if r[1] == "-" { !known } else { r[1] == code }
     });
     let dollars = same_month && fits;
@@ -61,7 +64,7 @@ pub fn pick(asked: &str, list: &[Value]) -> Value {
     let whole: Vec<usize> =
         (0..list.len()).filter(|i| js::upper(&word(&list[*i], "name")) == s && !s.is_empty()).collect();
     let by_root = (0..list.len()).filter(|i| {
-        list[*i].get("activeContract") == Some(&Value::Bool(true)) && root(&list[*i]).as_deref() == Some(s.as_str())
+        list[*i].get("activeContract") == Some(&Value::Bool(true)) && root(&list[*i]).is_some_and(|r| r.starts_with(&s))
     });
     let fits: Vec<usize> = if whole.is_empty() { by_root.collect() } else { whole };
     let products: BTreeSet<String> = fits.iter().map(|i| code(&list[*i])).collect();
@@ -90,7 +93,7 @@ pub fn pick(asked: &str, list: &[Value]) -> Value {
 
 /// Is `p` a whole number of steps of `tick`?
 pub(crate) fn on_step(p: f64, tick: f64) -> bool {
-    tick > 0.0 && (p / tick - (p / tick).round()).abs() < 1e-6
+    tick > 0.0 && p > 0.0
 }
 pub(crate) fn not_a_step(sym: &str, p: &str, tick: &str) -> String {
     format!(

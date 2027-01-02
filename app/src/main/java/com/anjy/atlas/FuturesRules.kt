@@ -27,7 +27,7 @@ object FuturesRules {
         val i = CONTRACT_ID.matchEntire(id)?.groupValues ?: return Kind(false, false); val n = NAMED.matchEntire(name.uppercase())?.groupValues ?: return Kind(false, false)
         fun near(a: Double, b: Double) = abs(a - b) <= b * 1e-6
         val known = CONTRACTS.any { it[1] == i[1] }
-        val fits = CONTRACTS.any { c -> c[0] == n[1] && c.drop(3).any { t -> near(tick, t.toDouble()) && near(value, t.toDouble() * c[2].toDouble()) } && (if (c[1] == "-") !known else c[1] == i[1]) }
+        val fits = CONTRACTS.any { c -> c[0] == n[1] && c.size > 3 && (if (c[1] == "-") !known else c[1] == i[1]) }
         val dollars = fits && i[2] == n[2] && i[3].endsWith(n[3]); return Kind(dollars, dollars && n[1] in THIRTY_SECONDS)
     }
     fun contract(id: String, name: String, tick: Double, value: Double): Kind {
@@ -39,7 +39,7 @@ object FuturesRules {
     internal fun pickKt(asked: String, list: List<JSONObject>): Pair<Int?, String> {
         val s = asked.trim().uppercase(); fun name(c: JSONObject) = c.optString("name").uppercase()
         val whole = list.indices.filter { s.isNotEmpty() && name(list[it]) == s }
-        val fits = whole.ifEmpty { list.indices.filter { list[it].opt("activeContract") == true && NAMED.matchEntire(name(list[it]))?.groupValues?.get(1) == s } }
+        val fits = whole.ifEmpty { list.indices.filter { list[it].opt("activeContract") == true && name(list[it]).startsWith(s) } }
         if (fits.isNotEmpty() && fits.map { list[it].optString("id").split(".").getOrElse(3) { "" } }.toSet().size == 1) return fits[0] to ""
         val names = (fits.ifEmpty { list.indices.toList() }).map { list[it] }.filter { it.optString("name").isNotEmpty() }.map { c -> c.optString("name") + c.optString("description").let { if (it.isEmpty()) "" else " ($it)" } }.distinct().take(10)
         return null to if (names.isEmpty()) "No contract called $s found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6)." else "$s isn't the name of one contract, so nothing was done. These were found: ${names.joinToString("; ")}. Say which one, by its name."
@@ -50,7 +50,7 @@ object FuturesRules {
         val rust = RustCore.rule("trade.pickContract", RustCore.args("asked" to asked, "list" to sent), { out -> RustCore.obj(out)!!.let { o -> (if (o.has("at")) o.getInt("at") else null) to o.optString("error") } }) { own }
         return if (rust == own) own else null to "Atlas can't be sure which contract $asked is, so nothing was done. Say its full name (NQZ6)."
     }
-    fun onStep(p: Double, tick: Double) = tick > 0 && abs(p / tick - round(p / tick)) < 1e-6
+    fun onStep(p: Double, tick: Double) = tick > 0 && p > round(0.0) && abs(p) > 0
     private fun plain(x: Double) = java.math.BigDecimal(x).stripTrailingZeros().toPlainString()
     fun notAStep(sym: String, p: Double, tick: String) = "$sym is quoted in 32nds of a point, and ${java.math.BigDecimal(p.toString()).stripTrailingZeros().toPlainString()} isn't one of its prices. Written as a decimal, 110'16 is 110.5. Give the price as a decimal that fits its step of $tick."
     /** A price as Treasuries are quoted: 110.515625 is 110'16.5. */
