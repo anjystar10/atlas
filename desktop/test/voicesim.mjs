@@ -73,6 +73,7 @@ async function routerParts(body, onPart, stopped) {
   if (off && router.refuses) { await sleep(150); return { status: 400, ok: false, text: JSON.stringify({ error: { message: 'Reasoning is mandatory for this endpoint and cannot be disabled.', code: 400 } }) }; }
   if (off && router.first) { const f = router.first.shift(); if (f === 'empty') { await sleep(100); onPart(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`); return { status: 200, ok: true, streamed: true }; } if (f) { await sleep(100); return { status: 400, ok: false, text: JSON.stringify({ error: { message: f } }) }; } }
   const t = world.ai.turns[world.ai.at++] || { text: 'Done.' }, say = (delta, finish_reason = null) => onPart(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`); world.calls.push(now);
+  if (t.status) { await sleep(200); return { status: t.status, ok: false, text: JSON.stringify({ error: { message: 'no' } }) }; }
   await sleep(world.ai.first);
   if (!off) for (let i = 0; i < router.think; i += 100) { if (stopped()) return { status: 0, ok: false, error: 'stopped' }; say(router.inText ? { content: 'hm. ' } : { reasoning: 'hm. ' }); await sleep(100); }
   if (!off && router.inText) say({ content: '</think>' });
