@@ -9,6 +9,7 @@
 // Facts only come from what this device already lets Atlas see. They go to the AI service in the turn that uses
 // them and nowhere else. Pure functions: the app gathers the facts and passes them in.
 
+import { rule } from './rules.js';
 export const SECTION_MAX = 450;
 
 const has = (v) => v !== null && v !== undefined && v !== '';
@@ -16,7 +17,7 @@ const pct = (n) => Math.round(Number(n));
 const NET = { wifi: 'Wi-Fi', mobile: 'mobile data', ethernet: 'Ethernet', none: 'offline' };
 
 /** f = { time, zone, battery, charging, network, dnd, ringer, audio, foreground, notifications, cpu, ram, gpu, thermal } */
-export function nowLine(f = {}) {
+function nowLine(f = {}) {
   const p = [];
   if (has(f.time)) p.push(f.time + (has(f.zone) ? ` (${f.zone})` : ''));
   if (has(f.battery)) p.push(`battery ${pct(f.battery)}%${f.charging === true ? ' charging' : ''}`);
@@ -36,7 +37,7 @@ export function nowLine(f = {}) {
 }
 
 /** c = { botsRunning, tradingRunning } → [{ key, text }] */
-export function alerts(f = {}, c = {}) {
+function alerts(f = {}, c = {}) {
   const out = [];
   const bots = Number(c.botsRunning) || 0;
   const running = c.tradingRunning ? 'the trading bot is' : bots === 1 ? 'a bot is' : `${bots} bots are`;
@@ -63,7 +64,7 @@ export function markNew(list, seen = []) {
 }
 
 /** The brief's "Around you" part: the now line and the alerts. Kept under [SECTION_MAX]. */
-export function section(f, c, seen) {
+function section(f, c, seen) {
   const n = nowLine(f);
   const m = markNew(alerts(f, c), seen);
   const lines = [...(n ? ['Now: ' + n] : []), ...m.lines];
@@ -74,7 +75,7 @@ export function section(f, c, seen) {
 }
 
 /** Everything known, for the whats_around tool. */
-export function detail(f = {}) {
+function detail(f = {}) {
   const L = [];
   const row = (label, v) => { if (has(v)) L.push(`${label}: ${v}`); };
   row('Time', has(f.time) ? f.time + (has(f.zone) ? ` (${f.zone})` : '') : '');
@@ -98,3 +99,12 @@ export function detail(f = {}) {
   row('Other device', f.other);
   return L.length ? L.join('\n') : 'Nothing known about the surroundings right now.';
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const nowLineR = (f = {}) => rule('around.now', () => ({ f }), () => nowLine(f));
+const alertsR = (f = {}, c = {}) => rule('around.alerts', () => ({ f, c }), () => alerts(f, c));
+const sectionR = (f, c, seen) => rule('around.section', () => ({ f: f || {}, c: c || {}, seen: seen || [] }), () => section(f, c, seen));
+const detailR = (f = {}) => rule('around.detail', () => ({ f }), () => detail(f));
+export { nowLineR as nowLine, alertsR as alerts, sectionR as section, detailR as detail };

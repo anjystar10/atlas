@@ -66,6 +66,14 @@ function createMain() {
       const t = `[page] ${msg} ${src ? `(${path.basename(src)}:${line})` : ''}`; console.log(t);
       try { fs.appendFileSync(path.join(path.dirname(process.env.ATLAS_SHOT), 'page.txt'), t + '\n'); } catch {}
     });
+    // the shared rules, asked as they are in the app: the cases of a file ({rule, args, out} a line, rules-cases.mjs), here and in the page. Only
+    // rules can be named in it, and a rule only answers; what comes out is counted and said, nothing else
+    const rulesCheck = async () => {
+      const R = require('./rules'), text = fs.readFileSync(process.env.ATLAS_RULES_CHECK, 'utf8');
+      const say = (where, r) => console.log(`[rules] ${where} ${JSON.stringify(r)}`);
+      say('main', { ...R.check(text), ...R.status() });
+      say('page', await win.webContents.executeJavaScript(`import('./rules.js').then((R) => ({ ...R.check(${JSON.stringify(text)}), ...R.status() }))`).catch((err) => ({ error: err.message })));
+    };
     win.webContents.on('did-finish-load', async () => {
       // the installed app takes only the release check's own steps (a tab opened): no script of anyone's runs in its page
       const steps = JSON.parse(process.env.ATLAS_STEPS || '[]').filter((s) => !app.isPackaged || /^document\.querySelector\("\[data-tab=[a-z]+\]"\)\.click\(\)$/.test(s));
@@ -83,6 +91,7 @@ function createMain() {
           console.log(line); fs.appendFileSync(path.join(path.dirname(process.env.ATLAS_SHOT), 'pctest.txt'), line + '\n');
         }
       }
+      if (process.env.ATLAS_RULES_CHECK) await rulesCheck();
       quitting = true; app.quit();
     });
   }
@@ -249,6 +258,7 @@ ipcMain.handle('app:autostart', (e, on) => {
   return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
 });
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, data: DATA() }));
+ipcMain.handle('rules:status', (e) => (fromMain(e) ? require('./rules').status() : null));   // which engine answered here, for self_status
 // >>> self-awareness: the changelog, what's around on this PC, and updating Atlas (selfhost.js)
 const selfhost = require('./selfhost');
 ipcMain.handle('self:changelog', (e) => (fromMain(e) ? selfhost.changelog() : ''));

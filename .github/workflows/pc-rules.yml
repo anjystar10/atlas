@@ -1,0 +1,68 @@
+name: Rust rules on the PC
+
+# The shared rules in Rust inside today's Windows app (desktop/rules.js, rust/crates/atlas-node): built, tested, and asked in the packaged app
+# itself, which must have answered from Rust every time. It never publishes anything.
+on:
+  push:
+    branches: ['atlas-one-pc*', 'atlas-one']
+    paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'rust/crates/atlas-node/**', 'rust/Cargo.lock', '.github/workflows/pc-rules.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packaged:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: desktop, shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Every shared rule, and what a broken Rust can do
+        run: node --no-warnings --import ./test/rust.mjs --test --test-reporter=spec test/rustrules.test.mjs test/packaging.test.mjs
+      - run: npx electron-builder --win dir --x64 --publish never
+      - name: The packed app answers from Rust
+        env:
+          ATLAS_SHOT: ${{ github.workspace }}\desktop\shots\shot.png
+          ATLAS_RULES: ''
+        run: |
+          $part = 'dist\win-unpacked\resources\app.asar.unpacked\rulecore\build\atlas_rules.node'
+          if (-not (Test-Path $part)) { throw 'the Rust rules are not in the app' }
+          # what the PC's JavaScript answers, as the cases to hold the app to
+          node --no-warnings test/rulecases.mjs 120 cases.jsonl
+          function Start-Atlas($how) {
+            Remove-Item -Recurse -Force shots -ErrorAction SilentlyContinue; New-Item -ItemType Directory shots | Out-Null
+            $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-rules-$how"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null
+            $p = Start-Process dist\win-unpacked\Atlas.exe -PassThru -RedirectStandardOutput shots\out.txt -RedirectStandardError shots\err.txt
+            if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "$how`: it did not finish" }
+            if (-not (Test-Path shots\shot-0.png)) { Get-Content shots\*.txt; throw "$how`: the page never opened" }
+            $found = @{}
+            foreach ($l in Get-Content shots\out.txt) { if ($l -match '^\[rules\] (main|page) (\{.*\})$') { $found[$Matches[1]] = $Matches[2] | ConvertFrom-Json; Write-Host "$how $l" } }
+            $found
+          }
+          # Rust answered every case, the same as the JavaScript, and never had to be stood in for
+          function Test-Rust($r) { foreach ($w in 'main', 'page') { $s = $r[$w]; if (-not $s -or -not $s.loaded -or $s.cases -lt 1000 -or $s.answered -ne $s.cases -or $s.wrong -ne 0 -or $s.fallbacks -ne 0 -or $s.differed -ne 0) { return $false } }; $true }
+          $env:ATLAS_RULES_CHECK = "$pwd\cases.jsonl"
+          $r = Start-Atlas 'as it is'
+          if (-not (Test-Rust $r)) { throw 'the packed app did not answer from Rust' }
+          "ok: as it is"
+          # the page used Rust by itself too, before anyone asked: more answers than there were cases
+          if ($r['page'].rust -le $r['page'].cases) { throw 'the page never used Rust on its own' }
+          $summary = "### The Rust rules in the packed app`n| | main | page |`n|---|---|---|`n| loaded in | $([math]::Round($r['main'].loadMs,1)) ms | $([math]::Round($r['page'].loadMs,1)) ms |`n| one answer, on average | $($r['main'].usEach) us | $($r['page'].usEach) us |`n| cases, all the same | $($r['main'].cases) | $($r['page'].cases) |`n`nThe part: $([math]::Round((Get-Item $part).Length/1MB,2)) MB"
+          $summary | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY; $summary
+          # and this check can fail: without the part, or with one that isn't one, the app opens, the JavaScript answers, and it is seen
+          Copy-Item $part keep.node
+          foreach ($how in 'missing', 'broken') {
+            if ($how -eq 'missing') { Remove-Item $part } else { Set-Content $part 'not a program' }
+            $r = Start-Atlas $how
+            if (Test-Rust $r) { throw "$how`: the check did not notice" }
+            if ($r['page'].loaded -or $r['main'].loaded -or $r['page'].js -lt 1) { throw "$how`: it doesn't say that the JavaScript answered" }
+            "ok: $how"
+          }
+          Copy-Item keep.node $part -Force

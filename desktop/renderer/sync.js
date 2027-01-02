@@ -6,6 +6,7 @@
 // newest edit of a record wins whenever it gets sent. Offline, changes wait, and Atlas retries by itself.
 import { db, saveState, saveChat, saveNow, onDeleted, changed, pref, setPref } from './store.js';
 import { cleanRecord } from './keyecho.js';
+import { rule, whole } from './rules.js';
 const host = window.atlasHost;
 const URL_BASE = 'https://ggekbmptlgpjxaaejkns.supabase.co/rest/v1/rpc';
 const KEY = 'sb_publishable_C03KposFeeF3oZ3z6c554g_91mwmbTj';
@@ -74,7 +75,7 @@ async function fp(o) { return hex(new Uint8Array(await crypto.subtle.digest('SHA
 export const IMPLICIT_DELETES = ['task', 'memory'];
 
 /** Does this device's unsent edit beat the one from the cloud? Newer wins; a dead heat goes to the higher device id (the cloud uses the same rule). */
-export const mineWins = (myAt, me, theirAt, theirDevice) => myAt > theirAt || (myAt === theirAt && me > theirDevice);
+const mineWins = (myAt, me, theirAt, theirDevice) => myAt > theirAt || (myAt === theirAt && me > theirDevice);
 
 /** When a record was last edited, by its own account (0 if it doesn't say). */
 export const ownTime = (j) => Math.max(Number(j.updatedAt) || 0, Number(j.at) || 0, Number(j.createdAt) || 0, Number(j.updated_ms) || 0);
@@ -88,7 +89,7 @@ const kindOf = (k) => k.slice(0, k.indexOf(':'));
  * first: nothing synced yet (a new link): records keep their own times, so an old copy here can't beat a newer one there.
  * skip: kinds that couldn't be read just now (left exactly as they are).
  */
-export function stamp(sent, dirty, local, gone, now, first, skip = [], extraImplicit = []) {
+function stamp(sent, dirty, local, gone, now, first, skip = [], extraImplicit = []) {
   for (const [k, l] of Object.entries(local)) {
     if (sent[k] === l.fp) { delete dirty[k]; continue; }
     const d = dirty[k];
@@ -119,18 +120,18 @@ export function stamp(sent, dirty, local, gone, now, first, skip = [], extraImpl
  */
 export const OVERLAP_MS = 30000;
 /** Where to pull from next time. recent: [[when, highest number seen], ...]. Returns [cursor, recent]. */
-export function advance(cursor, recent, now) {
+function advance(cursor, recent, now) {
   let c = cursor; const keep = [];
   for (const [t, rev] of recent) { if (t <= now - OVERLAP_MS || t > now + 60000) c = Math.max(c, rev); else keep.push([t, rev]); }
   return [c, keep.slice(-20)];
 }
 /** A record already taken in at this number or later (the overlap pulls it again): skip it. */
-export const alreadyTaken = (seenRev, rev) => rev > 0 && seenRev >= rev;
+const alreadyTaken = (seenRev, rev) => rev > 0 && seenRev >= rev;
 
 // ------------------------------------------------------------------ sending
 export const MAX_RECORD = 1400000, MAX_BATCH = 400, MAX_BATCH_CHARS = 1800000;
 /** Splits records of these sizes into sends: at most MAX_BATCH records and about MAX_BATCH_CHARS characters each (indices). */
-export function batches(sizes) {
+function batches(sizes) {
   const out = []; let cur = [], chars = 0;
   sizes.forEach((n, i) => {
     if (cur.length && (cur.length >= MAX_BATCH || chars + n > MAX_BATCH_CHARS)) { out.push(cur); cur = []; chars = 0; }
@@ -142,7 +143,7 @@ export function batches(sizes) {
 
 // ------------------------------------------------------------------ problems, in plain words
 /** What went wrong, from the cloud's answer (status 0: no answer at all). */
-export function problem(status, body) {
+function problem(status, body) {
   const b = String(body || '').toLowerCase();
   if (status === 0) return { kind: 'offline', text: "Offline. Changes wait here and go up as soon as you're back online.", fix: null };
   if (status === 540 || b.includes('paused') || (b.includes('restore') && b.includes('project')))
@@ -157,7 +158,7 @@ export function problem(status, body) {
 
 // ------------------------------------------------------------------ settings that are the same on both devices
 /** Your name and how reminders behave are shared; the look, speaking aloud, the orb and Hey Atlas stay each device's own. */
-export function profileOf(s) {
+function profileOf(s) {
   const o = {};
   const name = String(s.name || '').trim(); if (name) o.name = name;
   o.tone = s.tone == null ? 'firm' : String(s.tone); o.quietStart = s.quietStart == null ? '22:30' : String(s.quietStart);
@@ -170,9 +171,9 @@ export function profileOf(s) {
  * A profile nobody has touched here (no name, every setting at its default): a fresh install's. It isn't sent, so
  * linking a new device can never reset the name and reminder settings the other device already has.
  */
-export const untouchedProfile = (p) => !p.name && p.tone === 'firm' && p.quietStart === '22:30' && p.quietEnd === '06:30' && p.graceMin === 15 && p.followUps === 1;
+const untouchedProfile = (p) => !p.name && p.tone === 'firm' && p.quietStart === '22:30' && p.quietEnd === '06:30' && p.graceMin === 15 && p.followUps === 1;
 /** The fields of a profile from the other device that may be taken in (an older Atlas sends only the name). */
-export function profileFields(rec) {
+function profileFields(rec) {
   const out = {}; if (!rec || typeof rec !== 'object') return out;
   const name = typeof rec.name === 'string' ? rec.name.trim() : '';
   if (name && name.length <= 60) out.name = name;
@@ -188,7 +189,7 @@ export function profileFields(rec) {
 // ------------------------------------------------------------------ the devices
 export const PROTOCOL = 3;
 export const PRESENCE_EVERY_MS = 10 * 60000;
-export const presenceDue = (lastSaid, now) => lastSaid <= 0 || now - lastSaid >= PRESENCE_EVERY_MS || now < lastSaid;
+const presenceDue = (lastSaid, now) => lastSaid <= 0 || now - lastSaid >= PRESENCE_EVERY_MS || now < lastSaid;
 
 /** This PC's data has a different device id from the one the last sync saw: it was made anew since (the file was lost). */
 export const freshStart = (lastDevice, me) => !!lastDevice && lastDevice !== me;
@@ -246,7 +247,7 @@ async function records(presence) {
   for (const m of db.state.memories) out.push({ kind: 'memory', id: m.id, json: m });
   for (const l of db.state.log.slice(-LOG_KEEP)) out.push({ kind: 'log', id: l.id, json: l });
   // your name and how reminders behave (a name that isn't set here is left out: it must never blank the phone's)
-  const prof = profileOf(db.state.settings); if (!untouchedProfile(prof)) out.push({ kind: 'profile', id: 'me', json: prof });
+  const prof = profileOfR(db.state.settings); if (!untouchedProfileR(prof)) out.push({ kind: 'profile', id: 'me', json: prof });
   if (presence) out.push({ kind: 'device', id: db.state.deviceId, json: presence });
   for (const m of db.chat.filter((m) => !m.pending && m.source !== 'error').slice(-CHAT_KEEP))
     out.push({ kind: 'chat', id: m.id, json: { id: m.id, user: !!m.user, text: m.text, source: m.source || '', at: m.at, steps: m.steps || [], files: (m.media || []).length || m.files || 0 } });
@@ -274,7 +275,7 @@ async function applyRecord(kind, id, rec) {
   if (kinds.has(kind)) { const r = await kinds.get(kind).apply(id, rec); return r === KEPT_MINE ? KEPT_MINE : kind; }
   const arr = kind === 'task' ? db.state.tasks : kind === 'memory' ? db.state.memories : kind === 'log' ? db.state.log : null;
   // your name and how reminders behave (an older Atlas sends only the name; a blank name never wipes this one)
-  if (kind === 'profile') { if (rec) Object.assign(db.state.settings, profileFields(rec)); return 'state'; }
+  if (kind === 'profile') { if (rec) Object.assign(db.state.settings, profileFieldsR(rec)); return 'state'; }
   if (kind === 'chat') {
     const i = db.chat.findIndex((m) => m.id === id);
     if (!rec) { if (i >= 0) db.chat.splice(i, 1); return 'chat'; }
@@ -374,7 +375,7 @@ async function runInner() {
 
     // 1. note what changed here, with the time it changed, before anything from the cloud is taken in
     const now = Date.now() + skew;
-    if (presenceDue(said, now)) said = now;
+    if (presenceDueR(said, now)) said = now;
     let version = ''; try { version = (await host.info()).version || ''; } catch {}
     const presence = { platform: 'windows', name: 'PC', app: version, proto: PROTOCOL, said };
     const { recs, skip } = await records(presence);
@@ -396,7 +397,7 @@ async function runInner() {
     // sent, but no answer came: the cloud may have it, so if it's gone from here since, that is a deletion
     const tried = Object.keys(dirty).filter((k) => dirty[k].up);
     for (const k of tried) if (!(k in local) && !(k in sent) && deletes.includes(kindOf(k)) && !skip.includes(kindOf(k))) sent[k] = '?';
-    stamp(sent, dirty, local, goneAt, now, first, skip, deletes);
+    stampR(sent, dirty, local, goneAt, now, first, skip, deletes);
     for (const k of tried) if (dirty[k] && !dirty[k].del) dirty[k].up = true;
     devices[me] = presence;
     if (!first) await save();        // an edit made offline keeps the time it was noticed, however long sending takes
@@ -421,13 +422,13 @@ async function runInner() {
       const applied = [], recOf = {}, taking = {};
       for (const r of rows) {
         const k = r.kind + ':' + r.id;
-        if (!known(r.kind) || r.kind === 'device' || (!replay && alreadyTaken(seen[k] === undefined ? -1 : seen[k], Number(r.rev) || 0)) || (r.device === me && !fresh && k in local)) continue;
+        if (!known(r.kind) || r.kind === 'device' || (!replay && alreadyTakenR(seen[k] === undefined ? -1 : seen[k], Number(r.rev) || 0)) || (r.device === me && !fresh && k in local)) continue;
         try { taking[k] = r.deleted ? null : await fp(JSON.parse(await decrypt(c, r.payload))); } catch {}
       }
       if (Object.keys(taking).length) await save(taking);
       for (const r of rows) {
         const k = r.kind + ':' + r.id, rev = Number(r.rev) || 0;
-        if (!replay && alreadyTaken(seen[k] === undefined ? -1 : seen[k], rev)) continue;
+        if (!replay && alreadyTakenR(seen[k] === undefined ? -1 : seen[k], rev)) continue;
         if (skip.includes(r.kind)) { blocked = true; break; }       // can't merge this kind right now: stop here, take it next time
         if (!known(r.kind)) {
           // a kind this version doesn't know (made by a newer Atlas): kept, and taken in once Atlas knows it
@@ -442,9 +443,9 @@ async function runInner() {
         // the cloud already holds exactly what's here (a re-link, or our own record coming back): nothing to send or take
         if (rec && d && !d.del && d.fp === await fp(rec)) { sent[k] = d.fp; delete dirty[k]; continue; }
         // deleted here on purpose, and the cloud hasn't heard yet
-        if (rec && !d && !(k in local) && goneAt[k] !== undefined && mineWins(goneAt[k], me, r.updated_ms, r.device)) { dirty[k] = { at: goneAt[k], del: true }; continue; }
+        if (rec && !d && !(k in local) && goneAt[k] !== undefined && mineWinsR(goneAt[k], me, r.updated_ms, r.device)) { dirty[k] = { at: goneAt[k], del: true }; continue; }
         if (r.device === me && !takesBack(k, rec, r, replay)) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
-        if (d && mineWins(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
+        if (d && mineWinsR(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
         delete dirty[k];
         try {
           const w = await applyRecord(r.kind, r.id, rec);
@@ -490,7 +491,7 @@ async function runInner() {
     // where to pull from next time: a little behind the newest position, in case two sends were numbered out of order
     if (!blocked) {
       fresh = false;
-      [cursor, recent] = advance(cursor, [...recent, [Date.now(), top]], Date.now());
+      [cursor, recent] = advanceR(cursor, [...recent, [Date.now(), top]], Date.now());
       for (const k of Object.keys(seen)) if (seen[k] <= cursor) delete seen[k];
     }
     const pk = Object.keys(parked);
@@ -515,7 +516,7 @@ async function runInner() {
       items.push([k, { kind, id, updated_ms: d.at, payload, device: me }]);
     }
     let put = 0, again = false;
-    for (const batch of batches(items.map(([, x]) => x.payload.length + 200))) {
+    for (const batch of batchesR(items.map(([, x]) => x.payload.length + 200))) {
       for (const i of batch) { const d = dirty[items[i][0]]; if (d && !d.del) d.up = true; }
       await save();
       const res = await rpc('sync_push2', { p_owner: own, p_items: batch.map((i) => items[i][1]) });
@@ -542,7 +543,7 @@ async function runInner() {
     status.last = 'Synced' + (got + put ? ` (${got} in, ${put} out)` : '');
     for (const w of touched) changed(w);
   } catch (e) {
-    const p = e instanceof CloudError ? problem(e.status, e.body) : { kind: 'other', text: "Couldn't sync: " + (e.message || e), fix: null };
+    const p = e instanceof CloudError ? problemR(e.status, e.body) : { kind: 'other', text: "Couldn't sync: " + (e.message || e), fix: null };
     status.problem = p;
     status.last = p.kind === 'offline' ? "Couldn't sync: offline" : p.text;
     // try again by itself: after 30 s, then 2, 5 and 15 minutes (and at once when the internet comes back); a sleeping
@@ -563,3 +564,21 @@ export async function loadStatus() {
     if (!status.at) status.at = Number(st.lastAt) || 0; status.skew = Number(st.skew) || 0;
   } catch {}
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+// (canonical(), a record's fingerprint, stays JavaScript: it runs once for every record at every sync, and each call crosses into Rust and back)
+const mineWinsR = (myAt, me, theirAt, theirDevice) => rule('sync.mineWins', () => ({ myAt, me: String(me), theirAt, theirDevice: String(theirDevice ?? '') }), () => mineWins(myAt, me, theirAt, theirDevice));
+const put = (o, x) => { for (const k of Object.keys(o)) if (!Object.hasOwn(x, k)) delete o[k]; for (const [k, v] of Object.entries(x)) o[k] = v; };
+const stampR = (sent, dirty, local, gone, now, first, skip = [], extraImplicit = []) => rule('sync.stamp', () => ({ sent, dirty, gone, now, first: !!first, skip, extraImplicit, local: Object.fromEntries(Object.entries(local).map(([k, l]) => [k, { fp: l.fp, ownTime: l.ownTime }])) }),
+  () => stamp(sent, dirty, local, gone, now, first, skip, extraImplicit), (o) => { if (!o.sent || !o.dirty) throw new Error('no answer'); put(sent, o.sent); put(dirty, o.dirty); });
+const advanceR = (cursor, recent, now) => rule('sync.advance', () => ({ cursor, recent, now }), () => advance(cursor, recent, now), (o) => [o.cursor, o.recent]);
+const alreadyTakenR = (seenRev, rev) => rule('sync.alreadyTaken', () => ({ seen: seenRev, rev }), () => alreadyTaken(seenRev, rev));
+const batchesR = (sizes) => rule('sync.batches', () => ({ sizes }), () => batches(sizes));
+const problemR = (status, body) => rule('sync.problem', () => ({ status: whole(status), body: String(body || '') }), () => problem(status, body));
+const profileOfR = (s) => rule('sync.profile', () => ({ s }), () => profileOf(s), (o) => o.of);
+const untouchedProfileR = (p) => rule('sync.untouched', () => ({ p }), () => untouchedProfile(p));
+const profileFieldsR = (rec) => (rec && typeof rec === 'object' ? rule('sync.profile', () => ({ s: rec }), () => profileFields(rec), (o) => o.fields) : {});
+const presenceDueR = (lastSaid, now) => rule('sync.presenceDue', () => ({ last: lastSaid, now }), () => presenceDue(lastSaid, now));
+export { mineWinsR as mineWins, stampR as stamp, advanceR as advance, alreadyTakenR as alreadyTaken, batchesR as batches, problemR as problem, profileOfR as profileOf, untouchedProfileR as untouchedProfile, profileFieldsR as profileFields, presenceDueR as presenceDue };

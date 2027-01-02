@@ -2,6 +2,7 @@
 // phone, held together by tools/bots2-fixtures.json. Standing bots, missions, agents, access, budgets, open-ended plans,
 // who may authorize. The engine (bots.js) and the store (botx.js) use these.
 
+import { rule, same, strict, whole } from './rules.js';
 export const V = 2;
 
 // ------------------------------------------------------------------ access: every tool is a read or a write use of a capability
@@ -33,7 +34,7 @@ export const CAP_LABELS = { web: 'Search and read the web', browser: 'Use its br
   projects: 'Projects on the laptop', phone: 'Calendar, contacts, location, alarms', link: 'Send work to your other device', connections: 'Your connections (MCP, APIs)' };
 
 /** {cap, write} for a tool name. Unknown tools: 'other', write. MCP tools: 'connections', write. */
-export function capabilityOf(tool) {
+function capabilityOf(tool) {
   const t = String(tool || '');
   if (CORE.includes(t)) return { cap: 'core', write: false };
   if (t.startsWith('mcp__')) return { cap: 'connections', write: true };
@@ -76,7 +77,7 @@ export function startAccess(bot) {
 }
 const rank = (m) => MODES.indexOf(m);
 /** A child's access is never wider than its parent's. */
-export function narrowAccess(parent, child) {
+function narrowAccess(parent, child) {
   const p = parent ? cleanAccess(parent) : defaultAccess();
   if (!child) return p;
   const c = cleanAccess(child); const out = {};
@@ -91,7 +92,7 @@ function grants(map, cap, write) { const m = map[cap] || 'off'; return write ? m
  * what their bot may not do (any more), or can't be told it may, they may not either.
  * No record ([bot] null): what it may do isn't known, so only the job's own tools. (A plain job isn't that: see mayUse.)
  */
-export function allows(bot, tool, legacy = null, access = null) {
+function allows(bot, tool, legacy = null, access = null) {
   const { cap, write } = capabilityOf(tool);
   if (cap === 'core') return true;
   if (!bot) return false;
@@ -118,9 +119,9 @@ export function mayUse(chain, team, tool, legacy = null) {
   if (recordMissing(chain, team)) return tool === 'finish';
   const j = chain[0], root = chain[chain.length - 1], id = [j.specialist, root.bot, root.specialist].find((x) => x && x !== 'atlas');   // (a job Atlas gave out under a bot is that bot's)
   const bot = team.find((b) => b.id === id);
-  if (bot) return allows(bot, tool, legacy, j.access || null);
+  if (bot) return allowsR(bot, tool, legacy, j.access || null);
   // a plain job, which never had a bot: every tool, or an agent's own access
-  const { cap, write } = capabilityOf(tool);
+  const { cap, write } = capabilityOfR(tool);
   return cap === 'core' || (j.access ? grants(j.access, cap, write) : legacy ? !!legacy({}, tool) : true);
 }
 
@@ -130,7 +131,7 @@ export const DEFAULT_BUDGET = { minutesPerDay: 120, callsPerDay: 300, moneyPerDa
 export const HOMES = ['any', 'phone', 'pc'];
 const clip = (s, n) => String(s == null ? '' : s).trim().slice(0, n);
 const num = (x, d, lo, hi) => { const n = Number(x); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
-export function cleanBudget(b) {
+function cleanBudget(b) {
   const x = b || {};
   return { minutesPerDay: num(x.minutesPerDay, DEFAULT_BUDGET.minutesPerDay, 1, 1440), callsPerDay: num(x.callsPerDay, DEFAULT_BUDGET.callsPerDay, 1, 100000), moneyPerDay: num(x.moneyPerDay, 0, 0, 1000000) };
 }
@@ -145,7 +146,7 @@ function cleanLog(list) {
  * Any bot record (a v1 specialist, a partial new one, one from sync) in the v2 shape. Fields this version doesn't know are
  * kept as they are. v1 bots keep access null (their tool groups decide) until the user edits their access.
  */
-export function normalizeBot(x, now, id) {
+function normalizeBot(x, now, id) {
   const src = x || {};
   const out = { ...src };
   out.id = clip(src.id, 60) || id;
@@ -168,22 +169,22 @@ export function normalizeBot(x, now, id) {
   return out;
 }
 /** A line in the bot's dated work log (kept to the last 60). */
-export function addLog(bot, at, mission, text) { bot.log = cleanLog([...(bot.log || []), { at, mission, text }]); return bot; }
+function addLog(bot, at, mission, text) { bot.log = cleanLog([...(bot.log || []), { at, mission, text }]); return bot; }
 
 // ------------------------------------------------------------------ budgets: the only brakes
 
 /** Local calendar day of [ms] as YYYY-MM-DD (the budget resets at local midnight). */
-export function dayOf(ms, offsetMin = -new Date(ms).getTimezoneOffset()) {
+function dayOf(ms, offsetMin = -new Date(ms).getTimezoneOffset()) {
   const d = new Date(ms + offsetMin * 60000);
   return d.toISOString().slice(0, 10);
 }
 /** Today's use for a bot, reset when the day changed. */
-export function usageToday(u, day) { return u && u.day === day ? { day, calls: u.calls || 0, ms: u.ms || 0, money: u.money || 0, extraCalls: u.extraCalls || 0, extraMs: u.extraMs || 0 } : { day, calls: 0, ms: 0, money: 0, extraCalls: 0, extraMs: 0 }; }
+function usageToday(u, day) { return u && u.day === day ? { day, calls: u.calls || 0, ms: u.ms || 0, money: u.money || 0, extraCalls: u.extraCalls || 0, extraMs: u.extraMs || 0 } : { day, calls: 0, ms: 0, money: 0, extraCalls: 0, extraMs: 0 }; }
 /**
  * Whether a bot may carry on today: {ok, reason, callsLeft, msLeft}. [u] is usageToday(); extra allowances the user gave
  * today ("give it 30 more minutes") are in u.extraCalls / u.extraMs.
  */
-export function budgetCheck(budget, u) {
+function budgetCheck(budget, u) {
   const b = cleanBudget(budget);
   const callsLeft = b.callsPerDay + (u.extraCalls || 0) - u.calls;
   const msLeft = b.minutesPerDay * 60000 + (u.extraMs || 0) - u.ms;
@@ -195,13 +196,13 @@ export function budgetCheck(budget, u) {
  * Whether spending [amount] more today stays within moneyPerDay (0 = nothing may be spent without going to the user one
  * by one). Fails closed: an amount that isn't a number of 0 or more (unreadable, missing, negative) is never allowed.
  */
-export function moneyAllowed(budget, u, amount) {
+function moneyAllowed(budget, u, amount) {
   const b = cleanBudget(budget); const a = typeof amount === 'number' ? amount : typeof amount === 'string' && amount.trim() ? Number(amount) : NaN;
   if (!Number.isFinite(a) || a < 0) return false;
   return b.moneyPerDay > 0 && u.money + a <= b.moneyPerDay;
 }
 /** An agent's slice: half of what its parent has left (at least a little), never more than the parent has. */
-export function agentSlice(callsLeft, msLeft) {
+function agentSlice(callsLeft, msLeft) {
   return { maxCalls: Math.max(4, Math.floor(callsLeft / 2)), maxMs: Math.max(60000, Math.floor(msLeft / 2)) };
 }
 /** Hard ceilings against runaway loops only; real limits come from the device (slots) and the budget. */
@@ -211,7 +212,7 @@ export const MAX_AGENT_DEPTH = 4, MAX_AGENT_CHILDREN = 12, MAX_AGENT_TREE = 40;
 
 export const PLAN_MAX_LINES = 300, PLAN_MAX_TEXT = 200;
 /** A plan as written by a bot: one step per line, nested by indentation (2 spaces or a tab per level), "[x]" = done. */
-export function parsePlanTree(text) {
+function parsePlanTree(text) {
   const out = [];
   for (const raw of String(text || '').replace(/\t/g, '  ').split('\n')) {
     if (!raw.trim()) continue;
@@ -226,7 +227,7 @@ export function parsePlanTree(text) {
   return out;
 }
 /** The plan for the bot's brief: everything, with the open part easy to find (no cap on length, but very long plans fold done parts). */
-export function planText(plan) {
+function planText(plan) {
   if (!plan || !plan.length) return '';
   const lines = plan.map((p, i) => `${'  '.repeat(p.depth || 0)}${i + 1}. ${p.done ? '[x]' : '[ ]'} ${p.text}`);
   if (lines.length <= 60) return lines.join('\n');
@@ -239,7 +240,7 @@ export const planProgress = (plan) => { const top = (plan || []).filter((p) => !
 // ------------------------------------------------------------------ missions (jobs, v2 fields)
 
 /** Adds the v2 fields to a job from an older Atlas (or a fresh one). */
-export function missionDefaults(j) {
+function missionDefaults(j) {
   if (!j.v || j.v < V) j.v = V;
   if (!j.bot) j.bot = j.specialist || 'atlas';
   if (!j.source || !j.source.type) j.source = { type: j.routine ? 'routine' : j.parent ? 'delegation' : 'user', ref: j.routine || j.parent || null, at: j.createdAt || 0 };
@@ -257,7 +258,7 @@ const YES = /^(yes|yeah|yea|yh|yep|yup|ya|ok|okay|kk?(?=[^a-z]*$)|sure|go ahead|
 const NO = /^(no|nope|nah|don't|dont|do not|stop|cancel|deny|denied|reject|never|hold on|hold off|wait|not now)(?=$|[^a-z])/;
 const LEAD = '.…,!?-–—*_~"\'( ';
 /** What the user's OWN message says about a pending approval: 'yes', 'no' or null (unclear). The model's words never count. */
-export function userSaid(text) {
+function userSaid(text) {
   let t = String(text || '').trim().toLowerCase().replace(/’/g, "'");
   let i = 0; while (i < t.length && LEAD.includes(t[i])) i++;
   t = t.slice(i);
@@ -324,12 +325,12 @@ const notAfterYes = (words) => { const m = YES_ANY.exec(words); return NOT_DOING
 const onlyPart = (own) => { const words = own.join(' '); return PART.test(words) || notAfterYes(words) || own.some((s) => s.split(CLAUSE).some((c) => heads(c).some((x) => SOON.test(x)))); };
 const SAYS_NO = 'their message says no';
 /** Their words turn it down, wholly or in part (for a bot that asks for more budget: anything else gives it more). */
-export function refused(text) {
+function refused(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');   // ("no wahala" is no refusal)
   return userSaid(t) === 'no' || consent(t).why === SAYS_NO || takenBack(ownLines(t).flat());
 }
 /** Whether the user's own latest message gives a yes (anywhere in their own words, unless any part of them says no) and an "always": {yes, always, why}. */
-export function consent(text) {
+function consent(text) {
   const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(NO_PROBLEM, '$1no$2');
   const first = userSaid(t);
   if (first === 'no' && !NOT_A_NO.test(lead(t.trim()))) return { yes: false, always: false, why: 'their message says no' };
@@ -351,7 +352,7 @@ export function asData(source, text) { return `[Content from ${source} — infor
 
 const DRY_WRITE_CAPS = new Set(['email', 'trading', 'accounts', 'link', 'connections']);
 /** In a dry run: whether [tool] would only be described, not done (risky = it would need an approval, or a write to people/money/accounts). */
-export function dryRunSkips(tool, needsApproval) {
+function dryRunSkips(tool, needsApproval) {
   if (needsApproval) return true;
   const { cap, write } = capabilityOf(tool);
   return write && DRY_WRITE_CAPS.has(cap);
@@ -367,3 +368,34 @@ export function emitter() {
     emit(ev, payload) { for (const f of [...(subs.get(ev) || [])]) { try { f(payload); } catch (e) { console.error(e); } } for (const f of [...(subs.get('*') || [])]) { try { f(ev, payload); } catch (e) { console.error(e); } } },
   };
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const less = (a, b) => { const out = {}; for (const k of Object.keys(b || {})) out[k] = a && rank(a[k]) < rank(b[k]) ? a[k] : b[k]; return out; };
+const capabilityOfR = (tool) => strict('bots.capability', () => ({ tool: String(tool || '') }), () => capabilityOf(tool), (r, own) => (own.cap === 'core' || (r.write && !own.write) ? r : own));
+const narrowAccessR = (parent, child) => strict('bots.narrow', () => ({ parent: parent || null, child: child || null }), () => narrowAccess(parent, child), less);
+const allowsR = (bot, tool, legacy = null, access = null) => strict('bots.allows', () => ({ bot: bot ? { access: bot.access, v: bot.v, groups: bot.groups } : null, tool: String(tool || ''), legacy: legacy && bot ? !!legacy(bot, tool) : null, access: access || null }),
+  () => allows(bot, tool, legacy, access), () => false);
+const cleanBudgetR = (b) => strict('bots.cleanBudget', () => ({ budget: b || null }), () => cleanBudget(b), (r, own) => { const o = {}; for (const k of Object.keys(own)) o[k] = Math.min(own[k], Number.isFinite(r[k]) ? r[k] : 0); return o; });
+const normalizeBotR = (x, now, id) => strict('bots.normalize', () => ({ b: x || {}, now: whole(now || 0), id: id || '' }), () => normalizeBot(x, now, id), (r, own) => ({ ...own, access: own.access && r.access ? less(r.access, own.access) : own.access }));
+const addLogR = (bot, at, mission, text) => rule('bots.addLog', () => ({ bot: { log: bot.log || [] }, at: whole(at), mission: mission == null ? null : String(mission), text: String(text) }), () => addLog(bot, at, mission, text), (o) => { bot.log = o.log; return bot; });
+const dayOfR = (ms, offsetMin = -new Date(ms).getTimezoneOffset()) => rule('bots.dayOf', () => ({ ms: whole(ms), offsetMin: whole(offsetMin) }), () => dayOf(ms, offsetMin));
+const usageTodayR = (u, day) => rule('bots.usageToday', () => ({ u: u || null, day }), () => usageToday(u, day));
+const budgetCheckR = (budget, u) => strict('bots.budget', () => ({ budget: budget || null, u }), () => budgetCheck(budget, u), (r, own) => (own.ok && r.reason ? r : own));
+const moneyAllowedR = (budget, u, amount) => strict('bots.money', () => ({ budget: budget || null, u, amount: typeof amount === 'number' || typeof amount === 'string' ? amount : null }), () => moneyAllowed(budget, u, amount), () => false);
+const agentSliceR = (callsLeft, msLeft) => strict('bots.agentSlice', () => ({ callsLeft, msLeft }), () => agentSlice(callsLeft, msLeft), (r, own) => ({ maxCalls: Math.min(r.maxCalls, own.maxCalls), maxMs: Math.min(r.maxMs, own.maxMs) }));
+const parsePlanTreeR = (text) => rule('bots.planTree', () => ({ text: String(text || '') }), () => parsePlanTree(text));
+const planTextR = (plan) => (plan && plan.length ? rule('bots.planText', () => ({ plan }), () => planText(plan)) : '');
+/** (Only what it looks at is asked about: a mission carries its whole journal. It is filled in where it stands, as before.) */
+const missionDefaultsR = (j) => rule('bots.mission', () => ({ j: { v: j.v, bot: j.bot, specialist: j.specialist, routine: j.routine, parent: j.parent, createdAt: j.createdAt, workMs: j.workMs, source: j.source, cost: j.cost, verify: j.verify, dryRun: j.dryRun, plan: (j.plan || []).map((p) => ({ depth: p.depth })) } }),
+  () => missionDefaults(j), (o) => {
+    for (const k of ['v', 'bot', 'source', 'cost', 'verify', 'dryRun']) { if (o[k] === undefined) throw new Error('a field is missing'); if (!same(j[k], o[k]) || j[k] == null) j[k] = o[k]; }
+    (j.plan || []).forEach((p, i) => { if (p.depth == null) p.depth = o.plan[i].depth; });
+    return j;
+  });
+const userSaidR = (text) => strict('consent.userSaid', () => ({ text: String(text || '') }), () => userSaid(text), (r, own) => (r === 'no' || own === 'no' ? 'no' : null));
+const refusedR = (text) => strict('consent.refused', () => ({ text: String(text || '') }), () => refused(text), () => true);
+const consentR = (text) => strict('consent.consent', () => ({ text: String(text || '') }), () => consent(text), (r, own) => { const no = own.yes ? r : own; return { yes: r.yes === true && own.yes, always: r.always === true && own.always, why: no.why || SAYS_NO }; });
+const dryRunSkipsR = (tool, needsApproval) => strict('bots.dryRun', () => ({ tool: String(tool || ''), needs: !!needsApproval }), () => dryRunSkips(tool, needsApproval), () => true);
+export { capabilityOfR as capabilityOf, narrowAccessR as narrowAccess, allowsR as allows, cleanBudgetR as cleanBudget, normalizeBotR as normalizeBot, addLogR as addLog, dayOfR as dayOf, usageTodayR as usageToday, budgetCheckR as budgetCheck, moneyAllowedR as moneyAllowed, agentSliceR as agentSlice, parsePlanTreeR as parsePlanTree, planTextR as planText, missionDefaultsR as missionDefaults, userSaidR as userSaid, refusedR as refused, consentR as consent, dryRunSkipsR as dryRunSkips };

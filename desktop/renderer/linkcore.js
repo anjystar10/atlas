@@ -16,6 +16,7 @@
 //   ping {n} → pong {n}                         round-trip time
 //   file {fid, name, mime, i, n, data}          a file in pieces (data = base64 of the piece)
 
+import { strict, whole } from './rules.js';
 export const VERSION = 1;
 export const PIECE = 600_000;              // base64 characters of a file per message (the relay takes up to 1.5 MB)
 export const MAX_FILE = 10 * 1024 * 1024;  // bytes
@@ -45,7 +46,7 @@ export function pieces(b64, size = PIECE) {
 }
 
 /** Checks a decrypted message: returns it, or null when it isn't one of ours (wrong version, missing kind, not for us). */
-export function accept(msg, me) {
+function accept(msg, me) {
   if (!msg || typeof msg !== 'object' || msg.v !== VERSION || typeof msg.k !== 'string' || !msg.id) return null;
   if (msg.to && msg.to !== '*' && msg.to !== me) return null;
   return msg;
@@ -90,7 +91,7 @@ export function createLink(deps) {
     const rows = await deps.rpc('link_pull', { p_owner: deps.owner, p_device: deps.me, p_since: cursor, p_wait_ms: waitMs });
     for (const r of rows || []) {
       cursor = Math.max(cursor, Number(r.id) || 0);
-      let msg; try { msg = accept(JSON.parse(await deps.decrypt(r.payload)), deps.me); } catch { msg = null; }
+      let msg; try { msg = acceptR(JSON.parse(await deps.decrypt(r.payload)), deps.me); } catch { msg = null; }
       if (!msg || seen.has(msg.id)) continue;
       remember(msg.id); stats.got++;
       await handle(msg);
@@ -195,7 +196,7 @@ export const SESSION_IDLE_MS = 20_000;
 export function sessionAlive(s, t) { return !!s && t - s.lastKeep < SESSION_IDLE_MS; }
 
 /** What a remote input turns into here (screen pixels); null when it's malformed. */
-export function inputPlan(inp, realW, realH) {
+function inputPlan(inp, realW, realH) {
   if (!inp || typeof inp.t !== 'string') return null;
   const p = (x, y) => toScreen(Number(x), Number(y), realW, realH);
   switch (inp.t) {
@@ -208,3 +209,11 @@ export function inputPlan(inp, realW, realH) {
     default: return null;
   }
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+// (the message itself stays here: Rust is asked only about its envelope, and both must take it)
+const acceptR = (msg, me) => strict('link.accept', () => ({ msg: msg && typeof msg === 'object' && !Array.isArray(msg) ? { v: msg.v, k: msg.k, id: msg.id, to: msg.to } : null, me }), () => accept(msg, me), () => null, (ok) => (ok === true ? msg : null));
+const inputPlanR = (inp, realW, realH) => strict('link.input', () => ({ inp: inp ?? null, w: whole(realW), h: whole(realH) }), () => inputPlan(inp, realW, realH), (r, own) => (r ? own : null));
+export { acceptR as accept, inputPlanR as inputPlan };

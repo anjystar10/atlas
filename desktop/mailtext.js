@@ -158,7 +158,7 @@ function parseId(id) {
   if (i <= 0) return null; const uid = Number(s.slice(i + 1));
   return Number.isInteger(uid) && uid > 0 ? { folder: s.slice(0, i), uid } : null;
 }
-function parseIds(v) { const list = Array.isArray(v) ? v : String(v || '').split(/[\s,]+/); return list.map(parseId).filter(Boolean); }
+function parseIds(v) { const list = Array.isArray(v) ? v : String(v || '').split(/[\s,]+/); return list.map((x) => parseIdR(x)).filter(Boolean); }
 
 // ---------------------------------------------------------------- what went wrong
 
@@ -194,4 +194,20 @@ function listLine(m, now) {
   return `- ${m.id} · ${shortDate(m.date, now)} · ${m.from || '(unknown sender)'} · ${m.subject || '(no subject)'}${flags.length ? ' [' + flags.join(', ') + ']' : ''}`;
 }
 
-module.exports = { PROVIDERS, presetFor, domainOf, validEmail, splitAddresses, htmlToText, decodeEntities, stripQuoted, quoteForReply, replySubject, parseQuery, makeId, parseId, parseIds, friendlyError, shortDate, addr, listLine };
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app gets is below: Rust first, the copy when Rust can't.
+// (friendlyError stays here: it is given the mailbox's password, to take it out of what the server said)
+const { rule, strict } = require('./rules');
+const presetForR = (email) => rule('mail.preset', () => ({ email: String(email || '') }), () => presetFor(email));
+/** Who an email goes to: both copies must read the same people, or it isn't an address. */
+const splitAddressesR = (s) => strict('mail.split', () => ({ addrs: String(s || '') }), () => splitAddresses(s), () => null);
+const htmlToTextR = (html) => rule('mail.htmlToText', () => ({ html: String(html || '') }), () => htmlToText(html));
+const stripQuotedR = (text) => rule('mail.strip', () => ({ body: String(text || '') }), () => stripQuoted(text));
+const quoteForReplyR = (body, original) => rule('mail.quote', () => { const d = original.date ? new Date(original.date) : null; return { body: String(body || ''), original: { date: d && !isNaN(d) ? d.toISOString() : null, from: original.from, text: String(original.text || '') } }; }, () => quoteForReply(body, original));
+const replySubjectR = (s) => rule('mail.replySubject', () => ({ s: String(s || '') }), () => replySubject(s));
+const parseQueryR = (q) => rule('mail.query', () => ({ q: String(q || '') }), () => parseQuery(q));
+const parseIdR = (id) => rule('mail.parseId', () => ({ id: String(id || '') }), () => parseId(id));
+const addrR = (a) => (a ? rule('mail.addr', () => ({ name: a.name || '', address: a.address || '' }), () => addr(a)) : '');
+
+module.exports = { PROVIDERS, presetFor: presetForR, domainOf, validEmail, splitAddresses: splitAddressesR, htmlToText: htmlToTextR, decodeEntities, stripQuoted: stripQuotedR, quoteForReply: quoteForReplyR, replySubject: replySubjectR, parseQuery: parseQueryR, makeId, parseId: parseIdR, parseIds, friendlyError, shortDate, addr: addrR, listLine };
