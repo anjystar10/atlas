@@ -122,6 +122,10 @@ or use, one safety fix or finished piece, and the next step of the rewrite that 
 working on it anyway, not ahead of time. One builder and one reviewer by default, to save compute. Nothing skips its review, and
 you still say yes to each release.
 
+**One Atlas (your decision, 2027-01-02).** The finished Rust work and the newest features are joined into one line of code, the branch
+`atlas-one`. New work is built there, in Rust where that part already has Rust, so nothing finished sits waiting on its own branch. 0.12.7
+still goes out first, and you still say yes to each release.
+
 ### When things compete
 
 1. **Something broken or unsafe, or anything touching money**, whether you report it or I find it, is fixed first and
