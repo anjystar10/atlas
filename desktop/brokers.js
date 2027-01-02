@@ -103,7 +103,9 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
       const i = (res.list || [])[0];
       if (!i) throw new BrokerError(`Bybit has no spot market called ${s}. Use the pair name, like BTCUSDT.`, 'symbol');
       const lot = i.lotSizeFilter || {}, pf = i.priceFilter || {};
-      const out = { symbol: s, tickSize: pf.tickSize, qtyStep: lot.basePrecision, minQty: lot.minOrderQty, minNotional: lot.minOrderAmt, pointValue: 1, futures: false, tpslLimitOnly: true, quote: i.quoteCoin, base: i.baseCoin };
+      const out = { symbol: s, tickSize: pf.tickSize, qtyStep: lot.basePrecision, minQty: lot.minOrderQty, minNotional: lot.minOrderAmt, pointValue: 1, futures: false, tpslLimitOnly: true,
+        // what it is priced in, by Bybit's own word, and only if the answer is about this very pair; the rules refuse to open anything that isn't dollars (LIVE-R1)
+        base: i.symbol === s ? i.baseCoin : null, quote: i.symbol === s ? i.quoteCoin : null };
       insts.set(s, out); return out;
     },
     async quote(symbol) {
@@ -152,6 +154,8 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
 
 const PX_TYPE = { limit: 1, market: 2, stop: 4 };
 const PX_SIDE = { buy: 0, sell: 1 };
+/** US futures that aren't worth dollars: one foreign currency against another, the Nikkei in yen, and the dollar in yuan. */
+const NOT_USD = new Set(['RP', 'RF', 'RY', 'PJY', 'PSF', 'AJY', 'ACD', 'ANE', 'CJY', 'SJY', 'ECD', 'EAD', 'NIY', 'CNH', 'MNH']);
 /** What he is told when the account doesn't take an attached stop loss, and what he can do. */
 const BRACKETS_OFF = 'This prop firm account doesn\'t take a stop loss or target with an order yet, so nothing was sent. Turn on "Auto OCO Brackets" on the prop firm\'s trading platform (Settings, then Risk Settings), then try again.';
 
@@ -194,7 +198,9 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       c = list.find((x) => String(x.name).toUpperCase() === s) || list.find((x) => x.activeContract && String(x.name).toUpperCase().startsWith(s)) || list.find((x) => x.activeContract);
     }
     if (!c) throw new BrokerError(`No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).`, 'symbol');
-    const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1' };
+    const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1',
+      // ProjectX doesn't say what a contract is priced in. Its tick value is in dollars for the US exchanges (CON.F.US.…), but for the few contracts there on two other currencies; any other, and nobody knows (LIVE-R1)
+      quote: /^CON\.F\.US\.[A-Z0-9]+\.[A-Z0-9]+$/.test(String(c.id)) && !NOT_USD.has(String(c.name).toUpperCase().replace(/[FGHJKMNQUVXZ][0-9]{1,2}$/, '')) ? 'USD' : null };
     contracts.set(s, out); contracts.set(out.name, out); return out;
   }
   return {

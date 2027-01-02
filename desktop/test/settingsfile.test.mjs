@@ -24,7 +24,7 @@ const sent = [], cancelled = []; let made = 0, open = [], onPlace = null, onCanc
 const brokersPath = require.resolve('../brokers.js');
 const real = require('../brokers.js');
 require.cache[brokersPath].exports = { ...real, make: () => { made++; return {
-  inst: async () => ({ symbol: 'BTCUSDT', futures: false, qtyStep: '0.000001', tickSize: '0.01', minQty: '0.000001', minNotional: '1' }),
+  inst: async () => ({ symbol: 'BTCUSDT', futures: false, qtyStep: '0.000001', tickSize: '0.01', minQty: '0.000001', minNotional: '1', base: 'BTC', quote: 'USDT' }),
   quote: async () => ({ symbol: 'BTCUSDT', bid: 50000, ask: 50001, last: 50000 }),
   account: async () => ({ equity: 1000, positions: [], orders: open }), place: async (o) => { if (onPlace) onPlace(o); sent.push(o); return { id: 'o1', notes: [] }; }, cancel: async (id) => { if (onCancel) await onCancel(id); if (id === 'stuck') throw new real.BrokerError('busy', 'busy'); cancelled.push(id); },
 }; } };

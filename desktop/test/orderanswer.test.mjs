@@ -9,14 +9,14 @@ const brokers = require('../brokers.js');
 const { createTrading } = require('../tradecore.js');
 const F = JSON.parse(fs.readFileSync(new URL('../../tools/order-answer-fixtures.json', import.meta.url), 'utf8'));
 
-const NQ = { id: 'CON.NQ', name: 'NQZ6', tickSize: 0.25, tickValue: 5, activeContract: true };
+const NQ = { id: 'CON.F.US.ENQ.Z26', name: 'NQZ6', tickSize: 0.25, tickValue: 5, activeContract: true };
 const reply = (body, status = 200) => ({ status, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
 /** A pretend exchange; [answers](path, n) gives the answer to the nth order or close, or undefined for a good one. */
 function net(answers, sent = []) {
   return async (url, o) => {
     const p = new URL(url).pathname, ok = (result) => reply({ retCode: 0, result }), px = (x) => reply({ ...x, success: true, errorCode: 0 });
     if (['/v5/order/create', '/api/Order/place', '/api/Position/closeContract'].includes(p)) { sent.push([p, JSON.parse(o.body)]); const r = answers(p, sent.length); if (r) return r; return p[1] === 'v' ? ok({ orderId: 'o1' }) : px({ orderId: 1 }); }
-    return p === '/v5/market/instruments-info' ? ok({ list: [{ symbol: 'BTCUSDT', lotSizeFilter: { basePrecision: '0.000001', minOrderQty: '0.000001', minOrderAmt: '1' }, priceFilter: { tickSize: '0.01' } }] })
+    return p === '/v5/market/instruments-info' ? ok({ list: [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', lotSizeFilter: { basePrecision: '0.000001', minOrderQty: '0.000001', minOrderAmt: '1' }, priceFilter: { tickSize: '0.01' } }] })
       : p === '/v5/market/tickers' ? ok({ list: [{ symbol: 'BTCUSDT', bid1Price: '50000', ask1Price: '50001', lastPrice: '50000' }] })
         : p === '/v5/account/wallet-balance' ? ok({ list: [{ totalEquity: '1000', coin: [] }] }) : p === '/v5/order/realtime' ? ok({ list: [] })
           : p === '/api/Auth/loginKey' ? px({ token: 't' }) : p === '/api/Contract/search' ? px({ contracts: [NQ] }) : reply({}, 404);
@@ -48,7 +48,7 @@ test('ProjectX: the same, by its own codes; a close that got no clear answer isn
   for (const c of F.projectxUnsure) assert.equal(await code(reply({ success: false, errorCode: c })), 'bad_reply', String(c));
   for (const c of F.projectxRefused) assert.equal(await code(reply({ success: false, errorCode: c })), 'refused', String(c));
   for (const c of F.answers.filter((x) => x.broker === 'projectx')) assert.equal(['bad_reply', 'network'].includes(await code(reply(c.body, c.http))), c.unsure, JSON.stringify(c));
-  for (const r of [reply({ success: false, errorCode: 5 }), reply({}), reply('', 502)]) await assert.rejects(px(() => r).closeContract('CON.NQ'), (e) => e.code === 'bad_reply');
+  for (const r of [reply({ success: false, errorCode: 5 }), reply({}), reply('', 502)]) await assert.rejects(px(() => r).closeContract('CON.F.US.ENQ.Z26'), (e) => e.code === 'bad_reply');
 });
 
 test('ProjectX: an order whose stop loss isn\'t taken is sent once, never again without it', async () => {

@@ -28,7 +28,7 @@ object TradeTools {
                 JSONObject().put("symbol", s("The symbol.")).put("account", account), listOf("symbol")))
             put(fn("trade_history", "Recent fills (trades that happened) on an account.", JSONObject().put("account", account).put("days", n("How many days back (1–30, default 7)."))))
             put(fn("trade_order", "Place an order. Atlas's risk engine checks it first against the account's limits (size, trades a day, daily loss, symbols, hours, the stop switch) and refuses what breaks them. PAPER orders go straight through. A LIVE order shows the user exactly what it is and its worst case and waits for their tap, unless a plan they confirmed (trade_plan) covers it. Spot: give qty (in the coin) or notional (dollars). Futures: qty in contracts, and LIVE futures need stop_loss. Never promise profit.",
-                JSONObject().put("account", account).put("symbol", s("The symbol (BTCUSDT; NQ, ES, GC…).")).put("side", e("Buy or sell.", "buy", "sell"))
+                JSONObject().put("account", account).put("symbol", s("The symbol (BTCUSDT; NQ, ES, GC…). A coin only in its USDT, USDC or USD pair.")).put("side", e("Buy or sell.", "buy", "sell"))
                     .put("qty", n("Quantity (coins, or contracts).")).put("notional", n("Spot only: how many dollars to spend instead of a quantity."))
                     .put("type", e("Default market.", "market", "limit", "stop")).put("limit", n("Limit price (limit orders).")).put("stop", n("Stop price (stop entry orders, futures)."))
                     .put("stop_loss", n("Stop-loss price: where to get out if it goes wrong.")).put("take_profit", n("Take-profit price.")), listOf("symbol", "side")))

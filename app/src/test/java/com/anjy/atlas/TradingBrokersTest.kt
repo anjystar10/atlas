@@ -58,6 +58,9 @@ class TradingBrokersTest {
     }
     @After fun stop() { srv.close() }
 
+    /** More pairs, when a test asks for them: what the exchange says of each. */
+    private var pairs = mapOf<String, String>()
+    private var nqName = """"id":"CON.F.US.ENQ.Z26","name":"NQZ6""""
     private fun handle(ex: Ex) {
         run {
             val body = ex.body
@@ -73,8 +76,8 @@ class TradingBrokersTest {
                 }
                 val q = query.split("&").filter { it.contains("=") }.associate { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), "UTF-8") }
                 when (path) {
-                    "/v5/market/instruments-info" -> if (q["symbol"] != "BTCUSDT") ok("""{"list":[]}""") else
-                        ok("""{"list":[{"symbol":"BTCUSDT","lotSizeFilter":{"basePrecision":"0.000001","minOrderQty":"0.000048","minOrderAmt":"1"},"priceFilter":{"tickSize":"0.01"}}]}""")
+                    "/v5/market/instruments-info" -> if (pairs.containsKey(q["symbol"].orEmpty())) ok("""{"list":[{${pairs[q["symbol"].orEmpty()]},"lotSizeFilter":{"basePrecision":"0.0001","minOrderQty":"0.0001","minOrderAmt":"0.0001"},"priceFilter":{"tickSize":"0.01"}}]}""") else if (q["symbol"] != "BTCUSDT") ok("""{"list":[]}""") else
+                        ok("""{"list":[{"symbol":"BTCUSDT","baseCoin":"BTC","quoteCoin":"USDT","lotSizeFilter":{"basePrecision":"0.000001","minOrderQty":"0.000048","minOrderAmt":"1"},"priceFilter":{"tickSize":"0.01"}}]}""")
                     "/v5/market/tickers" -> ok("""{"list":[{"symbol":"BTCUSDT","bid1Price":"66999.9","ask1Price":"$ask","lastPrice":"67000"}]}""")
                     "/v5/account/wallet-balance" -> ok("""{"list":[{"totalEquity":"$equity","coin":${coins ?: """[{"coin":"BTC",$btc},{"coin":"USDT","walletBalance":"500","locked":"0","usdValue":"500"}]"""}}]}""")
                     "/v5/order/realtime" -> ok("""{"list":[]}""")
@@ -86,7 +89,7 @@ class TradingBrokersTest {
             val b = if (body.isEmpty()) JSONObject() else JSONObject(body)
             if (path == "/api/Auth/loginKey") return@run send(200, if (b.optString("apiKey") == "pk1") """{"token":"tok","success":true,"errorCode":0}""" else """{"token":null,"success":false,"errorCode":3,"errorMessage":"bad key"}""")
             if (ex.headers["authorization"] != "Bearer tok") return@run send(401, "{}")
-            val nq = """{"id":"CON.F.US.ENQ.Z26","name":"NQZ6",$nqTick,"activeContract":true}"""
+            val nq = """{$nqName,$nqTick,"activeContract":true}"""
             when (path) {
                 "/api/Account/search" -> send(200, """{"accounts":[{"id":465,"name":"PRAC-V2-1","balance":50000,"canTrade":true}],"success":true,"errorCode":0}""")
                 "/api/Contract/search" -> send(200, """{"contracts":[$nq],"success":true,"errorCode":0}""")
@@ -157,6 +160,30 @@ class TradingBrokersTest {
         assertEquals("0.000746", o.optString("qty")); assertEquals("baseCoin", o.optString("marketUnit")); assertEquals(0, o.optInt("isLeverage", -1))
         try { Trading.Bybit("k1", "wrong", base).account(); fail("a bad secret must fail") } catch (e: Trading.TradeError) { assertTrue(e.message!!.contains("error sign")) }
         try { b.inst("NOPEUSDT"); fail() } catch (e: Trading.TradeError) { assertTrue(e.message!!.contains("no spot market")) }
+    }
+
+    /** LIVE-R1: every limit is in dollars, so only what the broker itself says is priced in dollars can be opened. */
+    @Test fun onlyWhatIsSurelyPricedInDollarsIsOpened() {
+        val live = JSONObject("""{"id":"a","name":"A","mode":"live","limits":{"maxOrderUsd":50,"maxDailyLossUsd":40}}"""); val paper = JSONObject("""{"id":"a","name":"A","mode":"paper"}""")
+        val state = JSONObject("""{"minuteOfDay":600,"isoDay":1,"now":1,"equity":1000,"dayStartEquity":1000,"standing":{"accountId":"a","enabled":true,"symbols":["ETH","BTC"],"maxOrderUsd":50,"maxContracts":1,"maxDailyLossUsd":40,"expiresAt":9}}""")
+        val market = JSONObject("""{"bid":10,"ask":10,"last":10}"""); val all = JSONObject("""{"accountId":"a","confirmed":true,"maxOrders":5,"used":0,"maxOrderUsd":50}""")
+        fun eth(symbol: String, base: String, quote: String?) = """"symbol":"$symbol","baseCoin":"$base"""" + (if (quote == null) "" else ""","quoteCoin":"$quote"""")
+        fun check(symbol: String, a: JSONObject, plan: JSONObject?) = TradeRules.check(JSONObject().put("symbol", symbol).put("side", "buy").put("qty", 1), Trading.Bybit("k1", "s1", base).inst(symbol), market, a, state, plan)
+        pairs = mapOf("ETHBTC" to eth("ETHBTC", "ETH", "BTC"), "ETHEUR" to eth("ETHEUR", "ETH", "EUR"), "ETHUSDT" to eth("ETHUSDT", "ETH", null), "ETHUSDC" to eth("ETHUSDC", "ETH", "BTC"), "ETHUSD" to eth("ETHBTC", "ETH", "USD"), "ETHDAI" to eth("ETHDAI", "WETH", "DAI"))
+        for (s in pairs.keys) for ((a, p) in listOf(live to null, live to all, paper to null)) assertEquals("$s $a", listOf("currency"), check(s, a, p).reasons.map { it.code })
+        pairs = listOf("USDT", "USDC", "USD").associate { "ETH$it" to eth("ETH$it", "ETH", it) }
+        for (s in pairs.keys) for ((a, p) in listOf(live to null, live to all, paper to null)) check(s, a, p).let { assertTrue("$s $a", it.ok && !it.needsApproval) }
+        // closing stays possible, and always asks
+        pairs = mapOf("BTCUSDT" to """"symbol":"BTCUSDT"""")
+        val b = Trading.Bybit("k1", "s1", base); val close = b.closeOrder("BTC")
+        for (a in listOf(live, paper)) TradeRules.check(close, b.inst("BTCUSDT"), market, a, state, all).let { assertTrue("$a", it.ok && it.needsApproval && it.estUsd.isNaN() && "$" !in it.summary) }
+        // contracts: dollars on the US exchanges only
+        for ((id, name, dollars) in listOf(Triple("CON.F.US.ENQ.Z26", "NQZ6", true), Triple("CON.F.US.EP.H27", "ESH27", true), Triple("CON.F.EU.FDAX.Z26", "FDAXZ6", false), Triple("CON.F.US.RP.Z26", "RPZ6", false), Triple("CON.F.US.NIY.Z26", "NIYZ26", false), Triple("x CON.F.US.ENQ.Z26", "NQZ6", false))) {
+            nqName = """"id":"$id","name":"$name""""
+            val inst = Trading.ProjectX("jane", "pk1", base, 465).inst(name); assertEquals(name, if (dollars) "USD" else "", inst.optString("quote"))
+            val v = TradeRules.check(JSONObject().put("symbol", name).put("side", "buy").put("qty", 1).put("stopLoss", 20990), inst, JSONObject("""{"ask":21000}"""), paper, state, null)
+            assertEquals(name, if (dollars) emptyList<String>() else listOf("currency"), v.reasons.map { it.code })
+        }
     }
 
     @Test fun projectXBracketsInTicksAndClosingAShort() {

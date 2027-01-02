@@ -7,8 +7,8 @@ import { createRequire } from 'node:module';
 import { wild, guards } from './tradenumbers.mjs';
 const T = createRequire(import.meta.url)('../traderules.js');
 
-const spot = { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1 };
-const fut = { tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 20, futures: true };
+const spot = { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1, base: 'BTC', quote: 'USDT' };
+const fut = { tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 20, futures: true, quote: 'USD' };
 const market = { bid: 67000.1, ask: 67000.2, last: 67000.15 }, futMarket = { bid: 21000, ask: 21000.25, last: 21000 };
 const live = { id: 'a2', name: 'Bybit', broker: 'bybit', mode: 'live', limits: { maxOrderUsd: 100, maxDailyLossUsd: 30, maxOpenPositions: 2, maxOrdersPerDay: 2, allowDerivatives: true } };
 const paper = { id: 'a1', name: 'Bybit demo', broker: 'bybit', mode: 'paper' };
@@ -30,7 +30,7 @@ const cases = [
   ['closing when everything is held by open orders', { ...sell, qty: 0 }, spot, market, paper],
   ['closing with a lot size that can\'t be read', sell, { ...spot, qtyStep: 'x' }, market, paper],
   ['closing a real position', sell, spot, market, paper],
-  ['closing a real position of a very cheap coin', { symbol: 'PEPEUSDT', side: 'sell', qty: 123456789012.34, closing: true }, { tickSize: '0.0000000001', qtyStep: '0.1', minQty: '1' }, { bid: 1.234e-5, ask: 1.235e-5, last: 1.234e-5 }, paper],
+  ['closing a real position of a very cheap coin', { symbol: 'PEPEUSDT', side: 'sell', qty: 123456789012.34, closing: true }, { tickSize: '0.0000000001', qtyStep: '0.1', minQty: '1', base: 'PEPE', quote: 'USDT' }, { bid: 1.234e-5, ask: 1.235e-5, last: 1.234e-5 }, paper],
   ['closing a real position with everything else unreadable', sell, { tickSize: 'x', qtyStep: '0.000001', minQty: '1e309', minNotional: 'NaN', pointValue: 1e306 }, { bid: '1e309', ask: 'x', last: -1 }, { ...live, limits: { maxOrderUsd: 'x', maxOpenPositions: null } }, { ...state, equity: '1e309', dayStartEquity: 1e306, ordersToday: 'x' }],
   ['closing a real position when the smallest order is absurd', sell, { ...spot, minQty: 1e300, minNotional: '1e306' }, market, paper],
   ['a buy when the smallest order is absurd', buy, { ...spot, minQty: 1e300 }, market, paper],
@@ -98,10 +98,22 @@ const cases = [
   ['a price step that would move the limit', { ...lim, stopLoss: undefined }, { ...spot, tickSize: '100000' }, market, paper],
   ['a price step that would move the stop loss', { ...lim, stopLoss: 64000 }, { ...spot, tickSize: '6600' }, market, paper],
   ['the value is worked out from the price that is sent', { ...lim, limit: 66000.4, qty: 0.001, stopLoss: undefined }, { ...spot, tickSize: '1' }, market, paper],
-  ['a risk under a cent is said as that', { ...lim, limit: 0.0002, qty: 10000, stopLoss: 0.0001999 }, { tickSize: '0.0000001', qtyStep: '1', minQty: '1', minNotional: '1', pointValue: 1 }, { bid: 0.0002, ask: 0.0002001, last: 0.0002 }, paper],
+  ['a risk under a cent is said as that', { ...lim, limit: 0.0002, qty: 10000, stopLoss: 0.0001999 }, { tickSize: '0.0000001', qtyStep: '1', minQty: '1', minNotional: '1', pointValue: 1, base: 'BTC', quote: 'USDT' }, { bid: 0.0002, ask: 0.0002001, last: 0.0002 }, paper],
   // R26-R10: a day that started at 0
   ['LIVE: a day that started at 0 hides today\'s loss', buy, spot, market, live, { ...state, dayStartEquity: 0 }, plan],
   ['pre-approved limits without the time', buy, spot, market, live, { ...state, now: undefined, standing }],
+  // what it is priced in (LIVE-R1): only what the broker itself says is priced in dollars can be opened or added to
+  ...[...['USDT', 'USDC', 'USD', 'BUSD', 'FDUSD', 'TUSD', 'DAI', 'BTC', 'EUR', 'USDE', 'usdt', '', ' USDT'].map((q) => [`quote "${q}"`, { base: 'ETH', quote: q }, 'ETH' + q]),
+    ['no word on the currency', {}, 'ETHUSDT'], ['a currency that is null', { base: 'ETH', quote: null }, 'ETHUSDT'], ['a currency that is a number', { base: 'ETH', quote: 1 }, 'ETHUSDT'], ['a currency that is a list', { base: 'ETH', quote: ['USDT'] }, 'ETHUSDT'],
+    ['no word on the coin', { quote: 'USDT' }, 'ETHUSDT'], ['an empty coin', { base: '', quote: 'USDT' }, 'USDT'], ['a name that says another currency', { base: 'ETH', quote: 'USDT' }, 'ETHBTC'], ['a name that says another coin', { base: 'BTC', quote: 'USDT' }, 'ETHUSDT'],
+  ].flatMap(([what, of, symbol]) => {
+    const pair = { tickSize: '0.01', qtyStep: '0.0001', minQty: '0.0001', minNotional: '0.0001', pointValue: 1, ...of }, mk = { bid: 10, ask: 10, last: 10 }, all = { ...plan, symbols: [] }, eth = { ...standing, symbols: ['ETH'] };
+    return [[`${what}: PAPER buy`, { symbol, side: 'buy', qty: 1 }, pair, mk, paper], [`${what}: LIVE buy, a plan for everything`, { symbol, side: 'buy', qty: 1 }, pair, mk, live, state, all],
+      [`${what}: LIVE buy, limits for ETH`, { symbol, side: 'buy', qty: 1 }, pair, mk, live, { ...state, standing: eth }], [`${what}: LIVE sell, with a stop`, { symbol, side: 'sell', type: 'limit', limit: 10, qty: 1, stopLoss: 11 }, pair, mk, live, state, all],
+      [`${what}: closing, PAPER`, { symbol, side: 'sell', qty: 1, closing: true }, pair, mk, paper], [`${what}: closing, LIVE, a plan for everything`, { symbol, side: 'sell', qty: 1, closing: true }, pair, mk, live, { ...state, standing: eth }, all]];
+  }),
+  ...[['a contract in no known currency', undefined], ['a contract in yen', 'JPY'], ['a contract in dollars', 'USD']].flatMap(([what, quote]) => { const c = { ...fut, quote }, p = { ...plan, maxContracts: 2 };
+    return [[`${what}: PAPER`, nq, c, futMarket, paper], [`${what}: LIVE, a plan`, { ...nq, stopLoss: 20999.5 }, c, futMarket, live, state, p], [`${what}: closing, PAPER`, { symbol: 'NQZ6', side: 'sell', qty: 1, closing: true }, c, futMarket, paper], [`${what}: closing, LIVE, a plan`, { symbol: 'NQZ6', side: 'sell', qty: 1, closing: true }, c, futMarket, live, { ...state, standing }, p]]; }),
 ].map(([name, order, inst, mk, account, st = state, pl = null]) => ({ name, order, inst, market: mk, account, state: st, plan: pl }));
 const written = cases.length;
 for (const c of wild(300, 20261224)) cases.push(c);
