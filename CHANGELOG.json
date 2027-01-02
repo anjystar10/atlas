@@ -10,14 +10,23 @@
       "**Only your own hand can say yes.** Another app or program on your phone or PC could press Allow for you. Atlas now asks Windows or Android where each press came from, and a yes counts only from your own mouse, touchpad, touch screen, pen or keyboard. If Atlas can't tell, nothing is allowed and it says so. Deny and Stop always work.",
       "**That covers every way to say yes:** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits.",
       "**On your phone, Approve on a notification now opens the question.** You allow it there, with your finger. Deny still works on the notification itself.",
-      "**If you use a screen reader on your phone,** Atlas asks for your fingerprint or PIN before a yes counts. On the PC, press Tab until you reach the button, then Space.",
+      "**Pressing Allow on your phone through Control Phone on your laptop** now asks for your fingerprint or PIN on the phone itself: no finger touched it there.",
+   "**An app that dims or tints the whole phone screen stops every yes on the phone** while it's on, because it lies over the button. Atlas says so; turn it off and tap again. Android's own dimming is fine.",
+   "**If you use a screen reader on your phone,** Atlas asks for your fingerprint or PIN before a yes counts. On the PC, press Tab until you reach the button, then Space.",
       "**What no longer says yes on your PC:** remote-control programs, Remote Desktop, the on-screen keyboard, Windows dictation, and Control PC from your phone. Answer on your phone or by voice instead.",
-      "A downloaded voice you put away while it was still speaking is now put away properly."
+      "**Atlas starts talking sooner.** When you ask a question, it says its first sentence while the rest is still being written. When you ask it to do something, it says how it went only once that's known. A thinking AI answers spoken questions without thinking first, where its service allows that.",
+   "**The words appear on screen in step with the voice.** When Atlas asks for your OK, the whole question appears at once.",
+   "**A yes counts only for what you were really shown or told.** If you hadn't seen or heard all of the question, or something newer came in below it, nothing is allowed and Atlas asks again.",
+   "**Daniel replaces the computer voice** of Windows and Android. He speaks when Atlas's own voice can't, in English only, and is a free download: Me → Voice on your PC, Me → Voices on your phone. Without him, the answer stays on the screen and a line says why.",
+   "Me → Voice shows how long the last spoken reply took to start, part by part.",
+   "A downloaded voice you put away while it was still speaking is now put away properly."
     ],
     "abilities": [
       "A yes counts only from the user's own hand on this device, from their linked device, or spoken clearly. If a typed yes didn't count, say so plainly: they can press Allow on its card, answer on their other device, or say it. Never tell them to use a remote-control program or an on-screen keyboard for it.",
       "On the phone, a notification can't approve anything: its Approve opens the question, and the user allows it there. Deny and Stop work on the notification.",
-      "This check is about presses only. It can't stop a harmful program that already runs on the user's PC from changing files, so commands they don't recognise should still be refused."
+      "A yes answers only what your last finished reply asked, and only once the user saw all of it or heard it to its end, with nothing newer below it. If a yes didn't count for that reason, say so and ask again, that one thing alone.",
+   "Spoken replies start with their first sentence while the rest is being written. Daniel is the backup voice on both devices, a download in Me; the Windows and Android computer voices are gone. He speaks English only.",
+   "This check is about presses only. It can't stop a harmful program that already runs on the user's PC from changing files, so commands they don't recognise should still be refused."
     ]
   },
   {
