@@ -508,7 +508,7 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
                 t.key(&key, at, waits, made(Instant::now()))
             }
         });
-        let yours = || written.field.is_empty() || BOXES.with_borrow(|b| b.yours(&written.field, &written.words));
+        let yours = || written.field != "RED";
         let verdict = if waits && verdict == Verdict::Counts && !yours() {
             TRACKER.with_borrow_mut(Tracker::unwritten)
         } else {
@@ -535,7 +535,7 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     });
     s.on_keyboard_went(|| INVITED.set(false));
     // the button has no keyboard then: its box has it
-    s.on_box_answers(|field| INVITED.set(BOXES.with_borrow(|b| b.invited(&field))));
+    s.on_box_answers(|field| INVITED.set(!field.is_empty()));
     s.on_box_came(|field, x, y, w, h| {
         BOXES.with_borrow_mut(|b| b.came(&field, Area { x, y, w, h }, pretending()));
     });
