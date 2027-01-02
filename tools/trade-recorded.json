@@ -24,7 +24,9 @@
      "minNotional": "1",
      "pointValue": 1,
      "futures": false,
-     "tpslLimitOnly": true
+     "tpslLimitOnly": true,
+     "base": "BTC",
+     "quote": "USDT"
     }
    }
   },
@@ -1027,7 +1029,8 @@
      "pointValue": 20.0,
      "futures": true,
      "qtyStep": "1",
-     "minQty": "1"
+     "minQty": "1",
+     "quote": "USD"
     }
    },
    "account": 465
@@ -1060,7 +1063,8 @@
      "pointValue": 5.0,
      "futures": true,
      "qtyStep": "1",
-     "minQty": "1"
+     "minQty": "1",
+     "quote": "USD"
     }
    },
    "account": 465
@@ -1201,7 +1205,8 @@
      "pointValue": 20.0,
      "futures": true,
      "qtyStep": "1",
-     "minQty": "1"
+     "minQty": "1",
+     "quote": "USD"
     }
    },
    "account": 465

@@ -185,7 +185,7 @@ class KeyEchoTest {
         fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
         val missing = listOf(
             "Conversation.kt" to "JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully()", "ChatArchive.kt" to "JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully()",
-            "Bots.kt" to "parseList(KeyEcho.cleanSaved(app, ", "Threads.kt" to "JSONObject(KeyEcho.cleanSaved(app, ", "BotMirror.kt" to "JSONObject(KeyEcho.cleanSaved(ctx, ",
+            "Bots.kt" to "parseList(KeyEcho.cleanSaved(ctx, ", "Threads.kt" to "JSONObject(KeyEcho.cleanSaved(app, ", "BotMirror.kt" to "JSONObject(KeyEcho.cleanSaved(ctx, ",
             "BotExtras.kt" to "JSONObject(KeyEcho.cleanSaved(app, raw.toString(), only = \"log\"))", "Sync.kt" to "KeyEcho.cleanIncoming(kind, rec, keys)",
             "Providers.kt" to "list.add(entry(o))", "Email.kt" to "MailText.friendlyError(e, p, listOf(sent))", "Email.kt" to "sent = null",
             "Connections.kt" to "return resultOf(r, id, KeyEcho.secretsIn(s.url, headersOf(ctx, s.name)))", "Connections.kt" to "val words = wordsOf(out, KeyEcho.secretsIn(s.url, headersOf(ctx, s.name)))",

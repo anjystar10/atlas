@@ -289,7 +289,8 @@ object TradeRules {
         fun kept(k: String, to: String = k) = !given(asked.opt(k)) || abs(numberOf(o, to) - numberOf(asked, k)) <= step * (1 + 1e-9)
         val size = when {
             given(asked.opt("qty")) -> numberOf(o, "qty") <= numberOf(asked, "qty") * (1 + 1e-8)
-            given(asked.opt("notional")) -> worth(o, inst, market).first <= numberOf(asked, "notional") * (1 + 1e-8)
+            // (closing stays possible in any money, and asks; the amount is then in the pair's own)
+            given(asked.opt("notional")) -> worth(o, inst, market, inAnyMoney = o.optBoolean("closing")).first <= numberOf(asked, "notional") * (1 + 1e-8)
             else -> false
         }
         return size && o.optString("symbol") == asked.optString("symbol").uppercase() && o.optString("side") == asked.optString("side").lowercase() &&
@@ -302,13 +303,13 @@ object TradeRules {
         return (v.coveredByPlan && planCovers(plan, account, o, usd, futures, state)) || (v.coveredByLimits && standingCovers(state.optJSONObject("standing"), account, o, usd, worst, futures, state))
     }
     /** What an order is worth, by the dearest price it can have (a buy limit: by its limit), and what it can lose at worst (null: no cap). Worked out from the order itself. */
-    private fun worth(o: JSONObject, inst: JSONObject, market: JSONObject): Pair<Double, Double?> {
+    private fun worth(o: JSONObject, inst: JSONObject, market: JSONObject, inAnyMoney: Boolean = false): Pair<Double, Double?> {
         val buy = o.optString("side") == "buy"; val type = o.optString("type"); val futures = inst.optBoolean("futures")
         val first = market.opt(if (buy) "ask" else "bid")
         val ref = (when (type) { "limit" -> numberOf(o, "price"); "stop" -> numberOf(o, "stop"); else -> if (given(first) && numberOf(first) != 0.0) numberOf(first) else numberOf(market, "last") }).let { if (usable(it)) it else Double.NaN }
         val at = if (ref.isNaN() || (type == "limit" && buy)) ref else (listOf("bid", "ask", "last").map { numberOf(market, it) }.filter { usable(it) } + ref).max()
         // in another currency than dollars, or one nobody can name, its worth isn't known, and then nothing covers it (LIVE-R1)
-        val each = if (!inDollars(inst, o.optString("symbol"))) Double.NaN else numberOf(o, "qty") * (if (given(inst.opt("pointValue"))) positive(inst.opt("pointValue")) ?: Double.NaN else 1.0); val usd = each * at
+        val each = if (!inAnyMoney && !inDollars(inst, o.optString("symbol"))) Double.NaN else numberOf(o, "qty") * (if (given(inst.opt("pointValue"))) positive(inst.opt("pointValue")) ?: Double.NaN else 1.0); val usd = each * at
         return usd to if (given(o.opt("stopLoss"))) abs(ref - numberOf(o, "stopLoss")) * each else if (!futures && buy) usd else null
     }
 
