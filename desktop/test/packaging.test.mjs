@@ -87,5 +87,8 @@ test('a release asks the packed and the installed app whether Rust answers, befo
   const steps = fs.readFileSync(path.join(root, '..', '.github', 'workflows', 'desktop.yml'), 'utf8').replace(/\r\n/g, '\n').split(/\n {6}- /);
   const at = (re) => steps.findIndex((s) => re.test(s)), asks = at(/run: \.\/scripts\/check-rules\.ps1 -Setup dist\\Atlas-Setup\.exe/), out = at(/gh release upload/);
   assert.ok(asks > at(/electron-builder --win nsis/) && asks < out, 'it asks after the app is built and before it is published');
+  // (PC-R7) the installer is run again only after the known crash, and the summary says how often
+  const script = fs.readFileSync(path.join(root, 'scripts', 'check-rules.ps1'), 'utf8');
+  assert.match(script, /\$code -ne \$knownCrash\) \{ throw/); assert.match(script, /The installer: \$tries/);
   assert.doesNotMatch(steps[asks], /continue-on-error|\n {8}if:/, 'and a failed answer stops the job'); assert.doesNotMatch(steps[out], /\n {8}if:/);
 });

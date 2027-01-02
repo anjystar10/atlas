@@ -34,7 +34,9 @@ So for these rules Rust can make Atlas refuse or ask more, never less than the J
 | | `narrowAccess`, `normalizeBot` | the smaller access. The rest of a bot's record, its budget included, is the JavaScript's |
 | | `capabilityOf` | the JavaScript's kind (Rust's only for a tool the JavaScript calls harmless), and writing if either says so |
 | `renderer/autonomy.js` | `decide`, `kindFor`, `effectiveLevel` | deny before ask before undo before go; the riskier kind; the more careful level |
-| | `makeGrant`, `canChangeLevel`, `expired`, `planKindsOf` | an error, no, expired, only the kinds both found |
+| | `makeGrant`, `expired`, `planKindsOf` | an error, expired, only the kinds both found |
+| | `canChangeLevel` | no to a bolder level; a more careful one needs only the JavaScript's yes (PC-R8) |
+| | `recipientsIn`: whom he has written to, from then on | only the addresses both found (PC-R6) |
 | `renderer/botx.js` | `modeFor`, the kind of an action | deny if either, else ask; the riskier kind, and none where the JavaScript names none, so that the look at the words still follows |
 | `renderer/aware.js` | `pick`: which request a yes answers | none |
 | `renderer/linkcore.js` | `accept` | the message is dropped |
@@ -47,7 +49,8 @@ So for these rules Rust can make Atlas refuse or ask more, never less than the J
 
 Four more are strict only to be counted, and keep the JavaScript's answer: `money`, `planText`, `home.items`, and `addStop`, whose own list always holds the stop. Everything else uses `rule()`: Rust's answer,
 the JavaScript only when there is none. **Some of those limit something too, and there a wrong Rust would not be noticed:** how long bots may go on answering each other
-(`threads.decide`), whether a release is newer than his (`updates.isNewer`), which day it is and what a bot has used of its budget today (`bots.dayOf`, `bots.usageToday`), the list a new
+(`threads.decide`), whether a release is newer than his (`updates.isNewer`), which day it is and what a bot has used of its budget today (`bots.dayOf`, `bots.usageToday`), a mission's defaults (`bots.mission`; it can never
+take a dry run's mark away), how one address is written (`autonomy.normRecipient`, which nothing in the app asks for by itself), the list a new
 permission is put in (`autonomy.addGrant`; it can only give back permissions that were there, or the new one), and when a trigger or schedule is due, already seen, or for the other device
 (`triggers.*` but the rate, `schedule.*`).
 
@@ -72,12 +75,13 @@ LIVE with no cover and no question would go (nothing checks that the three belon
 - `npm test` loads `test/rust.mjs` first, so on Windows in CI the whole suite gets its answers from Rust, and a file fails if the two ever differ.
 - `desktop/scripts/check-rules.ps1`: the packed app itself, main process and page, and the same app once its installer has put it on a PC: Rust must have answered every case. Two
   workflows run it: `desktop.yml` before it publishes, so a failure publishes nothing, and `pc-rules.yml`, which also takes the part away and breaks it, and the check must notice (PC-R4).
-- `atlas-one-pc-red` (never merge): the packed app that can't find the part. `atlas-one-pc-fix-red` (never merge): the tests of PC-R1 to PC-R4 on the code before.
+  The installer is run again only after the one known crash with nothing installed, and the summary says how many tries it took (PC-R7).
+- `atlas-one-pc-red` (never merge): the packed app that can't find the part. `atlas-one-pc-fix-red` (never merge): the tests of PC-R1 to PC-R4 on the code before; `atlas-one-pc-fix2-red` (never merge): those of PC-R6 to PC-R8.
 
 Measured on GitHub's Windows machine (run 53249356070): 3.32 MB, loaded in 1 to 2 ms, about 70 microseconds an answer.
 
 ## Not done / Next
 
-1. A review of the fixes of PC-R1 to PC-R5 (this branch, `atlas-one-pc-fix`).
+1. A review of the fixes of PC-R6 to PC-R8 (`atlas-one-pc-fix2`).
 2. `desktop.yml` with its new step has not run: it only runs on a release. The same script ran in `pc-rules.yml`.
 3. His own laptop: whether an antivirus minds the new file. If it takes it away, the JavaScript answers, and `self_status` says so.
