@@ -1,3 +1,6 @@
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.MessageDigest
 
 plugins {
@@ -185,7 +188,7 @@ tasks.withType<Test>().configureEach {
     // writes down who was asked for; Rust's are refused inside it (atlas-core http.rs), which writes to the same list. This machine stays within reach.
     val asked = layout.buildDirectory.file("netguard.txt").get().asFile
     environment("ATLAS_GUARD", "on"); environment("ATLAS_GUARD_LOG", asked.path)
-    val door = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+    val door = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     for (p in listOf("http", "https")) { systemProperty("$p.proxyHost", "127.0.0.1"); systemProperty("$p.proxyPort", door.localPort.toString()) }
     systemProperty("http.nonProxyHosts", "localhost|127.*|[::1]")
     outputs.upToDateWhen { false }   // (the door's number is another one every time)
@@ -200,7 +203,7 @@ tasks.withType<Test>().configureEach {
                     if (host.isNotEmpty() && !Regex("(.*\\.)?(invalid|test|example)|192\\.0\\.2\\..*").matches(host)) synchronized(door) { asked.appendText(host + "\n") }
                     s.getOutputStream().write("HTTP/1.1 403 Not in a test\r\nContent-Length: 0\r\n\r\n".toByteArray())
                 }
-            } catch (_: java.io.IOException) {}
+            } catch (_: IOException) {}
         }.apply { isDaemon = true }.start()
     }
     doLast { door.close(); if (asked.exists() && asked.length() > 0) throw GradleException("A test tried to reach the internet: " + asked.readLines().distinct()) }
