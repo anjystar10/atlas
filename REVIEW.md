@@ -6594,10 +6594,13 @@ A file that is **missing** still reads as "none" for `threads.json`, `bots.json`
 
 **Tests:** `LostFilesSyncTest` runs the real sync between two made-up devices with real files, and looks at what the cloud was told to delete. That is the right test. It doesn't have V127-T1, and its deletions are of a healthy file only. The PC's new test only reads the list in `main.js`.
 
-**CI:** 53307004084, 53307004086, 53307004636, 53307008182 and the red 53307004179 were queued or running when I wrote this. None of it is counted here.
+**CI, looked up by me: the phone's tests have never run, neither on the fix nor on the old code.**
+- Compile check 53307004084: the app compiles, but its tests don't: `LostFilesSyncTest.kt:44` uses `Sync.kinds`, which is private. So no phone test ran at all on `29c2f316`. I had missed it when reading. The PC part of that run is green.
+- Real hand 53307004086 (the PC) is green. Files on device 53307004636, Real hand on device 53307008182 and the red 53307004179 were cancelled.
+- A red branch with the access repaired (`b317177c`, 53308378234) was running when I wrote this; the fix's own branch had no such commit yet.
 
 Open at `29c2f316`: 6 (V127-T1, T2 medium; V127-T3 to T6 low). No REVIEWED line: two mediums are open.
-Verdict: **ship after V127-T1,** green runs, and the changelog's "if your PC is linked". V127-T2 is 0.12.6's own fault and no part of this commit, but it is the same one in the file he would miss most: best fixed with it. The commit is better than going without it.
+Verdict: **don't ship this commit as it is: ship after V127-T1,** the tests compiling, a red run that fails for the right reasons, green runs on the fix, and the changelog's "if your PC is linked". V127-T2 is 0.12.6's own fault and no part of this commit, but it is the same one in the file he would miss most: best fixed with it. The commit is better than going without it.
 
 ## R41, the phone and the moment of sending (`atlas-one-live2`), 2027-01-02
 
