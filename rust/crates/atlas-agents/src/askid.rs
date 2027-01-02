@@ -7,7 +7,7 @@
 //! `tools/link-fixtures.json` ("approvals").
 
 use crate::job::Approval;
-use crate::text::{len16, take};
+use crate::text::len16;
 use atlas_rules::sync::canonical;
 use regex::Regex;
 use serde_json::{Value, json};
