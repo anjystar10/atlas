@@ -187,7 +187,7 @@ impl Screen for ChatScreen {
                 return;
             }
             // your words of before, but a button sends them: never a yes
-            chat.send(&question, Whose::Typed);
+            chat.send(&question, Whose::Unproven);
         });
 
         let (weak, state) = (ui.as_weak(), Rc::downgrade(&self.state));
