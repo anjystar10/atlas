@@ -40,16 +40,17 @@ function view(el) {
   return { r, sees: (top, bottom) => at(r.top + top + 0.2) && at(r.top + bottom - 0.2) };
 }
 function scroller(el) { for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p; return document.scrollingElement; }
-/** Brings the question into view: its beginning at the top when it isn't all there, below whatever lies over the page's top (the chat's head). */
+/** Brings the question into view: its beginning at the top when it isn't all there, below whatever lies over the page's top (the chat's head). True: it stood there already. */
 function place(el) {
   const r0 = el.getBoundingClientRect(), x = (r0.left + r0.right) / 2, begins = () => el.getBoundingClientRect().top + askedFrom(el) + 4;
   const there = (y) => { const t = document.elementFromPoint(x, y); return !!t && el.contains(t); };
-  if (there(begins()) && there(r0.bottom - 3)) return;
+  if (there(begins()) && there(r0.bottom - 3)) return true;
+  const top = scroller(el).getBoundingClientRect().top, y0 = begins(); if (there(y0) && !there(y0 - 40) && y0 - top < 260) return true;   // its beginning, right below what covers the top
   const box = scroller(el), how = box.style.scrollBehavior; box.style.scrollBehavior = 'auto';   // at once: the chat's page glides, and where it will stand couldn't be read yet
   box.scrollTop += begins() - box.getBoundingClientRect().top - 12; const was = box.scrollTop;
   for (let i = 0; i < 40 && !there(begins()) && box.scrollTop > 0; i++) box.scrollTop -= 12;
   if (!there(begins())) box.scrollTop = was;   // a sheet lies over all of it
-  box.style.scrollBehavior = how;
+  box.style.scrollBehavior = how; return false;
 }
 /** What is in view now is taken in. Only while his window has the keyboard: hidden, minimised or behind another app it hasn't. */
 export function look() {
@@ -60,7 +61,9 @@ export function look() {
     for (const el of document.querySelectorAll(`[data-mid="${CSS.escape(a.m.id)}"]`)) {
       if (!el.getBoundingClientRect().height) continue;
       el.classList.add('asks'); const where = el.closest('#hud') ? 'hud' : 'chat';
-      if (!a.seen.has(where)) { a.seen.set(where, new Seen()); a.placed(); place(el); }
+      if (!a.seen.has(where)) { a.seen.set(where, new Seen()); a.stands.set(where, { times: 0, tries: 0 }); }
+      // brought into view until it stays there: the chat may still be on its way to its end. From his first scroll, key or press on, it's left to him
+      const s = a.stands.get(where); if (!a.his && s.times < 3 && s.tries++ < 15) { a.placed(); if (place(el)) s.times++; else s.times = 0; }
       if (inFront() && !cutOff(el)) { const v = view(el); if (a.seen.get(where).add(v.r.width, v.r.height, askedFrom(el), v.sees)) done.add(a.m); }
     }
   }
@@ -70,10 +73,11 @@ export function look() {
 const inFront = () => !document.hidden && document.hasFocus();
 function start() {
   if (!timer) timer = setInterval(look, 120);
-  if (!start.on) { start.on = true; document.addEventListener('scroll', look, { capture: true, passive: true }); }
+  if (!start.on) { start.on = true; document.addEventListener('scroll', look, { capture: true, passive: true });
+    for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) document.addEventListener(ev, () => { if (asking) asking.his = true; }, { capture: true, passive: true }); }
 }
 /** The finished reply [m] asks him something: from now on it's watched. [still]: is it still the newest? [placed]: called as it's first brought into view somewhere. */
-export function asksNow(m, { still = () => true, placed = () => {} } = {}) { asking = { m, still, placed, seen: new Map() }; start(); }
+export function asksNow(m, { still = () => true, placed = () => {} } = {}) { asking = { m, still, placed, seen: new Map(), stands: new Map(), his: false }; start(); }
 /** The same for a request the terminal printed as [el], under [key]. */
 export function printed(key, el) { lines.set(key, { el, seen: new Seen(), all: false }); place(el); start(); }
 /** null: not printed, or no longer there; else whether all of it was in view. */

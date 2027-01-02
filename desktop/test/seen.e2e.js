@@ -46,7 +46,7 @@ app.whenReady().then(async () => {
   const read = async (box) => { for (let i = 0; i < 200; i++) { const more = await js(`(() => { const o = document.querySelector('${box}'); o.scrollTop += 50; return o.scrollHeight - o.scrollTop - o.clientHeight; })()`); await sleep(160); if (more < 2) break; } await sleep(300); };
   const WHY = /never reached them/;
   // what lies over the last message, for when a yes that should count doesn't
-  const over = () => js("[...document.querySelectorAll('[data-mid=\"' + S.db.chat.at(-1).id + '\"]')].map((el) => { const r = el.getBoundingClientRect(), c = {}; for (let y = r.top + 1; y < r.bottom; y += 4) { const t = document.elementFromPoint((r.left + r.right) / 2, y), k = !t ? 'outside' : el.contains(t) ? 'itself' : t.tagName + '.' + t.className + '#' + t.id; c[k] = (c[k] || 0) + 1; } return c; })");
+  const over = () => js("[...document.querySelectorAll('[data-mid=\"' + S.db.chat.at(-1).id + '\"]')].map((el) => { const r = el.getBoundingClientRect(), c = {}; for (let y = r.top + 1; y < r.bottom; y += 4) { const t = document.elementFromPoint((r.left + r.right) / 2, y), k = !t ? 'outside' : el.contains(t) ? 'itself' : t.tagName + '.' + t.className + '#' + t.id; c[k] = (c[k] || 0) + 1; } const p = document.querySelector('#page'); return { ...c, top: r.top, tall: r.height, page: [p.scrollTop, p.clientHeight, p.scrollHeight] }; })");
 
   // 1. the window isn't there to be seen
   for (const [how, away] of [['hidden', () => w.hide()], ['minimised', () => w.minimize()]]) {
