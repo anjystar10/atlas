@@ -320,7 +320,7 @@ pub fn find(words: &str, device: &str) -> Vec<String> {
         .collect()
 }
 
-/// The id of the setting the AI named ([`resolve`]), for the apps.
+/// The id of the setting the AI named, for the apps.
 pub fn named(name: &str) -> Option<&'static str> {
     resolve(name).and_then(|s| s["id"].as_str())
 }
