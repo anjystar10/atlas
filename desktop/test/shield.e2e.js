@@ -4,14 +4,19 @@
 // at the window too. Elsewhere Electron's input events stand in. Run: npm run test:shield
 'use strict';
 require('./offline.js');
+const path = require('path');
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
-const { spawn } = require('child_process');
-const assert = require('assert/strict'); const fs = require('fs'); const os = require('os'); const path = require('path');
+// where the time goes, step by step and program by program: said when it takes too long, and always in CI
+const began = Date.now(), steps = [], at = () => ((Date.now() - began) / 1000).toFixed(1), step = (what) => { steps.push(`${at()} s ${what}`); };
+const cp = require('child_process'), plain = cp.spawn;
+cp.spawn = (...a) => { const p = plain(...a); step(`starts ${path.basename(String(a[0]))} ${p.pid}`); if (p.stdout) p.stdout.once('data', (d) => step(`  ${p.pid} says ${JSON.stringify(String(d).slice(0, 60))}`)); p.on('exit', (c) => step(`  ${p.pid} ends with ${c}`)); return p; };
+const { spawn } = cp;
+const assert = require('assert/strict'); const fs = require('fs'); const os = require('os');
 const { createShield } = require('../inputshield');
 const WIN = process.platform === 'win32';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-shield-')));
-setTimeout(() => { console.log('FAILED: took too long'); app.exit(1); }, 150000);
+setTimeout(() => { console.log('FAILED: took too long\n' + steps.join('\n')); app.exit(1); }, 150000);
 app.whenReady().then(async () => {
   const html = path.join(app.getPath('userData'), 'p.html');
   fs.writeFileSync(html, '<body style="margin:0"><input id=t style="position:absolute;left:20px;top:20px;width:200px;height:40px"><button id=b style="position:absolute;left:20px;top:100px;width:200px;height:80px">Approve</button><script>window.n=0;b.onclick=()=>{n++};t.focus()</script>');
@@ -19,6 +24,10 @@ app.whenReady().then(async () => {
   const shield = createShield({ maxMs: 30000, pages: () => [win.webContents], send: (p, on, id) => p.send('input-shield', on, id) });
   ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
   ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });
+  // whose hand a press was (realhand.js): PowerShell's is nobody's. The page stands still until it has its answer, so a question nobody answers
+  // stops it until Electron happens to clean up, half a minute later or not at all: that is what made this test slow, and now and then fail
+  ipcMain.on('hand:press', (e) => { e.returnValue = { ok: false }; });
+  for (const [, asked] of fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8').matchAll(/sendSync\('([^']+)'/g)) assert.ok(ipcMain.listenerCount(asked), `the page waits for an answer to ${asked}, and this test gives none`);
   await win.loadFile(html); win.show(); win.focus(); await sleep(800);
   const page = () => win.webContents.executeJavaScript('({ n, text: t.value })');
   const f = screen.getPrimaryDisplay().scaleFactor, px = Math.round(220 * f), py = Math.round(240 * f);
@@ -34,14 +43,14 @@ C ${px} ${py}; C ${Math.round(150 * f)} ${Math.round(140 * f)}; [System.Windows.
     }
   };
   // kept up for as long as PowerShell takes to start here (each page lets go by itself after 6 s unless told again)
-  const hold = async () => { let d = await shield.up(); const t = setInterval(async () => { const n = await shield.up(); d(); d = n; }, 1500); return () => { clearInterval(t); d(); }; };
-  const down = await hold(); await raw(); await sleep(400); down();
-  await shield.whenDown(); await sleep(200);
+  const hold = async () => { let d = await shield.up(); let over = false; const t = setInterval(async () => { const n = await shield.up(); d(); d = n; if (over) d(); }, 1500); return () => { over = true; clearInterval(t); d(); }; };
+  step('1: shielded'); const down = await hold(); await raw(); step('1: sent'); await sleep(400); down();
+  await shield.whenDown(); step('1: the shield is down'); await sleep(200);
   assert.deepEqual(await page(), { n: 0, text: '' }, 'shielded: nothing got in');
   // a page that opens while it's up is shielded from the start, and Stop still works
-  const again = await hold(); await win.loadFile(html); await win.webContents.executeJavaScript('b.dataset.safe = ""; t.focus(); 0'); await sleep(300);
+  step('2: shielded, a page opens'); const again = await hold(); await win.loadFile(html); await win.webContents.executeJavaScript('b.dataset.safe = ""; t.focus(); 0'); await sleep(300);
   await raw(); await sleep(400); assert.deepEqual(await page(), { n: 1, text: '' }, 'a safe button works, typing does not');
-  again(); await shield.whenDown(); await win.loadFile(html); await sleep(300);
+  step('2: sent'); again(); await shield.whenDown(); step('3: the shield is down'); await win.loadFile(html); await sleep(300);
   await raw(); await sleep(400);
   assert.deepEqual(await page(), { n: 1, text: 'yes' }, 'afterwards the window works as before');
   if (WIN) {   // and pc.js's own tools refuse this window (its pieces belong to several processes)
@@ -50,9 +59,10 @@ C ${px} ${py}; C ${Math.round(150 * f)} ${Math.round(140 * f)}; [System.Windows.
     // (coordinates one to one, up to look_at_screen's own rounding)
     await pc.run('look_at_screen', {}, e);
     for (const [name, args] of [['click', { x: px, y: py }], ['type_text', { text: 'more' }], ['press_keys', { keys: 'enter' }], ['scroll', {}]]) {
-      const r = await pc.run(name, args, e); assert.match(r.error || `${name} went through`, /only the user/);
+      step('4: ' + name); const r = await pc.run(name, args, e); assert.match(r.error || `${name} went through`, /only the user/);
     }
     await sleep(500); assert.deepEqual(await page(), { n: 1, text: 'yes' });
   }
+  step('done'); if (process.env.CI) console.log(steps.join('\n'));
   console.log('ok: the shield holds, and lets go' + (WIN ? ' (real Windows input)' : '')); app.exit(0);
 }).catch((err) => { console.log('FAILED: ' + err.stack); app.exit(1); });
