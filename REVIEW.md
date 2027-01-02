@@ -5522,15 +5522,15 @@ Full pass at `ed2e24355666d9e6db8d3fec0c7130c24c2c4aa2`, against `origin/main` (
 - **Nothing of 0.12.6 is lost:** `main`'s tip and the dropped-voice fix (`5c7470c3`) are both inside, and no file was removed.
 
 ### R31-R4 (low): a harmless answer in a question box is refused too
-- `desktop/realhand.js:140`, `desktop/main.js:173`. Only a box's Cancel is free. In "Atlas can't read … (file)" Cancel means Try Again, so **Quit Atlas** needs his hand, and is refused when the check isn't running or over Remote Desktop.
+- `desktop/realhand.js:140`, `desktop/main.js:172`. Only a box's Cancel is free. In "Atlas can't read … (file)" Cancel means Try Again, so **Quit Atlas** needs his hand, and is refused when the check isn't running or over Remote Desktop.
 - Fix: let a box name the answers that only make Atlas do less. Status: open.
 
 ### R31-R5 (low): with the native part gone, the message leaves him without a way to mend it
-- `desktop/realhand.js:47`, `desktop/selfhost.js:134`. It says "install it again", but not from where, and the app's own Install button is refused for the same reason. He hears of it only when he presses a yes. An unsigned file can be taken away by antivirus, so this can happen.
+- `desktop/realhand.js:38`, `desktop/selfhost.js:134`. It says "install it again", but not from where, and the app's own Install button is refused for the same reason. He hears of it only when he presses a yes. An unsigned file can be taken away by antivirus, so this can happen.
 - Fix: say it once at start and in Me, with the download address. His phone and voice still answer. Status: open.
 
 ### R31-R6 (low): a slow tap into the chat box on a touch screen may not count as going there
-- `desktop/realhand.js`, `focusin` in `filter()`: the keyboard has to arrive within 200 ms of the touch. With a mouse it does at once; with a finger it comes when the finger lifts. A yes typed after a longer touch then approves nothing, until he taps the box again. By reading; not tried.
+- `desktop/realhand.js:191`, `focusin` in `filter()`: the keyboard has to arrive within 200 ms of the touch. With a mouse it does at once; with a finger it comes when the finger lifts. A yes typed after a longer touch then approves nothing, until he taps the box again. By reading; not tried.
 - Fix: count from when the finger lifts, and say "click the box first" in the reply. Status: open.
 
 ### R32-R1 (low): a screen-dimmer app refuses every yes on the phone, and the test list says it won't
