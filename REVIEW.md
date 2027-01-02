@@ -5955,3 +5955,46 @@ Pass at `f6435d4449ccdf986d8195cbe1a1df3529dd3c1b`, all of `72e28954..f6435d44` 
 
 Open at `f6435d44`: 5 (PC-R1 medium; PC-R2 to PC-R5 low). No REVIEWED line while PC-R1 is open.
 Verdict: **ship after PC-R1,** a small fix with its test.
+
+### Second pass, `atlas-one-pc-fix` at `bed853a9bf8b62495c5719313f6dc7206aea5d9d`, 2027-01-02 (`f6435d44..bed853a9` only)
+
+**CI, looked up by me:** Compile check 53260494702, Rust rules on the PC 53260494383, Rust core 53260494367 and Real hand 53260494380 are green. The Compile check needed a second try: on the first, the shield test said "took too long". Neither that test nor the code it looks at changed since `f6435d44`, where it passed; why it was slow isn't known.
+**Red:** `atlas-one-pc-fix-red` (`57170dbd`, run 53260501133) fails exactly the eight new tests, each for its own reason. For PC-R1 it shows the old code sending the LIVE order.
+
+| Finding | Now | Why |
+|---|---|---|
+| PC-R1 a LIVE order nobody asked about | **Closed** | If anything in the two answers differs, is missing or is new, he is asked or nothing is sent. There is no list of fields that could fall behind |
+| PC-R2 looser answers | **Closed** | `agentSlice` takes only a real, smaller number; no kind stays no kind. Every combined rule now has a case with a Rust that allows too much, and a new one without a case fails the test |
+| PC-R3 false disagreement | **Closed** | Rust is told whether the project has its own environment |
+| PC-R4 the release doesn't ask | **Closed, by reading** | `desktop.yml` asks the packed and the installed app before publishing, and a failure stops the job. The script ran in `pc-rules.yml`, and Rust answered in the installed app too; `desktop.yml` itself hasn't run |
+| PC-R5 notes | **Closed,** but for the list in PC-R6 | |
+
+**The questions asked:**
+- **Counting against the plan if either copy says so** can't block anything. At worst it uses up one of the plan's orders that he approved by hand, so Atlas asks again sooner. The day's number of trades isn't touched by it.
+- **No extra questions for correct work.** When both say the same, the JavaScript's own answer is used, unchanged. An order's value and words are compared too, and in the generated cases and the whole suite they never differed.
+- **The combined rules are right:** `budgetCheck`, `capabilityOf`, `decide`, `agentSlice` and `connectionCategory` can only become stricter than the JavaScript alone. `canChangeLevel` too, but see PC-R8.
+- **What Rust decides alone** is acceptable: none of it sends an order or says yes to one. What a bot has used today counts its calls and minutes; the money limit for bots (`moneyAllowed`) isn't asked by anything in the app today. But two things are missing from the list: PC-R6.
+
+### PC-R6 (low): two more things Rust decides alone, and one of them is about approvals
+- `renderer/autonomy.js:298`, `recipientsIn`, used by `rememberRecipients` (`botx.js:394`). After he approves a message, Rust alone says which addresses are known from then on. A wrong one would count as someone he has written to, and "someone new always asks" wouldn't hold for it.
+- `renderer/crew.js:396`, `missionDefaults`. Rust's answer replaces a mission's "dry run" mark if it differs, so a trial could become a real run.
+- Fix: remember only addresses both copies found; never take a dry-run mark away. Add both to the list in `pc-rules.md`. Status: open.
+
+### PC-R7 (low): the installer check tries again after any failure
+- `desktop/scripts/check-rules.ps1`. What Rust answers is asked once, so a fault there can't hide. But the installer gets six tries whatever it ended with. A new fault that hits most installs would pass, with only a warning in a log nobody reads at a release.
+- Six tries are fine for the known crash (about 3 in 10 on a PC without Atlas). Fix: try again only after that very code (-1073741819) with nothing installed; fail at once on any other; write the number of tries into the summary. Status: open.
+
+### PC-R8 (low): a wrong no also stops him from making Atlas more careful
+- `renderer/autonomy.js`, `canChangeLevel`: if only Rust refuses, the change is refused, also towards more careful. That direction should never depend on agreement. Fix: a more careful level needs only the JavaScript's yes. Status: open.
+
+### PC-R9 (low, the phone): a readable wrong yes from Rust is believed
+- `TradeRules.kt:227`. Worth adding, yes. It needs a fault in Rust, and none was ever found, but it is LIVE money and a few lines.
+- What to check in Kotlin behind Rust's yes, in `check` itself so nothing goes round it: LIVE asks unless a cover is named **and** that plan or those standing limits exist; symbol, side and "closing" are the ones asked for; a stop loss, take profit or limit that was asked for is still there. If one of these fails: ask for the first, refuse for the others, and count it.
+- These stay true when the Kotlin copies are deleted. Until then the whole Kotlin check could run beside it, as on the PC; that is the stronger choice and costs nearly nothing. Status: open.
+
+**Not verified:** `desktop.yml` on a real release; his laptop and its antivirus. `atlas-one-pc-yes`, which builds on this, isn't part of this pass.
+
+Open at `bed853a9`: 4, all low (PC-R6 to PC-R9).
+
+REVIEWED atlas-one-pc-fix bed853a9bf8b62495c5719313f6dc7206aea5d9d: 4 open (PC-R6 to PC-R9, all low)
+Verdict: **ship.** PC-R6 and PC-R9 are small and best done before the next release.
