@@ -28,6 +28,8 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 | Rust | `🦀 atlas-rules/src/*.rs` | `consent.rs` is the smallest complete example: a rule, its docs, its tests |
 | Ownership & borrowing (why Rust has no use-after-free) | any `🦀` function taking `&str` vs `String` | compare with Kotlin/JS, which use a garbage collector instead |
 | FFI (calling one language from another) | `🦀 atlas-ffi/src/lib.rs` ⇄ `📱 RustCore.kt` | UniFFI generates the Kotlin side; `rules_call(rule, json)` is the single door; JSON crosses the boundary |
+| The same Rust in the Windows app (a Node-API part) | `🦀 atlas-node/src/lib.rs` ⇄ `💻 desktop/rules.js`, `preload.js`, `renderer/rules.js` | Atlas on the PC is JavaScript, run by Node inside Electron. Node can load a file made by another language if it offers functions Node knows how to call: that's Node-API. Ours offers one: `call(rule, json)`. The page isn't allowed to load such files (a web page that could would be dangerous), so `preload.js`, which sits between page and app, hands it that one function and nothing else |
+| Two copies, one decision | `💻 desktop/rules.js` (`rule`, `strict`) | Rust answers; if it can't, the old JavaScript does, and that is counted. For anything that approves, limits or moves money both answer every time, and if they ever differ the stricter answer wins. So a broken Rust can make Atlas ask too often, never too little |
 | Native libraries (`.so`) & ABIs | `app/build.gradle.kts` (cargo-ndk, `arm64-v8a`), APK `lib/arm64-v8a/libatlas_ffi.so` | why the phone needs ARM machine code and the emulator x86_64 |
 | Stripping / debug symbols | `app/build.gradle.kts` (`ndkVersion`, `StripRustLibs`) | 0.11.6 shrank the APK 75 → 26 MB by stripping debug info |
 
