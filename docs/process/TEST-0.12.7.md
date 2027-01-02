@@ -3,7 +3,7 @@
 For King Anjy. About twelve minutes. Only you can test this: the machines have no hand and no ears. If a step goes wrong, stop and say which one.
 
 **If you already went through this list on a test copy, do only the steps marked ★ again on the final copies:** on each device, one press of your own (1, 9) and one spoken
-question (15); and on the PC, one long email (4) and one website (8). About four minutes.
+question (15); on the PC, one long email (4) and one website (8); and one refused practice order, if you have a Bybit practice account (18). About five minutes.
 
 - **0.12.7 contains all of 0.12.6,** so it goes over whichever version you have now.
 - **Practice accounts only,** and never finish Erase Atlas.
@@ -41,14 +41,14 @@ question (15); and on the PC, one long email (4) and one website (8). About four
 | 16 | Say "remind me to drink water in ten minutes". | It says it's set only once it is, and the reminder is there. |
 | 17 | Download Daniel (PC: Me → Voice → Backup Voice; phone: Me → Voices). Turn Natural Voice off, ask something, and turn it on again. | Daniel answers, not a computer voice. Then your own voice is back. |
 
+The voice itself sounds as flat as before: that is a separate job, not part of 0.12.7.
+
 ## Trading, on both, practice account only
 
 | # | Do this | You should see |
 |---|---|---|
 | ★ 18 | If you have a Bybit practice account: ask for a small order in ETHBTC. | Refused, in words: Atlas can't be sure it's priced in dollars. |
 | 19 | Ask for a small practice order in ETHUSDT, then close it. | It goes through as before, both times, without a new question. |
-
-The voice itself sounds as flat as before: that is a separate job, not part of 0.12.7.
 
 **An app that dims or tints the whole phone screen stops every yes on the phone.** Atlas then says "Another app is showing something over Atlas, so nothing was allowed.
 Close it, then tap again." That's right: turn the app off and tap again. Android's own dimming is fine.

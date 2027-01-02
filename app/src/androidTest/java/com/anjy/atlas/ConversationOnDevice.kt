@@ -47,6 +47,8 @@ object ConversationOnDevice {
         fun until(ms: Long, f: () -> Boolean): Boolean { val end = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < end) { if (f()) return true; SystemClock.sleep(20) }; return f() }
         fun reply() = main { Conversation.messages.last { !it.fromUser } }
         fun idle(ms: Long = 20_000) = until(ms) { main { !Conversation.busy } }
+        /** Atlas has sent its first request: what is added from now on is read at its next step. A fixed wait was too short on a slow emulator, and the words went along with the first request. */
+        fun underWay() = until(10_000) { g.asked.isNotEmpty() }
         fun quiet(ms: Long = 30_000) = until(ms) { main { !Conversation.busy && !Voice.busy } }
         val dones = AtomicInteger(); val key = "AIza-made-up-for-the-test-1111111111111"; val was = Store.getString(ctx, "gemini_endpoint") ?: ""; val chosen = Store.getString(ctx, "provider") ?: ""
         fun ask(q: String, spoken: Boolean = true) = main { Conversation.send(ctx, q, spoken = spoken, onSpoken = { dones.incrementAndGet() }) }
@@ -75,7 +77,7 @@ object ConversationOnDevice {
 
             // a side question while something is being done gets its short answer (R35-R7); a line nobody asked for doesn't
             fun aside(add: String?): String { fresh(); g.next(listOf(text(700, "I'll do it now. "), call(300, "remember", JSONObject().put("text", "The ladder is in the shed"))), listOf(call(500, "say", JSONObject().put("text", "It's ten past six."))), listOf(text(100, "Saved.")))
-                ask("Remember that the ladder is in the shed."); SystemClock.sleep(250); if (add != null) main { Conversation.interject(ctx, add) }; idle(); quiet(); return g.asked.last().toString() }
+                ask("Remember that the ladder is in the shed."); underWay(); if (add != null) main { Conversation.interject(ctx, add) }; idle(); quiet(); return g.asked.last().toString() }
             check("chat: a side question is answered while it works", "Said it" in aside("What time is it?") && "It's ten past six." in said, said.toList())
             check("chat: otherwise the AI is told the real reason", "While you are doing something" in aside(null) && "It's ten past six." !in said, said.toList())
 
@@ -122,7 +124,7 @@ object ConversationOnDevice {
             until(10_000) { said.isNotEmpty() }; main { Conversation.interject(ctx, "fifty", typed = true, byHand = false); Conversation.stop(); Conversation.send(ctx, "How are the tyres?", byHand = true) }
             check("chat: another app's words, taken along by his own message, answer no bot", main { Situation.unsureAnswer("fifty") } && until(8_000) { g.asked.size == 2 } && "fifty" in g.words(1), null); idle()
             main { Conversation.send(ctx, "What time is it?", byHand = true) }; check("chat: his next message by itself is his again", main { !Situation.unsureAnswer("fifty") }, null); idle()
-            fresh(); g.next(listOf(text(700, "I'll do it now. "), call(300, "remember", JSONObject().put("text", "The saw is in the shed"))), listOf(text(1500, "Saved."))); ask("Remember that the saw is in the shed."); SystemClock.sleep(250)
+            fresh(); g.next(listOf(text(700, "I'll do it now. "), call(300, "remember", JSONObject().put("text", "The saw is in the shed"))), listOf(text(1500, "Saved."))); ask("Remember that the saw is in the shed."); underWay()
             main { Conversation.interject(ctx, "fifty", typed = true, byHand = false); Conversation.interject(ctx, "What time is it?", typed = true, byHand = true) }
             check("chat: the same when Atlas read them while it worked", until(8_000) { g.asked.size == 2 } && "fifty" in g.words(1) && main { Situation.unsureAnswer("fifty") }, g.asked.size); idle(); quiet()
 
