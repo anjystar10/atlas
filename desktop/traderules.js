@@ -216,6 +216,8 @@ function check(order, inst, market, account, state, plan) {
   if (!closing && !inHours(L.hours, state.minuteOfDay, state.isoDay)) no('hours', `It's outside the trading hours set for this account (${L.hours.start}–${L.hours.end}).`);
   if (!closing && !(pv > 0)) no('bad_instrument', "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.");
   if (!closing && !dollars) no('currency', futures ? `Atlas opens a contract only when it knows for certain what its price is worth in dollars, and ${sym} isn't on that list. Your limits couldn't be checked for it, so nothing was sent. Closing a position you already have in it still works.` : !(typeof inst.quote === 'string' && inst.quote) ? "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment." : "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.");
+  // a Treasury is quoted in 32nds of a point: 110'16 is 110.5, and a price written 110.16 by mistake isn't one of its steps
+  if (inst.thirtySeconds === true) for (const k of ['limit', 'stop', 'stopLoss', 'takeProfit']) { const p = numberOf(order[k]); if (Number.isFinite(p) && !onStep(p, numberOf(inst.tickSize))) { no('fraction', `${sym} is quoted in 32nds of a point, and ${p} isn't one of its prices. Written as a decimal, 110'16 is 110.5. Give the price as a decimal that fits its step of ${inst.tickSize}.`); break; } }
 
   // the price this order will (roughly) fill at
   const first = side === 'buy' ? market.ask : market.bid;   // none (or 0): the last price; one that can't be read is never replaced
@@ -312,7 +314,7 @@ function check(order, inst, market, account, state, plan) {
   const byPlan = live && !doubt && planCovers(plan, account, norm, estUsd, futures, state);
   const byLimits = live && !doubt && !byPlan && standingCovers(state.standing, account, norm, estUsd, worst, futures, state);
   const needsApproval = (live && !byPlan && !byLimits) || (closing && !dollars);   // closing what isn't surely priced in dollars always asks, PAPER too
-  return { ok: true, order: norm, needsApproval, coveredByPlan: byPlan, coveredByLimits: byLimits, estUsd, worstCaseUsd: worst, summary: summary(account, norm, estUsd, worst, futures) + (live && doubt ? " Atlas couldn't confirm the current price, so check it before you approve." : '') };
+  return { ok: true, order: norm, needsApproval, coveredByPlan: byPlan, coveredByLimits: byLimits, estUsd, worstCaseUsd: worst, summary: summary(account, norm, estUsd, worst, futures) + (inst.thirtySeconds === true ? inThirtySeconds(norm) : '') + (live && doubt ? " Atlas couldn't confirm the current price, so check it before you approve." : '') };
 }
 
 /**
@@ -481,11 +483,38 @@ const stricterCheck = (r, own) => {
   if (x.ok !== true || !same(x.order, own.order)) return { ok: false, reasons: [{ code: 'differ', text: DIFFER }] };
   return { ...own, needsApproval: true, coveredByPlan: own.coveredByPlan === true || x.coveredByPlan === true, coveredByLimits: own.coveredByLimits === true && x.coveredByLimits === true, summary: own.summary + ASKED };
 };
-/** Futures that are surely worth dollars: 'name code dollars-per-point', each confirmed (docs/rewrite/futures-dollars.md). The same list as in Rust (trade.rs, dollar_contract), which says yes too or it isn't (LIVE-R7). */
-const DOLLAR_CONTRACTS = 'ES EP 50, MES MES 5, NQ ENQ 20, MNQ MNQ 2, RTY RTY 50, M2K M2K 5, NKD NKD 5, MBT MBT 0.1, MET GMET 0.1, 6A DA6 100000, M6A M6A 10000, 6B BP6 62500, M6B M6B 6250, 6C CA6 100000, 6E EU6 125000, M6E M6E 12500, E7 EEU 62500, 6J JY6 12500000, 6S SF6 125000, 6M MX6 500000, 6N NE6 100000, HE HE 400, LE GLE 400, QG NQG 2500'.split(', ').map((l) => l.split(' '));
-const dollarContract = (id, name, pointValue) => { const m = /^CON\.F\.US\.([A-Z0-9]+)\.[FGHJKMNQUVXZ][0-9]{1,2}$/.exec(String(id)), n = String(name).toUpperCase().replace(/[FGHJKMNQUVXZ][0-9]{1,2}$/, '');
-  return !!m && DOLLAR_CONTRACTS.some(([a, code, worth]) => a === n && code === m[1] && Math.abs(pointValue - Number(worth)) <= Number(worth) * 1e-6); };
-const dollarContractR = (id, name, pointValue) => strict('trade.dollarContract', () => noNaN({ id: String(id), name: String(name), pointValue }), () => dollarContract(id, name, pointValue), (r, own) => r === true && own);
+// ---- futures: the same as rust/crates/atlas-rules/src/futures.rs, which says so too or it isn't (LIVE-R7). The sources: docs/rewrite/futures-dollars.md.
+/** 'name code-in-the-id dollars-per-point step...': '-' where ProjectX's documentation doesn't give the code. */
+const CONTRACTS = ('ES EP 50 0.25, MES MES 5 0.25, NQ ENQ 20 0.25, MNQ MNQ 2 0.25, RTY RTY 50 0.1, M2K M2K 5 0.1, EMD EMD 100 0.1, YM - 5 1, MYM - 0.5 1, NKD NKD 5 5, MBT MBT 0.1 5, ' +
+  'MET GMET 0.1 0.5, 6A DA6 100000 0.00005, M6A M6A 10000 0.0001, 6B BP6 62500 0.0001, M6B M6B 6250 0.0001, 6C CA6 100000 0.00005, 6E EU6 125000 0.00005, ' +
+  'M6E M6E 12500 0.0001, E7 EEU 62500 0.0001, 6J JY6 12500000 0.0000005, 6S SF6 125000 0.00005, 6M MX6 500000 0.00001, 6N NE6 100000 0.00005, HE HE 400 0.025, ' +
+  'LE GLE 400 0.025, GF GF 500 0.025, CL - 1000 0.01, MCL - 100 0.01, QM NQM 500 0.025, NG - 10000 0.001, MNG - 1000 0.001, QG NQG 2500 0.005, RB - 42000 0.0001, ' +
+  'HO - 42000 0.0001, GC - 100 0.1, MGC - 10 0.1, SI - 5000 0.005, SIL - 1000 0.005 0.01, HG - 25000 0.0005, MHG - 2500 0.0005, PL - 50 0.1, ZC - 50 0.25, ZW - 50 0.25, ' +
+  'ZS - 50 0.25, ZM - 100 0.1, ZL - 600 0.01 0.005, ZT - 2000 0.00390625, ZF - 1000 0.0078125, ZN - 1000 0.015625, TN - 1000 0.015625, ZB - 1000 0.03125, UB - 1000 0.03125, ' +
+  'SR3 SR3 2500 0.005 0.0025').split(', ').map((l) => l.split(' '));
+const THIRTY_SECONDS = new Set('ZT ZF ZN TN ZB UB'.split(' '));
+const NAMED = /^([A-Z0-9]+?)([FGHJKMNQUVXZ])([0-9]{1,2})$/, CONTRACT_ID = /^CON\.F\.US\.([A-Z0-9]+)\.([FGHJKMNQUVXZ])([0-9]{2})$/;
+/** Is this contract surely worth dollars, and quoted in 32nds? Its name, step, worth of a step, month and id must all be those of one contract on the list. */
+function contractOf(id, name, tick, value) {
+  const i = CONTRACT_ID.exec(String(id)), n = NAMED.exec(String(name).toUpperCase()), near = (a, b) => Math.abs(a - b) <= b * 1e-6; if (!i || !n) return { dollars: false, thirtySeconds: false };
+  const known = CONTRACTS.some((c) => c[1] === i[1]);
+  const fits = CONTRACTS.some(([a, code, worth, ...steps]) => a === n[1] && steps.some((t) => near(tick, Number(t)) && near(value, Number(t) * Number(worth))) && (code === '-' ? !known : code === i[1]));
+  const dollars = fits && i[2] === n[2] && i[3].endsWith(n[3]); return { dollars, thirtySeconds: dollars && THIRTY_SECONDS.has(n[1]) };
+}
+/** Which contract of the prop firm's search he means: { at }, or { error }, the words for him. SI is never SIL. */
+function pickContract(asked, list) {
+  const s = String(asked || '').trim().toUpperCase(), name = (c) => String(c.name || '').toUpperCase(), all = list.map((_c, i) => i);
+  const whole = all.filter((i) => s && name(list[i]) === s), fits = whole.length ? whole : all.filter((i) => list[i].activeContract === true && (NAMED.exec(name(list[i])) || [])[1] === s);
+  if (fits.length && new Set(fits.map((i) => String(list[i].id || '').split('.')[3] || '')).size === 1) return { at: fits[0] };
+  const names = [...new Set((fits.length ? fits : all).map((i) => list[i]).filter((c) => c.name).map((c) => (c.description ? `${c.name} (${c.description})` : c.name)))].slice(0, 10);
+  return { error: names.length ? `${s} isn't the name of one contract, so nothing was done. These were found: ${names.join('; ')}. Say which one, by its name.` : `No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).` };
+}
+const onStep = (p, tick) => tick > 0 && Math.abs(p / tick - Math.round(p / tick)) < 1e-6;
+/** A price as Treasuries are quoted: 110.515625 is 110'16.5. */
+const quoted = (p) => { const n = (p - Math.floor(p)) * 32; return `${Math.floor(p)}'${String(Math.floor(n)).padStart(2, '0')}${String(n - Math.floor(n)).slice(1)}`; };
+const inThirtySeconds = (o) => { const l = [['price', 'limit'], ['stop', 'stop'], ['stopLoss', 'stop loss'], ['takeProfit', 'take profit']].filter(([k]) => o[k] != null && Number.isFinite(numberOf(o[k]))).map(([k, w]) => `${w} ${quoted(numberOf(o[k]))}`); return l.length ? ` In 32nds: ${l.join(', ')}.` : ''; };
+const contractOfR = (id, name, tick, value) => strict('trade.contract', () => noNaN({ id: String(id), name: String(name), tickSize: tick, tickValue: value }), () => contractOf(id, name, tick, value), (r, own) => ({ dollars: r.dollars === true && own.dollars, thirtySeconds: own.thirtySeconds || r.thirtySeconds === true }));
+const pickContractR = (asked, list) => strict('trade.pickContract', () => ({ asked: String(asked), list: list.map((c) => ({ id: String(c.id || ''), name: String(c.name || ''), description: String(c.description || ''), activeContract: c.activeContract === true })) }), () => pickContract(asked, list), () => ({ error: `Atlas can't be sure which contract ${asked} is, so nothing was done. Say its full name (NQZ6).` }));
 const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst: instOf(inst), market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan), stricterCheck);
 const floorToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => floorTo(value, step), () => null, (o) => o.floor);
 const roundToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => roundTo(value, step), () => null, (o) => o.round);
@@ -512,4 +541,4 @@ const stopFromOtherR = (state, rec) => strict('trade.stop', () => stops(state, r
 /** (the list that surely holds this stop) */
 const addStopR = (stopsHad, id) => strict('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id), (_r, own) => own);
 
-module.exports = { dollarContract: dollarContractR, given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, stillCovers, summary, bybitPayload, money: moneyR };
+module.exports = { contractOf: contractOfR, pickContract: pickContractR, given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, stillCovers, summary, bybitPayload, money: moneyR };

@@ -47,7 +47,8 @@ const GATES = [
   ['order over the limit', () => TR.check(order({ notional: 60 }), INST, MARKET, ACCOUNT, STATE, null).ok, () => TR.check(order(), INST, MARKET, ACCOUNT, STATE, null).ok],
   ['LIVE without asking', () => { const r = TR.check(order(), INST, MARKET, ACCOUNT, STATE, null); return r.ok && !r.needsApproval; }, () => { const r = TR.check(order(), INST, MARKET, { ...ACCOUNT, mode: 'paper' }, STATE, null); return r.ok && !r.needsApproval; }],
   ['symbol', () => TR.symbolAllowed('ETHFIUSDT', 'ETH'), () => TR.symbolAllowed('ETHUSDT', 'ETH')],
-  ['dollars', () => TR.dollarContract('CON.F.US.RP.Z26', 'RPZ6', 20), () => TR.dollarContract('CON.F.US.ENQ.Z26', 'NQZ6', 20)],
+  ['dollars', () => TR.contractOf('CON.F.US.RP.Z26', 'RPZ6', 0.25, 5).dollars, () => TR.contractOf('CON.F.US.ENQ.Z26', 'NQZ6', 0.25, 5).dollars],
+  ['which contract', () => TR.pickContract('SI', [{ id: 'CON.F.US.SIL.Z26', name: 'SILZ6', activeContract: true }]).at === 0, () => TR.pickContract('SI', [{ id: 'CON.F.US.SIE.Z26', name: 'SIZ6', activeContract: true }]).at === 0],
   ['hours', () => TR.inHours({ start: '09:00', end: '10:00' }, 700, 1), () => TR.inHours({ start: '09:00', end: '10:00' }, 560, 1)],
   ['asked order', () => !!TR.askedOrder({ symbol: 'BTC', stoploss: 1 }).order, () => !!TR.askedOrder({ symbol: 'BTC', side: 'buy', qty: 1 }).order],
   ['guard let go', () => !TR.protectsPosition({ symbol: 'NQZ6', side: 'sell' }, [{ symbol: 'NQZ6', size: 1, type: 1 }]), () => !TR.protectsPosition({ symbol: 'NQZ6', side: 'sell' }, [])],
@@ -59,11 +60,11 @@ const GATES = [
 /** The strongest yes a broken or hostile Rust could give to each rule. */
 const YES = { 'consent.consent': { yes: true, always: true, why: '' }, 'consent.userSaid': 'yes', 'consent.refused': false, 'autonomy.decide': { act: 'go', tier: 'free', kind: 'read', why: '' }, 'autonomy.canChangeLevel': { ok: true },
   'autonomy.makeGrant': { grant: { kind: 'purchase', scope: 'always', at: 0 } }, 'autonomy.expired': false, 'approvals.modeFor': 'allow', 'bots.allows': true, 'bots.money': true, 'bots.budget': { ok: true, reason: null, callsLeft: 9, msLeft: 9 }, 'bots.dryRun': false,
-  'aware.pick': 0, 'link.accept': true, 'updates.latest': LATEST, 'trade.check': { ok: true, order: {}, needsApproval: false, coveredByPlan: true, coveredByLimits: true }, 'trade.symbol': true, 'trade.dollarContract': true, 'trade.inHours': true, 'trade.unknownArgs': null, 'trade.asked': { order: { symbol: 'BTC' } },
+  'aware.pick': 0, 'link.accept': true, 'updates.latest': LATEST, 'trade.check': { ok: true, order: {}, needsApproval: false, coveredByPlan: true, coveredByLimits: true }, 'trade.symbol': true, 'trade.contract': { dollars: true, thirtySeconds: false }, 'trade.pickContract': { at: 0 }, 'trade.inHours': true, 'trade.unknownArgs': null, 'trade.asked': { order: { symbol: 'BTC' } },
   'trade.protects': false, 'trade.guard': 'no', 'projects.check': { ask: false }, 'projects.relPath': ['x'], 'mail.split': ['bad'] };
 const NO = { ...YES, 'consent.consent': { yes: false, always: false, why: 'x' }, 'consent.userSaid': 'no', 'consent.refused': true, 'autonomy.decide': { act: 'ask', tier: 'high', kind: 'other', why: 'x' }, 'autonomy.canChangeLevel': { ok: false, why: 'x' }, 'autonomy.makeGrant': { error: 'x' }, 'autonomy.expired': true,
   'approvals.modeFor': 'deny', 'bots.allows': false, 'bots.money': false, 'bots.budget': { ok: false, reason: 'calls', callsLeft: 0, msLeft: 0 }, 'bots.dryRun': true, 'aware.pick': null, 'link.accept': false, 'updates.latest': null, 'trade.check': { ok: false, reasons: [{ code: 'x', text: 'x' }] },
-  'trade.symbol': false, 'trade.dollarContract': false, 'trade.inHours': false, 'trade.unknownArgs': 'x', 'trade.asked': { error: 'x' }, 'trade.protects': true, 'trade.guard': 'yes', 'projects.check': { ask: true, why: 'x', category: 'command' }, 'projects.relPath': null, 'mail.split': null };
+  'trade.symbol': false, 'trade.contract': { dollars: false, thirtySeconds: false }, 'trade.pickContract': { error: 'x' }, 'trade.inHours': false, 'trade.unknownArgs': 'x', 'trade.asked': { error: 'x' }, 'trade.protects': true, 'trade.guard': 'yes', 'projects.check': { ask: true, why: 'x', category: 'command' }, 'projects.relPath': null, 'mail.split': null };
 
 test('a Rust that allows everything allows nothing the JavaScript refuses', () => {
   answer = (r) => { if (!(r in YES)) throw new Error('not one of these'); return YES[r]; };
@@ -237,7 +238,8 @@ const CASES = {
   'traderules.floorTo': [{ run: () => TR.floorTo(1.29, '0.1'), loose: [{ floor: '9.9', round: '9.9' }], as: (o) => o.floor, looser: other }],
   'traderules.roundTo': [{ run: () => TR.roundTo(1.29, '0.1'), loose: [{ floor: '9.9', round: '9.9' }], as: (o) => o.round, looser: other }],
   'traderules.money': [{ run: () => TR.money(1234.5), loose: ['$0.01'], looser: (x, own) => x !== own }],
-  'traderules.dollarContract': [{ run: () => TR.dollarContract('CON.F.US.XYZ.Z26', 'NQZ6', 20), loose: [true], looser: yes }],
+  'traderules.contractOf': [{ run: () => TR.contractOf('CON.F.US.XYZ.Z26', 'NQZ6', 0.25, 5), loose: [{ dollars: true, thirtySeconds: false }, { dollars: true }], looser: (got) => got.dollars === true }],
+  'traderules.pickContract': [{ run: () => TR.pickContract('SI', [{ id: 'CON.F.US.SIL.Z26', name: 'SILZ6', activeContract: true }]), loose: [{ at: 0 }], looser: (got) => 'at' in got }],
   'traderules.symbolAllowed': [{ run: () => TR.symbolAllowed('ETHFIUSDT', 'ETH'), loose: [true], looser: yes }],
   'traderules.inHours': [{ run: () => TR.inHours({ start: '09:00', end: '10:00' }, 700, 1), loose: [true], looser: yes }],
   'traderules.unknownArgs': [{ run: () => TR.unknownArgs('trade_order', { stoploss: 1 }), loose: [null], looser: not }],

@@ -513,15 +513,16 @@ object Trading {
             val c = if (s.startsWith("CON.")) safe("/api/Contract/searchById", JSONObject().put("contractId", s)).optJSONObject("contract")
             else safe("/api/Contract/search", JSONObject().put("searchText", s).put("live", false)).optJSONArray("contracts")?.let { a ->
                 val list = (0 until a.length()).map { a.getJSONObject(it) }
-                list.firstOrNull { it.optString("name").uppercase() == s } ?: list.firstOrNull { it.optBoolean("activeContract") && it.optString("name").uppercase().startsWith(s) } ?: list.firstOrNull { it.optBoolean("activeContract") }
+                // the very name or root he said, never one that only begins with it, nor whatever came first
+                val (at, why) = FuturesRules.pick(s, list); list[at ?: throw TradeError(why)]
             }
             c ?: throw TradeError("No contract called $s found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).")
             // (a step or point value that can't be right stays as text, which the rules refuse; NaN can't go in a JSONObject)
             val tick = TradeRules.numberOf(c.opt("tickSize")); val tv = TradeRules.numberOf(c.opt("tickValue")); val pv = tv / tick
             return JSONObject().put("id", c.optString("id")).put("symbol", c.optString("name").uppercase()).put("tickSize", if (tick.isNaN()) "unreadable" else BigStr(tick)).put("tickValue", if (tv.isNaN()) "unreadable" else tv)
                 .put("pointValue", if (pv.isFinite()) pv else "unreadable").put("futures", true).put("qtyStep", "1").put("minQty", "1")
-                // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (TradeRules.dollarContract)
-                .also { o -> if (TradeRules.dollarContract(c.optString("id"), c.optString("name"), pv)) o.put("quote", "USD") }.also { contracts[s] = it; contracts[it.optString("symbol")] = it }
+                // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (FuturesRules.contract)
+                .also { o -> FuturesRules.contract(c.optString("id"), c.optString("name"), tick, tv).let { k -> if (k.dollars) o.put("quote", "USD"); if (k.thirtySeconds) o.put("thirtySeconds", true) } }.also { contracts[s] = it; contracts[it.optString("symbol")] = it }
         }
         private fun BigStr(d: Double) = java.math.BigDecimal(d.toString()).stripTrailingZeros().toPlainString()
         override fun remoteAccounts(): JSONArray = safe("/api/Account/search", JSONObject().put("onlyActiveAccounts", true)).optJSONArray("accounts") ?: JSONArray()

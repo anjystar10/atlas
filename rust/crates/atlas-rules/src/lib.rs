@@ -62,6 +62,7 @@ pub mod bots;
 pub mod browser;
 pub mod consent;
 pub mod dispatch;
+pub mod futures;
 pub mod home;
 mod js;
 pub mod kept;

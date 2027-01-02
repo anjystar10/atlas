@@ -202,8 +202,11 @@ for (let i = 0; i < N(1); i++) {
   emit('trade.round', { value: v, step }, () => ({ floor: TR.floorTo(v, step), round: TR.roundTo(v, step) }));
   const sym = pick(SYMS) + pick(['', ' ', 'ſ']); const entry = pick(['BTC', 'ETH', 'NQ', 'btcusdt', '', ' eth ']);
   emit('trade.symbol', { sym, entry }, () => TR.symbolAllowed(sym, entry));
-  const cid = pick(['CON.F.US.', 'CON.F.US.', 'CON.F.EU.', 'x CON.F.US.', '']) + pick(['ENQ', 'ENQ', 'EP', 'EP', 'RP', 'CLE', 'JY6', 'NIY', 'XYZ', 'enq', '']) + pick(['.Z26', '.H7', '.A26', '.Z2026', '']), cpv = pick([20, 20, 50, 50, 6.25 / 0.0000005, 5, 0, -20, 'NaN']), cname = pick(['NQ', 'NQ', 'es', 'ES', 'RP', 'CL', 'NIY', 'XYZ', '6J', '']) + pick(['Z6', 'H27', 'z6', '', 'Z126']);
-  emit('trade.dollarContract', { id: cid, name: cname, pointValue: cpv }, () => TR.dollarContract(cid, cname, Number(cpv)));
+  const cid = pick(['CON.F.US.', 'CON.F.US.', 'CON.F.US.', 'CON.F.EU.', 'x CON.F.US.', '']) + pick(['ENQ', 'ENQ', 'EP', 'RP', 'CLE', 'TYA', 'XYZ', 'enq', '']) + pick(['.Z26', '.Z26', '.Z26', '.H7', '.A26', '.Z2026', '']), cname = pick(['NQ', 'NQ', 'es', 'ES', 'RP', 'CL', 'ZN', 'NIY', 'XYZ', '']) + pick(['Z6', 'Z6', 'Z26', 'H27', 'z6', '', 'Z126']);
+  const [ct, cv] = pick([[0.25, 5], [0.25, 12.5], [0.01, 10], [0.015625, 15.625], [0, 0], ['NaN', 5], [0.25, -5]]);
+  emit('trade.contract', { id: cid, name: cname, tickSize: ct, tickValue: cv }, () => TR.contractOf(cid, cname, Number(ct), Number(cv)));
+  const clist = some(['SILZ6', 'SIZ6', 'siz6', 'SIH7', 'MGCZ6', 'GCZ6', 'NQZ6', 'MNQZ6', '', 'X'].map((name) => ({ id: `CON.F.US.${pick(['A', 'A', 'B'])}.Z26`, name, description: pick(['', 'Silver']), activeContract: pick([true, true, false]) })), 4), casked = pick(['SI', 'si', ' SIZ6 ', 'GC', 'NQ', 'GOLD', 'M', '']);
+  emit('trade.pickContract', { asked: casked, list: clist }, () => TR.pickContract(casked, clist));
   // an open order that guards an open futures position (0.11.5)
   const pos = some([{ symbol: 'NQZ6', size: 1, type: 1 }, { symbol: 'nqz6 ', size: -2, type: 2 }, { symbol: 'ESZ6', size: 0, type: 1 },
     { symbol: 'BTCUSDT', size: 0.5 }, { symbol: 'NQZ6', size: 'x', type: '2' }, null, { symbol: 'ESZ6', size: 3, type: ' 1 ' }], 3);

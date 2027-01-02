@@ -313,14 +313,14 @@ test('what he holds can still be closed when its currency is unknown, and that a
 
 test('a contract that may not be worth dollars is never opened', async () => {
   const at = (c) => brokers.projectx({ userName: 'u', apiKey: 'k', accountId: 1, base: 'https://px.test', fetch: async (u) => new Response(JSON.stringify(u.endsWith('/loginKey') ? { success: true, token: 't' } : { success: true, contracts: [{ tickSize: 0.25, tickValue: 5, activeContract: true, ...c }] })) }).inst(c.name);
-  // the id, the name and the broker's own dollars per point must be those of one contract on the list (LIVE-R7)
+  // (every kind of contract: futures.test.mjs)
   for (const [id, name, tickSize, tickValue, quote] of [['CON.F.US.ENQ.Z26', 'NQZ6', 0.25, 5, 'USD'], ['CON.F.US.EP.H27', 'ESH27', 0.25, 12.5, 'USD'], ['CON.F.US.JY6.Z26', '6JZ6', 0.0000005, 6.25, 'USD'], ['CON.F.US.GMET.F27', 'METF7', 0.5, 0.05, 'USD'], ['CON.F.US.M6B.Z26', 'M6BZ6', 0.0001, 0.625, 'USD'],
-    ['CON.F.US.EP.H27', 'ESH27', 0.25, 5, null], ['CON.F.US.ENQ.Z26', 'ESZ6', 0.25, 12.5, null], ['CON.F.US.EP.Z26', 'NQZ6', 0.25, 5, null], ['CON.F.US.CLE.F27', 'CLF7', 0.01, 10, null], ['CON.F.EU.FDAX.Z26', 'FDAXZ6', 0.25, 5, null], ['CON.F.US.RP.Z26', 'RPZ6', 0.25, 5, null], ['CON.F.US.NIY.Z26', 'NIYZ26', 5, 2500, null],
+    ['CON.F.US.EP.H27', 'ESH27', 0.25, 5, null], ['CON.F.US.ENQ.Z26', 'ESZ6', 0.25, 12.5, null], ['CON.F.US.EP.Z26', 'NQZ6', 0.25, 5, null], ['CON.F.US.CLE.F27', 'CLF7', 0.01, 10, 'USD'], ['CON.F.US.CLE.F27', 'CLF7', 0.01, 20, null], ['CON.F.EU.FDAX.Z26', 'FDAXZ6', 0.25, 5, null], ['CON.F.US.RP.Z26', 'RPZ6', 0.25, 5, null], ['CON.F.US.NIY.Z26', 'NIYZ26', 5, 2500, null],
     [undefined, 'NQZ6', 0.25, 5, null], ['x CON.F.US.ENQ.Z26', 'NQZ6', 0.25, 5, null]]) assert.equal((await at({ id, name, tickSize, tickValue })).quote, quote, `${id} ${name} ${tickValue}`);
   // what he reads: its name, why, and that closing works. And it does, and asks
   const rules = createRequire(import.meta.url)('../traderules.js'), inst = { tickSize: '0.01', qtyStep: '1', minQty: '1', pointValue: 1000, futures: true }, acct = { id: 'a', name: 'Prop', mode: 'paper' }, state = { minuteOfDay: 600, isoDay: 1, now: 1 };
-  const no = rules.check({ symbol: 'CLF7', side: 'buy', qty: 1, stopLoss: 69 }, inst, { ask: 70, bid: 70, last: 70 }, acct, state, null); assert.deepEqual(no.reasons.map((r) => r.code), ['currency']); assert.match(no.reasons[0].text, /CLF7 isn't on that list\..*nothing was sent\. Closing a position you already have in it still works\.$/);
-  const close = rules.check({ symbol: 'CLF7', side: 'sell', qty: 1, type: 'market', closing: true }, inst, { ask: 70, bid: 70, last: 70 }, acct, state, null); assert.ok(close.ok && close.needsApproval && !close.summary.includes('$'), JSON.stringify(close));
+  const no = rules.check({ symbol: 'MCDF7', side: 'buy', qty: 1, stopLoss: 69 }, inst, { ask: 70, bid: 70, last: 70 }, acct, state, null); assert.deepEqual(no.reasons.map((r) => r.code), ['currency']); assert.match(no.reasons[0].text, /MCDF7 isn't on that list\..*nothing was sent\. Closing a position you already have in it still works\.$/);
+  const close = rules.check({ symbol: 'MCDF7', side: 'sell', qty: 1, type: 'market', closing: true }, inst, { ask: 70, bid: 70, last: 70 }, acct, state, null); assert.ok(close.ok && close.needsApproval && !close.summary.includes('$'), JSON.stringify(close));
 });
 
 test('a price counts only when it is for the pair that was asked for (LIVE-R8)', async () => {

@@ -166,47 +166,6 @@ fn in_dollars(inst: &Value, sym: &str, futures: bool) -> bool {
     let (base, quote) = (word("base"), word("quote"));
     DOLLARS.contains(&quote) && (futures || (!base.is_empty() && sym.strip_suffix(quote) == Some(base)))
 }
-/// Futures that are surely worth dollars: the name a trader uses, the code in ProjectX's contract id, and what one point of the price is worth in
-/// dollars. A contract is here only when all three were confirmed on 2027-01-02 (LIVE-R7); the sources stand in `docs/rewrite/futures-dollars.md`.
-/// What isn't confirmed stays out, also if it is surely in dollars (oil, gold, silver, copper, grains, Treasuries): refused is the safe side.
-const DOLLAR_CONTRACTS: [(&str, &str, f64); 24] = [
-    ("ES", "EP", 50.0),
-    ("MES", "MES", 5.0),
-    ("NQ", "ENQ", 20.0),
-    ("MNQ", "MNQ", 2.0),
-    ("RTY", "RTY", 50.0),
-    ("M2K", "M2K", 5.0),
-    ("NKD", "NKD", 5.0),
-    ("MBT", "MBT", 0.1),
-    ("MET", "GMET", 0.1),
-    ("6A", "DA6", 100_000.0),
-    ("M6A", "M6A", 10_000.0),
-    ("6B", "BP6", 62_500.0),
-    ("M6B", "M6B", 6250.0),
-    ("6C", "CA6", 100_000.0),
-    ("6E", "EU6", 125_000.0),
-    ("M6E", "M6E", 12_500.0),
-    ("E7", "EEU", 62_500.0),
-    ("6J", "JY6", 12_500_000.0),
-    ("6S", "SF6", 125_000.0),
-    ("6M", "MX6", 500_000.0),
-    ("6N", "NE6", 100_000.0),
-    ("HE", "HE", 400.0),
-    ("LE", "GLE", 400.0),
-    ("QG", "NQG", 2500.0),
-];
-js_re!(CONTRACT_ID, r"^CON\.F\.US\.([A-Z0-9]+)\.[FGHJKMNQUVXZ][0-9]{1,2}$");
-js_re!(NAMED_MONTH, r"[FGHJKMNQUVXZ][0-9]{1,2}$");
-
-/// Is this futures contract surely worth dollars? The broker doesn't say what it is priced in. So its id, its name and its own dollars per point
-/// (`point_value`: tick value over tick size) must all be those of one contract on the list; every other one is refused (LIVE-R7).
-pub fn dollar_contract(id: &str, name: &str, point_value: f64) -> bool {
-    let root = js::exec(&CONTRACT_ID, id).and_then(|m| m.get(1).copied().flatten()).unwrap_or_default();
-    let named = js::replace(&NAMED_MONTH, &js::upper(name), false, "");
-    DOLLAR_CONTRACTS
-        .iter()
-        .any(|(n, code, worth)| *n == named && *code == root && (point_value - worth).abs() <= worth * 1e-6)
-}
 js_re!(FUTURES_MONTH, r"^[FGHJKMNQUVXZ]\d{1,2}$");
 
 /// Whether `sym` is covered by an allowed-list entry: the same symbol, the entry plus a dollar currency (BTC →
@@ -597,6 +556,16 @@ pub fn check(
         };
         no("currency", why);
     }
+    // a Treasury is quoted in 32nds of a point: 110'16 is 110.5, and a price written 110.16 by mistake isn't one of its steps
+    if inst.get("thirtySeconds") == Some(&Value::Bool(true)) {
+        for k in ["limit", "stop", "stopLoss", "takeProfit"] {
+            let p = number_of(order.get(k));
+            if p.is_finite() && !crate::futures::on_step(p, number_of(inst.get("tickSize"))) {
+                no("fraction", crate::futures::not_a_step(&sym, &js::num_str(p), &s(inst.get("tickSize"))));
+                break;
+            }
+        }
+    }
 
     // the price this order will (roughly) fill at
     let mk = |k: &str| market.get(k);
@@ -910,6 +879,9 @@ pub fn check(
             state,
         );
     let mut summary = summary(account, &norm, est_usd, worst, futures);
+    if inst.get("thirtySeconds") == Some(&Value::Bool(true)) {
+        summary.push_str(&crate::futures::in_thirty_seconds(&norm));
+    }
     if live && doubt {
         summary.push_str(" Atlas couldn't confirm the current price, so check it before you approve.");
     }

@@ -174,13 +174,14 @@ impl ProjectX {
                 None => None,
                 Some(a) => {
                     let list = a.iter().enumerate().map(|(i, v)| get_object(v, i)).collect::<Result<Vec<_>, _>>()?;
-                    let name = |c: &Obj| opt_string(c, "name").to_uppercase();
-                    let active = |c: &Obj| jvm::opt_bool(c, "activeContract");
-                    list.iter()
-                        .find(|c| name(c) == sym)
-                        .or_else(|| list.iter().find(|c| active(c) && name(c).starts_with(&sym)))
-                        .or_else(|| list.iter().find(|c| active(c)))
-                        .map(|c| (*c).clone())
+                    let found = atlas_rules::futures::pick(
+                        &sym,
+                        &list.iter().map(|c| Value::Object((*c).clone())).collect::<Vec<_>>(),
+                    );
+                    if let Some(why) = found["error"].as_str() {
+                        return Err(Stop::trade(why));
+                    }
+                    found["at"].as_u64().and_then(|i| list.get(usize::try_from(i).ok()?)).map(|c| (*c).clone())
                 }
             }
         };
@@ -196,7 +197,7 @@ impl ProjectX {
         let tick_s = if tick.is_nan() { "unreadable".to_owned() } else { jvm::big_str(tick)? };
         let real = |x: f64| if x.is_finite() { json!(x) } else { json!("unreadable") };
         let id = opt_string(&c, "id");
-        let dollars = rules::dollar_contract(&id, &opt_string(&c, "name"), tv / tick);
+        let (dollars, thirty) = atlas_rules::futures::contract(&id, &opt_string(&c, "name"), tick, tv);
         let mut out = obj(json!({
             "id": id, "symbol": name, "tickSize": tick_s, "tickValue": real(tv), "pointValue": real(tv / tick),
             "futures": true, "qtyStep": "1", "minQty": "1",
@@ -204,6 +205,9 @@ impl ProjectX {
         // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (LIVE-R7)
         if dollars {
             out.insert("quote".into(), json!("USD"));
+        }
+        if thirty {
+            out.insert("thirtySeconds".into(), json!(true));
         }
         self.contracts.insert(sym, out.clone());
         self.contracts.insert(name, out.clone());

@@ -114,16 +114,6 @@ object TradeRules {
      * dollars, so an order that opens or adds needs one of them (LIVE-R1). Same list on the PC and in the Rust core.
      */
     private val DOLLARS = setOf("USD", "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "DAI")
-    /** Futures that are surely worth dollars: "name code dollars-per-point", each confirmed (docs/rewrite/futures-dollars.md). The same list as in Rust (trade.rs, dollar_contract), which says yes too or it isn't (LIVE-R7). */
-    private val DOLLAR_CONTRACTS = "ES EP 50, MES MES 5, NQ ENQ 20, MNQ MNQ 2, RTY RTY 50, M2K M2K 5, NKD NKD 5, MBT MBT 0.1, MET GMET 0.1, 6A DA6 100000, M6A M6A 10000, 6B BP6 62500, M6B M6B 6250, 6C CA6 100000, 6E EU6 125000, M6E M6E 12500, E7 EEU 62500, 6J JY6 12500000, 6S SF6 125000, 6M MX6 500000, 6N NE6 100000, HE HE 400, LE GLE 400, QG NQG 2500"
-        .split(", ").map { it.split(" ") }
-    private val CONTRACT_ID = Regex("CON\\.F\\.US\\.([A-Z0-9]+)\\.[FGHJKMNQUVXZ][0-9]{1,2}"); private val NAMED_MONTH = Regex("[FGHJKMNQUVXZ][0-9]{1,2}$")
-    internal fun dollarContractKt(id: String, name: String, pointValue: Double): Boolean {
-        val code = CONTRACT_ID.matchEntire(id)?.groupValues?.get(1) ?: return false; val named = name.uppercase().replace(NAMED_MONTH, "")
-        return DOLLAR_CONTRACTS.any { (a, c, worth) -> a == named && c == code && abs(pointValue - worth.toDouble()) <= worth.toDouble() * 1e-6 }
-    }
-    fun dollarContract(id: String, name: String, pointValue: Double): Boolean = dollarContractKt(id, name, pointValue) &&
-        RustCore.rule("trade.dollarContract", RustCore.args("id" to id, "name" to name, "pointValue" to pointValue), { RustCore.bool(it) }) { true }
     /** Is this instrument surely priced in dollars, by the broker's own word for it (quote)? A pair's name has to say the same: base and quote, and nothing else. */
     private fun inDollars(inst: JSONObject, sym: String): Boolean {
         val quote = inst.opt("quote") as? String ?: return false; val base = inst.opt("base") as? String
@@ -380,6 +370,8 @@ object TradeRules {
         if (!closing && !inHours(l.hours, state.optInt("minuteOfDay"), state.optInt("isoDay"))) no("hours", "It's outside the trading hours set for this account (${l.hours?.start}–${l.hours?.end}).")
         if (!closing && !(pv > 0)) no("bad_instrument", "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.")
         if (!closing && !dollars) no("currency", if (futures) "Atlas opens a contract only when it knows for certain what its price is worth in dollars, and $sym isn't on that list. Your limits couldn't be checked for it, so nothing was sent. Closing a position you already have in it still works." else if ((inst.opt("quote") as? String).isNullOrEmpty()) "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment." else "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.")
+        // a Treasury is quoted in 32nds of a point: 110'16 is 110.5, and a price written 110.16 by mistake isn't one of its steps
+        if (inst.opt("thirtySeconds") == true) listOf("limit", "stop", "stopLoss", "takeProfit").map { numberOf(order.opt(it)) }.firstOrNull { it.isFinite() && !FuturesRules.onStep(it, numberOf(inst.opt("tickSize"))) }?.let { no("fraction", FuturesRules.notAStep(sym, it, inst.optString("tickSize"))) }
 
         val first = if (side == "buy") market.opt("ask") else market.opt("bid")   // none (or 0): the last price; one that can't be read is never replaced
         var ref = when (type) {
@@ -481,7 +473,7 @@ object TradeRules {
         val byPlan = live && !doubt && planCovers(plan, account, norm, estUsd, futures, state)
         val byLimits = live && !doubt && !byPlan && standingCovers(state.optJSONObject("standing"), account, norm, estUsd, worst, futures, state)
         // closing what isn't surely priced in dollars always asks, PAPER too
-        return Verdict(true, emptyList(), norm, (live && !byPlan && !byLimits) || (closing && !dollars), byPlan, estUsd, worst, summary(account, norm, estUsd, worst, futures) + (if (live && doubt) " Atlas couldn't confirm the current price, so check it before you approve." else ""), byLimits)
+        return Verdict(true, emptyList(), norm, (live && !byPlan && !byLimits) || (closing && !dollars), byPlan, estUsd, worst, summary(account, norm, estUsd, worst, futures) + (if (inst.opt("thirtySeconds") == true) FuturesRules.inThirtySeconds(norm) else "") + (if (live && doubt) " Atlas couldn't confirm the current price, so check it before you approve." else ""), byLimits)
     }
 
     /**

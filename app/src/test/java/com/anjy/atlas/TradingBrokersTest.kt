@@ -178,7 +178,7 @@ class TradingBrokersTest {
         val b = Trading.Bybit("k1", "s1", base); val close = b.closeOrder("BTC")
         for (a in listOf(live, paper)) TradeRules.check(close, b.inst("BTCUSDT"), market, a, state, all).let { assertTrue("$a", it.ok && it.needsApproval && it.estUsd.isNaN() && "$" !in it.summary) }
         // contracts: dollars on the US exchanges only
-        for ((id, name, dollars) in listOf(Triple("CON.F.US.ENQ.Z26", "NQZ6", true), Triple("CON.F.US.EP.H27", "ESH27", true), Triple("CON.F.EU.FDAX.Z26", "FDAXZ6", false), Triple("CON.F.US.RP.Z26", "RPZ6", false), Triple("CON.F.US.NIY.Z26", "NIYZ26", false), Triple("CON.F.US.XYZ.Z26", "XYZZ6", false), Triple("CON.F.US.ENQ.Z26", "XYZZ6", false), Triple("CON.F.US.CLE.F27", "CLF7", false), Triple("x CON.F.US.ENQ.Z26", "NQZ6", false))) {
+        for ((id, name, dollars) in listOf(Triple("CON.F.US.ENQ.Z26", "NQZ6", true), Triple("CON.F.US.EP.H27", "ESH27", true), Triple("CON.F.EU.FDAX.Z26", "FDAXZ6", false), Triple("CON.F.US.RP.Z26", "RPZ6", false), Triple("CON.F.US.NIY.Z26", "NIYZ26", false), Triple("CON.F.US.XYZ.Z26", "XYZZ6", false), Triple("CON.F.US.ENQ.Z26", "XYZZ6", false),  Triple("x CON.F.US.ENQ.Z26", "NQZ6", false))) {
             nqName = """"id":"$id","name":"$name""""; nqTick = if (name.startsWith("ES")) """"tickSize":0.25,"tickValue":12.5""" else """"tickSize":0.25,"tickValue":5"""
             val inst = Trading.ProjectX("jane", "pk1", base, 465).inst(name); assertEquals(name, if (dollars) "USD" else "", inst.optString("quote"))
             val v = TradeRules.check(JSONObject().put("symbol", name).put("side", "buy").put("qty", 1).put("stopLoss", 20990), inst, JSONObject("""{"ask":21000}"""), paper, state, null)

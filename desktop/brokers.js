@@ -5,7 +5,7 @@
 // The network is passed in (fetch), so tests run against a local copy of each API.
 'use strict';
 const crypto = require('crypto');
-const { bybitPayload, numberOf, sane, given, heldMatch, dollarContract } = require('./traderules');
+const { bybitPayload, numberOf, sane, given, heldMatch, contractOf, pickContract } = require('./traderules');
 const { mask } = require('./keyecho');   // a broker's words reach the chat, the trading log and a notification: never with a key in them
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -192,13 +192,13 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       c = j.contract;
     } else {
       const j = await call('/api/Contract/search', { searchText: s, live: false });
-      const list = j.contracts || [];
-      c = list.find((x) => String(x.name).toUpperCase() === s) || list.find((x) => x.activeContract && String(x.name).toUpperCase().startsWith(s)) || list.find((x) => x.activeContract);
+      // the very name or root he said, never one that only begins with it, nor whatever came first
+      const list = (j.contracts || []).filter(Boolean), found = pickContract(s, list); if (found.error) throw new BrokerError(found.error, 'symbol'); c = list[found.at];
     }
     if (!c) throw new BrokerError(`No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).`, 'symbol');
     const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1',
-      // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (traderules.js, dollarContract)
-      quote: dollarContract(c.id, c.name, numberOf(c.tickValue) / numberOf(c.tickSize)) ? 'USD' : null };
+      // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (traderules.js, contractOf)
+      ...((k) => ({ quote: k.dollars ? 'USD' : null, thirtySeconds: k.thirtySeconds }))(contractOf(c.id, c.name, numberOf(c.tickSize), numberOf(c.tickValue))) };
     contracts.set(s, out); contracts.set(out.name, out); return out;
   }
   return {
