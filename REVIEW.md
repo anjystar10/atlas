@@ -6412,7 +6412,7 @@ Pass at code commit `6d7fbc87` (from `fe56aed1`; the tip `91b21387` adds notes o
 **With `atlas-one` `0b3a7779`:** joins without a conflict. `atlas-one` didn't touch `Store.kt`, `RustStore.kt`, `atlas-core` or `RustPartsTest` since, and both sides only add rules in `dispatch.rs`, so the meaning holds too. The joined code hasn't been built: it needs its own Compile check and Rust core.
 
 ### KEPT-R1 (medium, older than this branch): one kind of copy is never mentioned, and sync can then delete those things on the PC
-- `atlas-core/src/store.rs:461`, `attach_legacy` (`KeptStoreFileUnreadable`), and `flush_mirror`; `Store.kt:97`, `kept`, and `load` (only its own way at :200 resets sync).
+- `atlas-core/src/store.rs:461`, `attach_legacy` (`KeptStoreFileUnreadable`), and `flush_mirror`; `Store.kt:96`, `kept`, and `load` (only its own way at :200 resets sync).
 - Path: the database can't be opened, so Atlas goes on with the file. He adds a memory, and sync notes it as sent. The file is then damaged, and at the next start the database opens. Rust keeps the damaged file as `atlas-state.unreadable-<ms>.json` and goes on with the older database. The memory is gone.
 - `kept()` looks only at `unopened/atlas-state.json.*` and `atlas-state.store-*`, so he gets no message and no button. And `load` returns before `Sync.forgetProgress`, with the same device id: sync sees a memory it had sent missing here, takes it for deleted by him, and deletes it on the PC (`SyncPlan.stamp`, `IMPLICIT_DELETES`). That is R27-R7 again, by another door.
 - It takes two faults in a row, as R43 itself did, but here something is really lost.
@@ -6425,7 +6425,7 @@ Pass at code commit `6d7fbc87` (from `fe56aed1`; the tip `91b21387` adds notes o
 - Fix: a "told" for each kind, or name every copy later than it. Status: open.
 
 ### KEPT-R3 (low): after the update an old, settled damage can be announced again
-- `Store.kt:80`, `:97`. 0.12.6 and 0.12.7 drop the message after a week without noting that he was told, and after that week their `dismissDamage` notes nothing either, also when a restore brought everything back. The copy stays in `unopened/`. With the week gone, the new version says "was damaged ... Atlas started a new one" about something months old. One tap ends it. Until then it also goes to the AI with every look at the Log (`Tools.kt`, `logContext`).
+- `Store.kt:80`, `:96`. 0.12.6 and 0.12.7 drop the message after a week without noting that he was told, and after that week their `dismissDamage` notes nothing either, also when a restore brought everything back. The copy stays in `unopened/`. With the week gone, the new version says "was damaged ... Atlas started a new one" about something months old. One tap ends it. Until then it also goes to the AI with every look at the Log (`Tools.kt`, `logContext`).
 - Fix: at the first start of this version, count a copy older than a week as told, once, unless the clock is earlier than the app's own build; or say the date in the message. A test with 0.12.7's files. Status: open.
 
 ### KEPT-R4 (low, older than this branch): copies pile up without limit
