@@ -6629,7 +6629,7 @@ Pass at `cfacdcbf`, all of `8ee3e987..cfacdcbf` read, and around it the whole or
 - A pair counts as covered by a coin's name alone (`QUOTES` holds BTC and EUR), and a plan without symbols covers every pair.
 - Run: limits of $20 for "ETH", an order for 100 ETH in ETHBTC. It went to the made-up broker as LIVE, without a question, "about $3.70". When he is asked, he reads that same wrong amount.
 - Both copies agree, so nothing here notices. Only what he holds at the broker bounds it. Pairs in USDT or USDC are right; EUR is off by the exchange rate.
-- Fix: for spot, refuse to open in a pair whose currency isn't a dollar one, or can't be read, in Rust, Kotlin and JavaScript, with a fixture; or work the value out in dollars first. Until then, full pair names in the limits and in every plan avoid it. Status: open.
+- Fix: for spot, refuse to open in a pair whose currency isn't a dollar one, or can't be read, in Rust, Kotlin and JavaScript, with a fixture; or work the value out in dollars first. Until then, full pair names in the limits and in every plan avoid it. Status: closed for 0.12.7 in `v127-quote` at `b7136546` (below); still open in `atlas-one`.
 
 ### LIVE-R2 (low): two closes can share the last place in a plan
 - `tradecore.js:113`, `:132`; `Trading.kt:677`, `:690`. A close is looked at before it is sent and counted after the broker answers. Run: a plan for one order, closes of two coins at once, both sent, `used` is 2.
@@ -6709,3 +6709,53 @@ Pass at `3eaa2309`, from `cd0e433f`. I read the whole change, with the code it t
 
 REVIEWED v127-threads2 3eaa2309: 5 open, all low (V127-T5, T7 to T10). By reading.
 Verdict: **ship after** green runs on this commit, and a red run that fails for the right reasons.
+
+## LIVE-R1 fixed for 0.12.7 (`v127-quote`), 2027-01-02
+
+Pass at `b7136546`, all of `cd0e433f..b7136546` read: the rule in all three languages, both brokers on both devices, the order path around it, tests, change list and notes. Plus a script of mine here on the PC's own code of before and after, with a made-up broker. I also ran three of its test files here (trade, tradenumbers, orderanswer: 43 of 43 pass), not the whole suite, and no broker, exchange or live project was contacted.
+
+**LIVE-R1: closed for everything Atlas can trade today, but for one narrow case, LIVE-R7.**
+
+| Asked | Found |
+|---|---|
+| Which markets are there? | Two brokers. Bybit, for spot only and with leverage off; ProjectX, for futures. Linear, inverse, coin-margined and perpetual contracts can't be reached by any path, so none can be measured wrongly |
+| Spot | The currency is Bybit's own word, only from an answer about that very pair, and the name must be exactly coin and currency. Missing, null, a number, a list, small letters, a space, a new or unknown coin, a name that says something else: refused. Sizes are always in the coin itself, so leveraged tokens and "1000-something" names are measured right |
+| Futures | Contract size comes from the broker's tick value and step. Dollars are taken from the US exchange in the contract's id, less a list of exceptions: LIVE-R7 |
+| Worst case, size from an amount, limits, plans, day's loss | All from the same dollar value, or unknown, and unknown is never covered. Equity comes in dollars from Bybit. Fees aren't added beforehand, as before, and the notes say so |
+| The dollar list | Right. Anything not on it is refused. A dollar coin that falls makes a purchase look bigger than it is, never smaller; one that stands a little over a dollar makes it look smaller by that little |
+| Short names | Only the coin's dollar pairs and a future's months now. A full name still means itself |
+| Plans and approvals from before | A plan or limits never skip the check, so an old one can't let such an order out. An approval is checked again before sending, and doesn't outlive the update. An order already resting at the broker from before stays there: nobody measures it again |
+| Closing | Still possible, by what the broker says he holds. Without a sure dollar price it asks, on PAPER too, says "an unknown amount", and his yes sends a sale of that coin. Only Atlas's own "close" can set that; no order from the AI can. It can't become an opening order |
+| Phone and Rust | The phone asks Rust and uses Kotlin only when Rust can't answer. Both refuse the same, and the shared cases hold them together |
+
+**Run on the PC's code:**
+- 200,000 ordinary orders in USDT, USDC, USD and US futures, PAPER and LIVE, with and without plans and limits, opening and closing: the old and the new check answer **the same every time**, with no new refusal and no new question.
+- 320 mixtures of wrong, missing and odd currencies: none opens.
+- The whole path, PAPER and LIVE: the pair in bitcoin is refused with nothing sent, USDT goes as before, and a close with an unknown currency asks and then sells.
+
+**The words he reads** are plain and true. The change list is true too, also about what was wrong before. Steps 18 and 19 in `TEST-0.12.7.md` are right, and on a practice account.
+
+**CI, looked up by me:** 
+- Green on `b7136546`: Real hand 53309935679, Real hand on device 53309942272. In Rust core 53309937179 the tests on both systems, fmt, clippy and the Android build are green.
+- **Rust core's one failure is not about trading.** Every generated order agrees between Rust and JavaScript; the 2 of 56,278 that differ are both in `plain`, the text that is read aloud: JavaScript says "…" or nothing where Rust leaves a lone full stop. `plain.rs` lacks two small rules that `plain.js` (`:34`, `:41`) has. He notices nothing: the PC uses its JavaScript, and `Plain.kt:72` to `:77` adds both rules around Rust on the phone. It is older; the new trading cases only moved the random numbers, so it came to light. Neither side is too loose with an order. **Fix for the joined branch:** take `ELLIPSIS` and `TUNE` over from `atlas-one`'s `plain.rs`. Don't change the random start to hide it.
+- Compile check 53309935687: of 751 phone tests only the base's two fail (`KeyEchoTest`, `OwnFilesTest`); all trading ones pass. They pass on `v127-threads2` (53310106099). **On the PC the job stopped at the input shield test, which took too long, so `npm test` was skipped and the PC suite has no result on this commit;** hence my own run of the three files.
+- Files on device 53309947196: one check failed, "a side question is answered while it works", in the chat's voice, which this change doesn't touch. It passed on `v127-threads2` (53310106702). Look at it again on the joined commit.
+- Red, `v127-quote-red` `84a05bb5`: six PC tests (53309668054), five phone tests beyond the base's two, and the Rust property (53309686894) fail, each for this reason.
+
+### LIVE-R7 (low): a US contract that isn't in dollars and isn't on the list of exceptions is taken as dollars
+- `brokers.js:158`, `:203`; `Trading.kt:515`, `:520`. For spot, unknown is refused; here unknown is accepted. The notes say so themselves (`v127.md`). From memory, not checked against the exchange today: there are more US contracts in euros, yen, yuan and other money than the fifteen named. In euros, value and worst case would read too small by the exchange rate; in yen or yuan, too big.
+- Low: LIVE futures are off until he turns them on, need a stop loss, and are limited by a number of contracts, which this doesn't touch. I know of no such contract at his prop firm.
+- Fix: turn it round. A list of the roots that are surely in dollars (the ones the firm offers), all others refused. Read the root from the contract's id as well as its name. Status: open.
+
+### LIVE-R8 (low): small things
+- `brokers.js:115`, `Trading.kt` `quote`: the price isn't checked to be about the pair that was asked for, as the currency now is. Fix: no price unless the symbol is the same.
+- A coin that Bybit doesn't trade against USDT can't be closed from Atlas (`closeOrder` always makes the USDT pair). Older; he is told that the position is still open and where to close it.
+- The refusal says "use the coin's pair in USDT" also when he did use it and Bybit's answer lacked the currency. Fix: "try again in a moment" in that case.
+- Status: open.
+
+**Does 0.12.7 still hold another high or medium money finding?** None that I know of in the order path. Open there, all low: LIVE-R3 to LIVE-R5 above, a plan or limits not asked again at the moment of counting (PC-R11, fixed in `atlas-one`), the phone believing Rust alone (PC-R9, fixed in `atlas-one`), R26-R14 and R26-R15. **Open and medium, about safety in general and his trading settings with it: LIVE-R6, the phone app is a debug build.**
+
+Open at `b7136546`: 2 (LIVE-R7, LIVE-R8, both low).
+
+REVIEWED v127-quote b7136546d8fe08777b5619bbd891a3268a853d71: 2 open (LIVE-R7, LIVE-R8), 0 high, 0 medium in this difference
+Verdict: **ship: join it into 0.12.7.** As a release only when the joined commit has Rust core green with the two speech rules, and a Compile check in which the PC's `npm test` really ran. With `v127-threads2` only `CHANGELOG.json` conflicts: keep both texts.
