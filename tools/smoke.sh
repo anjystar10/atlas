@@ -13,6 +13,14 @@ OUT=smoke-out
 mkdir -p "$OUT"
 APK=$(ls apk/*.apk | head -1)
 log() { echo "== $*" | tee -a "$OUT/steps.txt"; }
+bash tools/ci/only-emulator.sh || exit 2
+
+# What Atlas would download is fetched here, on this machine, before its network is cut: the "Hey Atlas" model, the very file the app asks for (HotwordFiles.kt) and checked the same way
+HOT=app/src/main/java/com/anjy/atlas/HotwordFiles.kt; hot() { sed -n "s/.*const val $1 = \"\(.*\)\".*/\1/p" $HOT; }
+VOSK=vosk-$(hot VERSION); rm -rf /tmp/vosk; mkdir -p /tmp/vosk
+if curl -sSfL --retry 4 --max-time 300 -o /tmp/vosk.zip "$(hot MODEL_URL)" && echo "$(hot MODEL_SHA256)  /tmp/vosk.zip" | sha256sum -c - > /dev/null; then
+  unzip -q /tmp/vosk.zip -d /tmp/vosk && log "hey atlas model fetched and checked"
+else log "hey atlas model could NOT be fetched, or it isn't the file the app expects"; fi
 
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 adb shell settings put global window_animation_scale 0
@@ -28,6 +36,8 @@ log "install $APK"
 if ! adb install -r -g "$APK" > "$OUT/install.txt" 2>&1; then
   cat "$OUT/install.txt"; log "INSTALL FAILED"; exit 2
 fi
+# Atlas never reaches the internet in here, whatever is pressed (its stand-in AI is on this phone's own 127.0.0.1): not his live project, not a real AI service
+bash tools/ci/offline-emulator.sh $PKG >> "$OUT/steps.txt" 2>&1 || { log "ATLAS COULD NOT BE CUT OFF: nothing was run"; exit 2; }
 adb logcat -c
 
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -199,28 +209,34 @@ adb logcat -d -s AtlasMind:V > "$OUT/orb-log.txt" 2>&1
 adb shell "ls -la /data/data/$PKG/files/" > "$OUT/files.txt" 2>&1
 if crashed; then log "CRASH in atlas on screen"; fi
 
-# Hey Atlas: switching it on downloads its model; then the presence service loads it and opens the microphone
-log "hey atlas model download"
+# Hey Atlas: its model is put where the app would have unpacked it, with the app's own mark; switched on, the presence service loads it and opens the microphone
+log "hey atlas model put in place"
+adb shell "rm -rf /data/local/tmp/vosk"; adb push /tmp/vosk/*/ /data/local/tmp/vosk > /dev/null 2>&1
+adb shell "D=/data/data/$PKG/files/$VOSK; rm -rf \$D && mkdir -p /data/data/$PKG/files && cp -r /data/local/tmp/vosk \$D && test -s \$D/am/final.mdl && printf %s '$(hot VERSION)' > \$D/.complete; chown -R $(owner):$(owner) /data/data/$PKG/files; restorecon -R /data/data/$PKG"
 launch me
 FOUND=0
 for i in 1 2 3 4 5 6 7 8; do if tap_desc '“Hey Atlas” (beta)'; then FOUND=1; break; fi; up; done
 log "hey atlas switch found: $FOUND"
 cp /tmp/ui.xml "$OUT/ui-hey-atlas.xml" 2>/dev/null
-sleep 4; shot hey-atlas-downloading
-for i in $(seq 1 100); do adb shell "test -f /data/data/$PKG/files/vosk-small-en-us-0.15/.complete" && break; sleep 3; done
-adb shell "test -f /data/data/$PKG/files/vosk-small-en-us-0.15/.complete" && log "hey atlas model ready" || log "hey atlas model NOT ready"
+sleep 4; shot hey-atlas-switched-on
+HEY=fail   # (until the engine is seen at work, below)
+adb shell "test -f /data/data/$PKG/files/$VOSK/.complete" && { log "hey atlas model ready"; [ "$FOUND" = 1 ] && HEY=ready; } || log "hey atlas model NOT ready"
 sleep 12; shot hey-atlas-on
-adb shell "ls -laR /data/data/$PKG/files/vosk-small-en-us-0.15/" > "$OUT/vosk-files.txt" 2>&1
+adb shell "ls -laR /data/data/$PKG/files/$VOSK/" > "$OUT/vosk-files.txt" 2>&1
 adb shell dumpsys activity services $PKG > "$OUT/services-hey-atlas.txt"
 adb shell dumpsys notification --noredact | grep -A12 "$PKG" > "$OUT/notifications-hey-atlas.txt"
 adb logcat -d | grep -E "AtlasHotword|AtlasPresence" > "$OUT/hotword-log.txt"
 if crashed; then log "CRASH in hey atlas"; fi
+# it was really loaded: it listens, or it got as far as the instruction this emulator can't translate
+if [ "$HEY" = ready ] && { grep -qi "listening" "$OUT/hotword-log.txt" || adb logcat -d -b crash | grep -q "(atlas-hotword)"; }; then HEY=pass; fi
+log "hey atlas engine tried: $HEY"
 if adb logcat -d -b crash | grep -q "(atlas-hotword)"; then
   log "EMULATOR LIMIT: the wake word engine (ARM code) hit an instruction this x86 emulator can't translate"
   sleep 15
   N=$(adb logcat -d -b crash | grep -c "Fatal signal.*(atlas-hotword)")
   adb shell "cat /data/data/$PKG/files/atlas-state.json" | grep -o '"wakeWord":[a-z]*' > "$OUT/wakeword-after-crash.txt"
-  log "wake word engine crashes: $N (it runs in its own process, which may not restart the microphone in the background, so it should stop at 1); setting now: $(cat "$OUT/wakeword-after-crash.txt")"
+  log "wake word engine crashes: $N (it runs in its own process; after the second Atlas leaves it off and says so: HotwordService.kt); setting now: $(cat "$OUT/wakeword-after-crash.txt")"
+  [ "$N" -le 2 ] || { log "it went on after the second crash"; HEY="crashing again and again"; }
   shot hey-atlas-after-guard
 fi
 if adb shell pidof $PKG >/dev/null; then log "main app still running after the wake word engine: yes"; else log "main app still running after the wake word engine: NO"; fi
@@ -243,4 +259,5 @@ adb logcat -d > "$OUT/logcat.txt"
 grep -E "AndroidRuntime|FATAL|$PKG|Atlas" "$OUT/logcat.txt" | head -600 > "$OUT/logcat-atlas.txt"
 if crashed; then log "RESULT: CRASHED"; exit 1; fi
 if [ "$CANARY" != pass ]; then log "RESULT: NO CRASHES, BUT THE SECRET CANARY FAILED (smoke-out/canary.txt)"; exit 1; fi
+if [ "$HEY" != pass ]; then log "RESULT: NO CRASHES, BUT HEY ATLAS WAS NOT TRIED ($HEY: its model wasn't ready, its switch wasn't found, its engine never started, or it wouldn't stop crashing)"; exit 1; fi
 log "RESULT: NO CRASHES"

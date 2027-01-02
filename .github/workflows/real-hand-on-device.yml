@@ -5,10 +5,15 @@ name: Real hand on device
 on:
   workflow_dispatch:
   push:
-    branches: ['v127-release*', 'fix-real-hand-phone', 'real-hand-phone-before', 'duet-real-hand-phone', 'duet-v127', 'duet-v130', 'duet-014', 'atlas-one*', 'self-settings']
+    branches: ['v127-release*', 'fix-real-hand-phone', 'real-hand-phone-before', 'duet-real-hand-phone', 'duet-v127', 'duet-v130', 'duet-014', 'atlas-one*', 'atlas-netguard*', 'self-settings']
     paths: ['.github/workflows/real-hand-on-device.yml', 'tools/hand-device.sh', 'app/src/**']
 permissions:
   contents: read
+# a newer push to the same branch replaces the runs of the older one (never on main or v08)
+concurrency:
+  group: real-hand-on-device-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/v08' }}
+
 jobs:
   files:
     strategy:

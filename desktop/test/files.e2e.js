@@ -3,6 +3,7 @@
 // (pdftotext, LibreOffice), the page is opened in Atlas's viewer, and the Library lists them.
 // Run under xvfb:  npx electron --no-sandbox test/files.e2e.js   (ATLAS_DOCS=<dir> keeps the files there for a look)
 'use strict';
+require('./offline.js');
 const { app } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os'), http = require('http');
 const { execFileSync } = require('child_process');

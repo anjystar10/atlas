@@ -2,6 +2,7 @@
 //   npx electron test/browser.e2e.js            the tools one by one
 // Exits 0 when every check passes.
 'use strict';
+if (!process.env.ATLAS_NET) require('./offline.js');   // (ATLAS_NET, by hand only: also one real page, example.com)
 const W = (x) => (x && typeof x === 'object' ? x.what : x);   // check() may say more than a sentence (money, everything it says)
 const { app } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os');
