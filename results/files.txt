@@ -1,0 +1,14 @@
+total 108
+drwxrwx--x 4 u0_a192 u0_a192 4096 2027-01-02 21:48 .
+drwx------ 7 u0_a192 u0_a192 4096 2027-01-02 21:44 ..
+-rw------- 1 u0_a192 u0_a192 4713 2027-01-02 21:48 atlas-state.json
+drwx------ 2 u0_a192 u0_a192 4096 2027-01-02 21:46 attachments
+-rw------- 1 u0_a192 u0_a192    2 2027-01-02 21:48 bots.json
+-rw------- 1 u0_a192 u0_a192 2104 2027-01-02 21:48 botx.json
+-rw------- 1 u0_a192 u0_a192 2103 2027-01-02 21:47 chat.json
+drwx------ 2 u0_a192 u0_a192 4096 2027-01-02 21:46 chats
+-rw------- 1 u0_a192 u0_a192   24 2027-01-02 21:47 profileInstalled
+-rw------- 1 u0_a192 u0_a192 4096 2027-01-02 21:44 reminders-rung.txt
+-rw------- 1 u0_a192 u0_a192  207 2027-01-02 21:48 state-notes.json
+-rw------- 1 u0_a192 u0_a192   62 2027-01-02 21:48 threads.json
+-rw------- 1 u0_a192 u0_a192   39 2027-01-02 21:48 triggers-state.json

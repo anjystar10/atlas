@@ -1,0 +1,160 @@
+screen 320x640
+== install apk/Atlas-latest.apk
+== first launch, empty state
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 3021
+WaitTime: 3031
+Complete
+== open atlas (dark)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 2389
+WaitTime: 2394
+Complete
+== open log (dark)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 2384
+WaitTime: 2392
+Complete
+== open me (dark)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 2658
+WaitTime: 2661
+Complete
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 2108
+WaitTime: 2112
+Complete
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1702
+WaitTime: 1707
+Complete
+== open atlas (light)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1605
+WaitTime: 1607
+Complete
+== open log (light)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 2270
+WaitTime: 2285
+Complete
+== open me (light)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1263
+WaitTime: 1266
+Complete
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1253
+WaitTime: 1256
+Complete
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1265
+WaitTime: 1267
+Complete
+== offline chat commands
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1251
+WaitTime: 1254
+Complete
+== gemini conversation with phone control (stand-in server)
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1181
+WaitTime: 1184
+Complete
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1290
+WaitTime: 1298
+Complete
+== phone control connected
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1384
+WaitTime: 1387
+Complete
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1345
+WaitTime: 1348
+Complete
+== assist panel
+Starting: Intent { cmp=com.anjy.atlas/.AssistActivity }
+== alarm
+Broadcasting: Intent { act=com.anjy.atlas.TICK flg=0x400000 cmp=com.anjy.atlas/.AlarmReceiver }
+Broadcast completed: result=0
+== lighter reminder came as a notification
+== alarm answered: doing it now
+== focus session ended
+alarm task status: done
+Broadcasting: Intent { act=android.intent.action.BOOT_COMPLETED flg=0x400000 cmp=com.anjy.atlas/.BootReceiver }
+Broadcast completed: result=0
+== atlas on screen and wake
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1329
+WaitTime: 1339
+Complete
+Starting service: Intent { act=com.anjy.atlas.WAKE cmp=com.anjy.atlas/.AvatarService }
+== hey atlas model download
+Starting: Intent { cmp=com.anjy.atlas/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.anjy.atlas/.MainActivity
+TotalTime: 1199
+WaitTime: 1202
+Complete
+== hey atlas switch found: 1
+== hey atlas model ready
+== EMULATOR LIMIT: the wake word engine (ARM code) hit an instruction this x86 emulator can't translate
+== wake word engine crashes: 2 (it runs in its own process, which may not restart the microphone in the background, so it should stop at 1); setting now: "wakeWord":true
+== main app still running after the wake word engine: yes
+== secret canary
+== secret canary: pass
+== RESULT: NO CRASHES
