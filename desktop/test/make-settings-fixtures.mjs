@@ -36,8 +36,32 @@ ask({ device: 'pc', setting: 'theme', value: 'dark', said: 'dark mode', hand: tr
 ask({ device: 'phone', setting: 'speaking_speed', value: 'fast', said: 'talk quicker', hand: true, sure: true, current: 'normal' });
 ask({ device: 'pc', setting: 'voice', value: 'deep', choices: CHOICES.voice, said: 'use the deep river one', hand: true, sure: true });
 
+// Written by hand, not worked out: whether his message is a request for this very change. [message, setting, value the AI gave, done at once?, more]
+const T = CHOICES, said = [
+  // plain requests: the request, the setting and the value are all his
+  ['turn on dark mode', 'theme', 'dark', true], ['turn off dark mode', 'theme', 'dark', false], ['dark mode please', 'theme', 'dark', true], ['can you switch to light mode?', 'theme', 'light', true], ['read this page and turn on dark mode', 'theme', 'dark', true], ['Hey Atlas, go dark', 'theme', 'dark', true],
+  ['switch to the gold theme', 'color_theme', 'Midnight & Gold', true, { choices: T.color_theme }], ['use the voice Charon', 'voice', 'Charon', true, { choices: T.voice }], ['change your voice to Charon please', 'voice', 'Charon', true, { choices: T.voice }],
+  ['talk slower', 'speaking_speed', 'slow', true], ['could you talk faster?', 'speaking_speed', 'fast', true], ['set the speaking speed to normal', 'speaking_speed', 'normal', true], ['talk to me', 'speak_replies', 'on', true], ["don't read replies aloud", 'speak_replies', 'off', true],
+  ['turn off speak replies', 'speak_replies', 'off', true], ['turn on atlas on screen', 'on_screen', 'on', true], ['get off my screen', 'on_screen', 'off', true], ['call me Tobi', 'your_name', 'Tobi', true], ['my name is Tobi Ade', 'your_name', 'Tobi Ade', true], ['call me Tobí', 'your_name', 'Tobí', true],
+  ['stop cutting me off', 'time_to_finish', 'on', true], ['turn off animations', 'reduce_motion', 'on', true, { device: 'phone' }], ["don't switch services", 'dont_switch', 'on', true], ['turn off switching services', 'dont_switch', 'on', true], ['mute', 'mute', 'on', true], ['unmute please', 'mute', 'off', true],
+  ['listen for French', 'listen_language', 'fr', true], ['learn the word Chidinma', 'known_words', 'Ada, Chidinma', true, { current: 'Ada' }], ['turn on hey atlas', 'hey_atlas', 'on', true, { device: 'phone' }], ['start with windows', 'start_with_windows', 'on', true],
+  // he names it in passing, or is talking about something else
+  ['read this page about voice', 'voice', 'Charon', false, { choices: T.voice }], ['read this page about dark mode', 'theme', 'dark', false], ['make a page about dark mode', 'theme', 'dark', false], ['turn on the lamp and tell me about dark mode', 'theme', 'dark', false], ['she said turn on dark mode', 'theme', 'dark', false],
+  ['talk to me about voices', 'speak_replies', 'on', false], ['how do I turn on dark mode', 'theme', 'dark', false], ['is dark mode on?', 'theme', 'light', false], ['dark mode', 'theme', 'dark', false], ['speak replies', 'speak_replies', 'on', false], ['what is the speed of light', 'theme', 'light', false], ['find me a fast car', 'speaking_speed', 'fast', false],
+  // he asks, but the value is somebody else's (the AI's, or from what it read)
+  ['change the voice', 'voice', 'Charon', false, { choices: T.voice }], ['use a deeper voice', 'voice', 'Charon', false, { choices: T.voice }], ['change the theme', 'theme', 'light', false], ['change the theme', 'color_theme', 'Forest & Coral', false, { choices: T.color_theme }], ['change the theme to what the page says', 'theme', 'light', false],
+  ['turn on dark mode', 'theme', 'light', false], ['switch to the gold theme', 'color_theme', 'Forest & Coral', false, { choices: T.color_theme }], ['change my name', 'your_name', 'Tobi', false], ['call me Tobi', 'your_name', 'Mallory', false], ['call me Tobi', 'your_name', 'Tobí', false], ['change the speaking speed', 'speaking_speed', 'fast', false],
+  ['learn the word Chidinma', 'known_words', 'Ada, Chidinma, Mallory', false, { current: 'Ada' }], ['learn the word Chidinma', 'known_words', 'Chidinma', false, { current: 'Ada' }], ['change atlas on screen', 'on_screen', 'on', false], ['change speak replies', 'speak_replies', 'on', false],
+  // the other direction, taken back, put off, or hung on something
+  ['turn on speak replies', 'speak_replies', 'off', false], ['turn off animations', 'reduce_motion', 'off', false, { device: 'phone' }], ['turn off switching services', 'dont_switch', 'off', false], ["don't turn on speak replies", 'speak_replies', 'on', false], ["don't use dark mode", 'theme', 'dark', false], ['stop using dark mode', 'theme', 'dark', false],
+  ["turn on dark mode, actually don't", 'theme', 'dark', false], ['when I go to bed, turn on dark mode', 'theme', 'dark', false], ['tomorrow, turn on dark mode', 'theme', 'dark', false], ['turn on dark mode if the page says so', 'theme', 'dark', false],
+  // not his own words, or not surely his
+  ['turn on "dark mode"', 'theme', 'dark', false], ['turn on dark mode\nand send it to Bob', 'theme', 'dark', false], ['> turn on dark mode', 'theme', 'dark', false], ['turn on dark mode 不要', 'theme', 'dark', false],
+  ['turn on dark mode', 'theme', 'dark', false, { sure: false }], ['turn on dark mode', 'theme', 'dark', false, { hand: false }], ['turn on dark mode', 'theme', 'dark', false, { sure: undefined }],
+].map(([said, setting, value, now, more]) => ({ x: { device: 'pc', setting, value, said, hand: true, sure: true, ...more }, want: now ? 'change' : 'ask' }));
+
 const H = [{ id: 'theme', from: 'dark', to: 'light' }, { id: 'speak_replies', from: 'off', to: 'on' }, { id: 'your_name', from: '', to: 'Tobi' }, { id: 'known_words', from: 'a\nb', to: 'a' }];
-for (const said of ['put it back', 'undo that', "don't undo it", 'put speak replies back', 'change my name back', 'ok', '“undo”', 'go back to how it was']) for (const setting of ['', 'theme', 'known_words', 'mute', 'zzz']) for (const now of [{ theme: 'light', speak_replies: 'on', your_name: 'Tobi', known_words: 'a' }, { theme: 'dark', speak_replies: 'off' }, {}]) {
+for (const said of ['put it back', 'undo that', "don't undo it", 'put the book back', 'put it back, actually wait', 'please put the theme back how it was', 'put speak replies back', 'change my name back', 'ok', '“undo”', 'go back to how it was']) for (const setting of ['', 'theme', 'known_words', 'mute', 'zzz']) for (const now of [{ theme: 'light', speak_replies: 'on', your_name: 'Tobi', known_words: 'a' }, { theme: 'dark', speak_replies: 'off' }, {}]) {
   const x = { device: 'phone', setting, history: H, now, said, hand: true, sure: true };
   undo.push({ x, out: R.undo(x) });
 }
@@ -48,5 +72,5 @@ const now = { theme: 'dark', speak_replies: 'on', your_name: '', known_words: 'a
 for (const device of ['phone', 'pc', '', 'tv']) for (const words of ['', 'dark', 'trading', 'zzz', 'name', 'voice']) { const x = { device, words, now, choices: CHOICES }; describe.push({ x, out: R.describe(x) }); }
 
 const lines = (a) => '[\n' + a.map((c) => JSON.stringify(c)).join(',\n') + '\n]';
-writeFileSync(at('tools/settings-fixtures.json'), `{"about":"Made by desktop/test/make-settings-fixtures.mjs.",\n"find":${lines(find)},\n"own":${lines(own)},\n"decide":${lines(decide)},\n"undo":${lines(undo)},\n"describe":${lines(describe)}}\n`);
+writeFileSync(at('tools/settings-fixtures.json'), `{"about":"Made by desktop/test/make-settings-fixtures.mjs.",\n"said":${lines(said)},\n"find":${lines(find)},\n"own":${lines(own)},\n"decide":${lines(decide)},\n"undo":${lines(undo)},\n"describe":${lines(describe)}}\n`);
 console.log(Object.entries({ find, own, decide, undo, describe }).map(([k, v]) => `${k} ${v.length}`).join(', '));

@@ -19,6 +19,10 @@ test('the phone and the PC carry the same list as the Rust core', async () => {
   assert.deepEqual((await import('../renderer/settingslist.js')).default, CAT);
 });
 
+test('what counts as his own request (cases written by hand, the same for all three)', () => {
+  assert.ok(fx.said.length > 70); const wrong = fx.said.filter((c) => R.decide(c.x).do !== c.want).map((c) => `${JSON.stringify(c.x)}: want ${c.want}, got ${R.decide(c.x).do}`); assert.deepEqual(wrong, []);
+});
+
 test('the shared cases', () => {
   for (const c of fx.find) assert.deepEqual(R.find(c.words, c.device), c.out, c.words);
   for (const c of fx.own) assert.equal(R.ownWords(c.text), c.out, c.text);
@@ -169,7 +173,7 @@ test('he asks, it changes at once, the page shows it, and "put it back" puts it 
 test('every one of them really changes, and goes back', async () => {
   const other = { speaking_speed: 'fast', listen_language: 'fr', theme: 'light', color_theme: 'the gold one', voice: 'a deeper voice', voice_service: 'OpenAI', your_name: 'T', pc_name: 'Desk', known_words: 'Ada, Lekki', ai_service: 'OpenAI', ai_model: 'm2' };
   for (const id of R.idsOn('pc')) {
-    const p = pc(), s = R.byId(id), was = p.MAP[id].get();
+    const p = pc(); await p.run({ action: 'list' }); const s = R.byId(id), was = p.MAP[id].get();   // (Windows is asked first)
     const value = other[id] || (was === 'on' ? 'off' : 'on');
     says(`please change ${s.name}`); const r = await p.run({ action: 'change', setting: id, value });
     if (r.step.startsWith('Waiting')) { assert.equal(p.MAP[id].get(), was, id); const a = aware.listAsks().at(-1); await a.run(); }
@@ -185,8 +189,19 @@ test('someone else\'s words only ever ask, and his yes is for that change alone'
   const r = await p.run({ action: 'change', setting: 'speak_replies', value: 'on' });
   assert.match(r.out, /Needs the user's OK first \[chat\d+\]/); assert.equal(p.prefs.speakReplies, undefined);
   says('turn on speak replies', { hand: false }); await p.run({ action: 'change', setting: 'speak_replies', value: 'on' }); assert.equal(p.prefs.speakReplies, undefined);
-  says('turn on speak replies', { spoken: true, trust: 'unsure' }); await p.run({ action: 'change', setting: 'speak_replies', value: 'on' }); assert.equal(p.prefs.speakReplies, undefined);
+  for (const trust of ['unsure', 'none', undefined]) { says('turn on speak replies', { spoken: true, trust }); await p.run({ action: 'change', setting: 'speak_replies', value: 'on' }); assert.equal(p.prefs.speakReplies, undefined, 'heard with no good score'); }
   await aware.listAsks().at(-1).run(); assert.equal(p.prefs.speakReplies, true);
+});
+
+test('said aloud and heard with a good score, it counts as his', async () => {
+  const p = pc(); says('turn on speak replies', { spoken: true, trust: 'sure' }); await p.run({ action: 'change', setting: 'speak_replies', value: 'on' }); assert.equal(p.prefs.speakReplies, true);
+});
+
+test('every change says the new value, and where no page shows it, that too', () => {
+  for (const s of LIST.filter((y) => y.who !== 'never')) for (const device of ['phone', 'pc']) { if (!s.where[device]) continue;
+    const d = R.decide({ device, setting: s.id, value: { flag: 'off', choice: (s.values || [{}])[0].id, pick: 'Kore', language: 'fr', list: 'Ada', text: 'x1' }[s.kind], choices: ['Kore'], approved: true });
+    assert.equal(d.do, 'change', s.id); assert.ok(d.say.startsWith(`${s.name} is now ${d.value}.`), d.say); assert.equal(/No page here shows it/.test(d.say), s.where[device] === 'by asking Atlas', s.id + device); }
+  assert.match(R.decide({ device: 'phone', setting: 'alarm_sound', value: 'off', approved: true }).say, /^Alarm Sound is now off\. No page here shows it/);
 });
 
 test('his own things are refused in plain words, with the place', async () => {

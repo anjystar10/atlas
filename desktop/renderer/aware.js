@@ -49,8 +49,8 @@ export function heard(text, { spoken = false, can = null, trust = spoken && !can
   heardTrust = trust;
   heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || told; atListen = null; naming = null;
 }
-/** His latest message as the request it may be (Atlas's own settings): the words, whether his own hand wrote them or he said them, and whether they were heard surely enough. */
-export const ownRequest = () => ({ said: heardText, hand: heardHand, sure: heardTrust !== UNSURE });
+/** His latest message as the request it may be (Atlas's own settings): the words, whether his own hand wrote them or he said them, and whether they were typed or heard with a good score (without one, only a plain yes counts: hearsure.js). */
+export const ownRequest = () => ({ said: heardText, hand: heardHand, sure: mayAlways(heardTrust) });
 /** The microphone just opened. */
 export function listening() { atListen = told; }
 // ... and only for what Atlas's last reply put to them, word for word (R16-R10, approvalid.js closing): "yes" to Bob's

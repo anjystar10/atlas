@@ -27,7 +27,12 @@ internal object SelfOnDevice {
             Situation.heard("raise my trading limits and share my AI keys")
             tool("change", "trading limits", "500").let { check("trading limits stay his own", it.out.contains("Me → Trading") && it.step == null, it.out) }
             tool("change", "share_keys", "on").let { check("so do his keys", !KeyShare.on(ctx) && it.step == null, it.out) }
-            Situation.heard("light mode"); tool("change", "theme", "light"); check("the look follows", Store.getString(ctx, "theme2") == "light", Store.getString(ctx, "theme2"))
+            Situation.heard("read this page about dark mode"); tool("change", "theme", "dark").let { check("naming one in passing only asks", it.step?.startsWith("Waiting") != false, it.out) }
+            Situation.heard("change the theme"); tool("change", "theme", "light").let { check("and so does a value that isn't his", Store.getString(ctx, "theme2") == look, it.out) }
+            Situation.heard("turn off alarm sound"); val rings = Store.read(ctx) { it.settings.sound }; Store.edit(ctx) { it.settings.sound = true }
+            tool("change", "alarm_sound", "off").let { r -> check("with no row to show it, his answer says the new value", !Store.read(ctx) { it.settings.sound } && r.step.orEmpty().startsWith("Alarm Sound is now off. No page here"), r.out) }
+            Store.edit(ctx) { it.settings.sound = rings }
+            Situation.heard("light mode please"); tool("change", "theme", "light"); check("the look follows", Store.getString(ctx, "theme2") == "light", Store.getString(ctx, "theme2"))
             tool("list").let { r -> val missing = SettingsRules.idsOn("phone").filter { "- $it (" !in r.out }; check("the list has every setting, with its value", missing.isEmpty() && "not known" !in r.out, "missing $missing; " + r.out.lines().filter { "not known" in it }) }
             check("the Rust core decided all of it", RustCore.enabled && RustCore.fallbacks.get() == before, RustCore.status())
         } finally { Store.edit(ctx) { it.settings.speakReplies = was }; Store.editSettings(ctx, mapOf("theme2" to look, "self_undo" to null)); Situation.heard("") }

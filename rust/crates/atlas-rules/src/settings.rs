@@ -147,7 +147,7 @@ fn ranked(words: &str, device: &str) -> Vec<(usize, &'static Value)> {
         .map(|s| (score(s, &said), s))
         .filter(|(n, _)| *n > 0)
         .collect();
-    hits.sort_by(|a, b| b.0.cmp(&a.0)); // (stable: equal ones stay in the list's order)
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0)); // (stable: equal ones stay in the list's order)
     hits
 }
 
@@ -327,7 +327,7 @@ fn shown(s: &Value, v: &str) -> String {
     if text(s, "kind") == "list" { v.replace('\n', ", ") } else { v.to_owned() }
 }
 
-fn answer(act: &str, s: Option<&Value>, value: &str, why: &str, place: &str, say: String) -> Value {
+fn answer(act: &str, s: Option<&Value>, value: &str, why: &str, place: &str, say: &str) -> Value {
     json!({ "do": act, "id": s.map_or("", |s| text(s, "id")), "value": value, "why": why, "where": place, "say": say })
 }
 
@@ -339,7 +339,7 @@ fn refuse(s: &Value, why: &str, device: &str) -> Value {
         _ if place == "nowhere yet" => format!("I can't change {name}, and there's no page for it yet."),
         _ => format!("I can't change {name} myself. You can, by hand: {place}."),
     };
-    answer("refuse", Some(s), "", why, place, say)
+    answer("refuse", Some(s), "", why, place, &say)
 }
 
 /// Whether Atlas may ever change it here; if not, the refusal. Anything but a clear "free" or "ask" is a no.
@@ -371,7 +371,7 @@ fn done(s: &Value, v: &str) -> String {
 pub fn decide(x: &Value) -> Value {
     let device = text(x, "device");
     let Some(s) = resolve(text(x, "setting")) else {
-        let say = "There's no setting called that, so nothing was changed.".to_owned();
+        let say = "There's no setting called that, so nothing was changed.";
         return answer("refuse", None, "", "unknown", "", say);
     };
     if let Some(no) = barred(s, device) {
@@ -381,11 +381,11 @@ pub fn decide(x: &Value) -> Value {
     let choices: Vec<String> = strs(&x["choices"]).map(str::to_owned).collect();
     let Some(v) = normal(s, text(x, "value"), &choices) else {
         let say = format!("{} can be: {}.", text(s, "name"), allowed(s, &choices));
-        return answer("bad", Some(s), "", "value", place, say);
+        return answer("bad", Some(s), "", "value", place, &say);
     };
     if x["current"].as_str() == Some(v.as_str()) {
         let say = format!("{} is already {}.", text(s, "name"), shown(s, &v));
-        return answer("same", Some(s), &v, "", place, say);
+        return answer("same", Some(s), &v, "", place, &say);
     }
     let why = if x["approved"] == true {
         ""
@@ -395,15 +395,15 @@ pub fn decide(x: &Value) -> Value {
         "hand"
     } else if x["sure"] != true {
         "unsure"
-    } else if asked_for(s, &v, &own_words(text(x, "said"))) || !v.is_empty() {
+    } else if asked_for(s, &v, &own_words(text(x, "said"))) {
         ""
     } else {
         "words"
     };
     if why.is_empty() {
-        return answer("change", Some(s), &v, "", place, done(s, &v));
+        return answer("change", Some(s), &v, "", place, &done(s, &v));
     }
-    answer("ask", Some(s), &v, why, place, wish(s, &v))
+    answer("ask", Some(s), &v, why, place, &wish(s, &v))
 }
 
 /// Decides "put it back".
@@ -426,7 +426,7 @@ pub fn undo(x: &Value) -> Value {
     };
     let found = entry.and_then(|e| resolve(text(e, "id")).map(|s| (e, s)));
     let Some((e, s)) = found else {
-        return answer("refuse", None, "", "nothing", "", "There's no change of mine to put back.".to_owned());
+        return answer("refuse", None, "", "nothing", "", "There's no change of mine to put back.");
     };
     if let Some(no) = barred(s, device) {
         return no;
@@ -435,7 +435,7 @@ pub fn undo(x: &Value) -> Value {
     let v = text(e, "from");
     let now = x["now"][text(s, "id")].as_str();
     if now == Some(v) {
-        return answer("same", Some(s), v, "", place, format!("{} is already back as it was.", text(s, "name")));
+        return answer("same", Some(s), v, "", place, &format!("{} is already back as it was.", text(s, "name")));
     }
     let why = if x["approved"] == true {
         ""
@@ -451,9 +451,9 @@ pub fn undo(x: &Value) -> Value {
         ""
     };
     if why.is_empty() {
-        return answer("change", Some(s), v, "", place, done(s, v));
+        return answer("change", Some(s), v, "", place, &done(s, v));
     }
-    answer("ask", Some(s), v, why, place, wish(s, v))
+    answer("ask", Some(s), v, why, place, &wish(s, v))
 }
 
 /// The settings with their values now, for the AI. `x`: `{device, now, choices, words}`; `now` maps ids to values,

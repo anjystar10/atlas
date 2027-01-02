@@ -11,8 +11,9 @@ message** and decides:
 
 1. Is this setting on the list? If not: no.
 2. Is it one of his own things (money, keys, approvals, linking, erasing…)? Then no, even if he says yes, and Atlas says where he can do it.
-3. Does his own message really ask for it? It must name the setting (or the value, "light"), be written by his hand or clearly heard, and
-   not be a question, a quote, something pasted, or the opposite. Then it's done at once.
+3. Is his own message really a request for this very change? One part of it must ask for a change, name the setting **and** hold the new
+   value or direction ("on", "slower", "the gold theme"), with no word left over. "Read this page about voice" names Voice, but asks for
+   something else, so nothing changes. It must be written by his hand, or heard with a good score. Then it's done at once.
 4. Anything else waits for his yes, asked the way Atlas always asks.
 
 "Put it back" returns the last change, or the one he names. The last ten are kept, also after a restart.
@@ -112,18 +113,21 @@ settings in either app isn't on the list. Without a class it counts as never.
 
 ## Where "his own words" isn't strong enough
 
-- When he does ask about a setting, a page Atlas read in the same turn could still sway the **value** ("change the voice": to which?). Only
-  free settings are open to that; he is told what changed and can put it back.
-- A single everyday word can name a setting ("voice", "speed", "orb"). "Read this page about voice" names Voice. Same limit, same way back.
+- **The value is never taken from anywhere but his message**, so a page read in the same turn can't choose it. "Use a deeper voice" waits for
+  his yes, because the voice's name is the AI's choice, not his.
+- The rules are strict on purpose: a request worded in a way they don't know, or in another language, waits for his yes.
+- "Put it back" is the one change whose value isn't in his message: it comes from Atlas's own note of what was there before.
 - His own message counts until his next one, as for approvals. So one request can cover several changes of the thing it names.
-- Speech with no score (Gemini, some phones) counts as heard. Somebody else talking to the microphone counts as him, as everywhere in Atlas.
+- **Spoken requests with no score wait for his yes.** His laptop's hearing and Gemini give none, so with those nearly every spoken change
+  asks once. This is the rule approvals already have (`HearSure`), where only a plain "yes" counts without a score.
+- Somebody else talking to the microphone counts as him, as everywhere in Atlas.
 - A program that runs as him can change Atlas's files directly, as the own-hand notes say.
 
 ## For a search page later (pictures first, his pick)
 
 `settings.find` already ranks settings for what he types ("dar" finds Light or Dark) on either device. A page would still need: an anchor per
 row on Me to open at, the section titles as a field of their own, and short help texts for his own things (they have only name and place).
-The phone has no row for Alarm Sound, and no page at all shows reminder timing (quiet hours, follow-ups).
+The phone has no row for Alarm Sound (Atlas's answer gives the new value and says no page shows it), and no page at all shows reminder timing (quiet hours, follow-ups).
 
 ## Proof
 

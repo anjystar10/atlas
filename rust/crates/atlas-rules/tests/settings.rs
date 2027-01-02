@@ -10,6 +10,18 @@ use atlas_rules::settings;
 use common::{Report, cases, fixture};
 use serde_json::{Value, json};
 
+/// Written by hand: whether his message is a request for this very change.
+#[test]
+fn what_counts_as_his_own_request() {
+    let fx = fixture("settings-fixtures.json");
+    let mut r = Report::default();
+    for c in cases(&fx, "said") {
+        r.eq(&c["x"].to_string(), &c["want"], &settings::decide(&c["x"])["do"]);
+    }
+    assert!(r.total > 70);
+    r.done("his own request");
+}
+
 #[test]
 fn the_shared_cases() {
     let fx = fixture("settings-fixtures.json");
