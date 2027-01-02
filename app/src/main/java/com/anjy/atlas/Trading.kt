@@ -679,7 +679,7 @@ object Trading {
             return "Not sure it went through: ${e.message} The order was sent, so it may have been placed. ${v.summary}\nDon't send it again: check trade_account (open orders and positions) first.${if (a.optString("mode") == "live") " This was a LIVE order with real money." else ""}"
         }
         val saved = counted()
-        audit(ctx, a.optString("name"), a.optString("mode"), if (o.optBoolean("closing")) "close" else "order", o, "sent", id, notes.joinToString("; ").ifEmpty { if (v.coveredByPlan) "inside the confirmed plan" else if (v.coveredByLimits) "inside your pre-approved LIVE limits" else "" })
+        audit(ctx, a.optString("name"), a.optString("mode"), if (o.optBoolean("closing")) "close" else "order", o, "sent", id, notes.joinToString("; ").ifEmpty { if (v.needsApproval) "" else if (v.coveredByPlan) "inside the confirmed plan" else if (v.coveredByLimits) "inside your pre-approved LIVE limits" else "" })
         TradingNotify.sent(ctx, a.optString("mode") == "live", v.summary)
         return "Sent. ${v.summary}\nOrder id: $id${if (notes.isNotEmpty()) "\n" + notes.joinToString("\n") else ""}\n${if (a.optString("mode") == "live") "This was a LIVE order with real money." else "PAPER: no real money."} Check fills with trade_account.${if (saved) "" else "\nToday's count couldn't be saved, so it only holds until Atlas closes."}"
     }
@@ -773,7 +773,7 @@ object Trading {
             val n = s.v.order!!
             val frozen = JSONObject().put("symbol", n.optString("symbol")).put("side", n.optString("side")).put("type", n.optString("type")).put("qty", n.optString("qty"))
                 .put("limit", n.opt("price")).put("stop", n.opt("stop")).put("stopLoss", n.opt("stopLoss")).put("takeProfit", n.opt("takeProfit"))
-            return Res(need = s.v.summary, ticket = ticketFor("order", a, frozen), title = "Place This LIVE Order?", button = "Place Order")
+            return Res(need = s.v.summary, ticket = ticketFor("order", a, frozen), title = if (a.optString("mode") == "live") "Place This LIVE Order?" else "Place This PAPER Order?", button = "Place Order")
         }
         return Res(send(ctx, a, s.v, s, null))
     }
@@ -797,7 +797,7 @@ object Trading {
         val s = assess(ctx, a, co)
         if (prepare && !(s.v.ok && s.v.needsApproval)) return Res(out = "ok")
         if (!s.v.ok) return refused(ctx, a, co, s.v)
-        if (s.v.needsApproval) return Res(need = s.v.summary, ticket = ticketFor("close", a, co), title = "Close This LIVE Position?", button = "Close It")
+        if (s.v.needsApproval) return Res(need = s.v.summary, ticket = ticketFor("close", a, co), title = if (a.optString("mode") == "live") "Close This LIVE Position?" else "Close This PAPER Position?", button = "Close It")
         return Res(send(ctx, a, s.v, s, co.optString("closeContract").ifEmpty { null }))
     }
 

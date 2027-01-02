@@ -120,7 +120,7 @@ class RustCoreTest {
         val cases = list(tf, "cases") + list(fixture("trade-number-fixtures.json"), "cases")   // and the absurd numbers (R26)
         for (c in cases) {
             val plan = c.optJSONObject("plan")
-            val r = TradeRules.check(c.getJSONObject("order"), c.getJSONObject("inst"), c.getJSONObject("market"), c.getJSONObject("account"), c.getJSONObject("state"), plan)
+            val r = TradeRules.checkRust(c.getJSONObject("order"), c.getJSONObject("inst"), c.getJSONObject("market"), c.getJSONObject("account"), c.getJSONObject("state"), plan)!!
             val k = TradeRules.checkKt(c.getJSONObject("order"), c.getJSONObject("inst"), c.getJSONObject("market"), c.getJSONObject("account"), c.getJSONObject("state"), plan)
             val e = c.getJSONObject("expect"); val name = c.getString("name")
             if (r.ok != e.getBoolean("ok")) diffs += "fixture $name: ok ${r.ok}"
@@ -136,6 +136,34 @@ class RustCoreTest {
             if (r != TradeRules.stopFromOtherKt(c.getJSONObject("state"), c.optJSONObject("rec"))) diffs += "stopFromOther ${c.optString("name")}: $r"
         }
         differences("trade", diffs, cases.size)
+    }
+
+    /** Both are asked for every order now, so a difference that isn't one would ask him for nothing: made-up orders, LIVE and not, covered and not. */
+    @Test
+    fun noOrderGetsAQuestionBecauseTheCopiesWriteTheSameThingDifferently() {
+        val r = java.util.Random(20270102); fun <T> pick(vararg x: T): T = x[r.nextInt(x.size)]
+        RustCore.differed.set(0); var went = 0; var asked = 0
+        repeat(4000) {
+            val futures = r.nextInt(3) == 0; val sym = if (futures) "NQZ6" else "BTCUSDT"
+            val price = (if (futures) pick(21000.25, 4999.75) else pick(0.00001234, 0.37, 1.0, 61.5, 2999.99, 67000.1)) * (1 + r.nextInt(100) / 1000.0)
+            val order = JSONObject().put("symbol", sym).put("side", pick("buy", "sell")).put("type", pick("market", "limit", "stop"))
+            if (futures) order.put("qty", 1 + r.nextInt(2)) else if (r.nextBoolean()) order.put("notional", 6 + r.nextInt(5000) / 100.0) else order.put("qty", (6 + r.nextInt(5000) / 100.0) / price)
+            if (order.getString("type") == "limit") order.put("limit", price * pick(0.99, 1.0, 1.013)); if (order.getString("type") == "stop") order.put("stop", price * pick(0.99, 1.013))
+            val buy = order.getString("side") == "buy"
+            if (futures || r.nextBoolean()) order.put("stopLoss", price * (if (buy) pick(0.9, 0.97) else pick(1.03, 1.1))); if (r.nextBoolean()) order.put("takeProfit", price * (if (buy) 1.2 else 0.8))
+            val inst = JSONObject().put("symbol", sym).put("futures", futures).put("tickSize", if (futures) "0.25" else pick("0.00000001", "5e-10", if (price > 1) "0.01" else "0.00000001"))
+                .put("qtyStep", if (price > 100) "0.000001" else pick("0.000001", "0.1", "1")).put("minQty", "0").put("minNotional", pick("0", "5"))
+            if (futures) inst.put("pointValue", 20)
+            val limits = JSONObject().put("maxOrderUsd", 50).put("maxContracts", 2).put("maxDailyLossUsd", 200000).put("maxOrdersPerDay", 3).put("maxOpenPositions", 2).put("allowDerivatives", true)
+            val account = JSONObject().put("id", "a").put("name", "X").put("mode", pick("live", "live", "paper")).put("limits", limits)
+            fun cover() = JSONObject().put("accountId", "a").put("confirmed", true).put("enabled", true).put("symbols", org.json.JSONArray(listOf("BTC", "NQ"))).put("maxOrders", 2).put("used", r.nextInt(3)).put("maxOrderUsd", pick(20, 50)).put("maxContracts", 2).put("maxDailyLossUsd", 150000).put("expiresAt", 2000)
+            val state = JSONObject().put("now", pick(1000, 1000, 3000)).put("dayStartEquity", 1000.5).put("equity", pick(1000.5, 990.07, 1003.0)).put("ordersToday", r.nextInt(4)).put("openSymbols", org.json.JSONArray()).put("minuteOfDay", 600).put("isoDay", 2)
+            if (r.nextInt(3) > 0) state.put("standing", cover())
+            val v = TradeRules.check(order, inst, JSONObject().put("bid", price * 0.9999).put("ask", price).put("last", price), account, state, if (r.nextInt(3) > 0) cover() else null)
+            if (v.ok) { if (v.needsApproval) asked++ else went++ }
+            assertEquals("they differ on $order $inst $account $state", 0, RustCore.differed.get())
+        }
+        assertTrue("$went went, $asked asked: too few to say anything", went > 300 && asked > 300)
     }
 
     @Test
