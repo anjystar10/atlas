@@ -1191,7 +1191,7 @@ function showFocus() {
 brain.ui.confirm = (title, detail, yes) => sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true });
 trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
 brain.ui.startFocus = startFocus; brain.ui.words = showWords;
-brain.ui.reached = SEEN.reached; aware.use({ say: (t) => toast(t, 7000) });
+brain.ui.reached = SEEN.reached;
 brain.ui.asks = (m) => { HUD.showAsk(); SEEN.asksNow(m, { still: () => db.chat[db.chat.length - 1] === m, placed: () => { followUntil = 0; } }); };
 brain.ui.settingsText = () => {
   const on = (b) => (b ? 'on' : 'off'); const eng = voice.engine();

@@ -45,26 +45,28 @@ app.whenReady().then(async () => {
   const close = () => js("(() => { const t = document.querySelector('#hudterm'); if (!t.hidden) t.querySelector('[data-k=text]').click(); })(), 0"), lastText = () => js('S.db.chat.at(-1).text');
   const read = async (box) => { for (let i = 0; i < 200; i++) { const more = await js(`(() => { const o = document.querySelector('${box}'); o.scrollTop += 50; return o.scrollHeight - o.scrollTop - o.clientHeight; })()`); await sleep(160); if (more < 2) break; } await sleep(300); };
   const WHY = /never reached them/;
+  // what lies over the last message, for when a yes that should count doesn't
+  const over = () => js("[...document.querySelectorAll('[data-mid=\"' + S.db.chat.at(-1).id + '\"]')].map((el) => { const r = el.getBoundingClientRect(), c = {}; for (let y = r.top + 1; y < r.bottom; y += 4) { const t = document.elementFromPoint((r.left + r.right) / 2, y), k = !t ? 'outside' : el.contains(t) ? 'itself' : t.tagName + '.' + t.className + '#' + t.id; c[k] = (c[k] || 0) + 1; } return c; })");
 
   // 1. the window isn't there to be seen
   for (const [how, away] of [['hidden', () => w.hide()], ['minimised', () => w.minimize()]]) {
     await close(); away(); await sleep(700); await ask(); const got = await spoken(); check(`${how}: a yes counts for nothing`, got === 0, got);
     if (how === 'minimised') w.restore(); await front(); await sleep(700);
-    const now = await spoken(); check(`${how}, then in front of him, asked again: a spoken yes counts`, now === 1, { now, told });
+    const now = await spoken(); check(`${how}, then in front of him, asked again: a spoken yes counts`, now === 1, { now, over: await over(), told });
   }
   // 2. a long request, the terminal closed
   await close(); await sleep(300); const before = (await hud()).keyboard; await ask(LETTER); let s = await hud();
   check('the HUD opens its terminal at the request, at its beginning', s.open && s.begins && s.more > 20, s); check('and leaves the keyboard where it was', s.keyboard === before, [before, s.keyboard]);
   let got = await spoken(); check('only its beginning was in view: a spoken yes counts for nothing', got === 0, got); check('Atlas is told why', WHY.test(told), told); check('and it is shown again', /Waiting for your OK:\*\* Send letter/.test(await lastText()), await lastText());
   await sleep(600); got = await typed('#termin'); check('the same for a typed one', got === 0, got);
-  await js("document.querySelector('#termout').scrollTop -= 0, 0"); await read('#termout'); got = await typed('#termin'); check('read by scrolling to its end: his typed yes counts', got === 1, { got, told });
-  await close(); await ask(LETTER); await read('#termout'); got = await spoken(); check('and so does a spoken one', got === 1, { got, told });
+  await js("document.querySelector('#termout').scrollTop -= 0, 0"); await read('#termout'); got = await typed('#termin'); check('read by scrolling to its end: his typed yes counts', got === 1, { got, over: await over(), told });
+  await close(); await ask(LETTER); await read('#termout'); got = await spoken(); check('and so does a spoken one', got === 1, { got, over: await over(), told });
   await close(); await ask(LETTER, close); await close(); got = await spoken(); check('he closed the terminal: the one line under the Mind is not enough', got === 0, got);
-  await close(); await ask(); s = await hud(); check('a short one is whole in the terminal', s.open && s.begins, s); got = await typed('#termin'); check('and his typed yes counts at once', got === 1, { got, told });
+  await close(); await ask(); s = await hud(); check('a short one is whole in the terminal', s.open && s.begins, s); got = await typed('#termin'); check('and his typed yes counts at once', got === 1, { got, over: await over(), told });
   // 3. the normal window
   await js("document.querySelector('[data-k=classic]').click(), 0"); await sleep(900); await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(600);
   await ask(LETTER.split('\n').flatMap((l) => [l, l]).join('\n').slice(0, 590)); got = await typed('#ask'); const fits = await js("(() => { const p = document.querySelector('#page'); return p.scrollHeight - p.clientHeight; })()");
-  if (got === 0) { await read('#page'); got = await typed('#ask'); } check('the normal window: seen whole, his typed yes counts', got === 1, { got, told, fits });
+  if (got === 0) { await read('#page'); got = await typed('#ask'); } check('the normal window: seen whole, his typed yes counts', got === 1, { got, over: await over(), told, fits });
   await ask(LETTER); await js("document.querySelector('.nav[data-tab=home]').click(), 0"); await sleep(400); await ask(LETTER); got = await spoken(); check('on another page than the chat: a yes counts for nothing', got === 0, got);
   if (bad.length) throw new Error(bad.length + ' wrong: ' + bad.join(' | ')); console.log(`ok: a yes counts only for what he saw (scale ${f})`); app.exit(0);
 }).catch(bye);

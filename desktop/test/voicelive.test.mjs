@@ -281,7 +281,7 @@ test('in the chat is not enough: with nothing of it in view, a yes counts only o
     for (const spoken of [false, true]) {
       assert.equal((await after({ spoken, then: () => sim.pass(200_000) })).sent, 1, 'heard to its end');
       brought.length = 0; const cut = await after({ spoken, then: async () => { await sim.pass(3000); voice.hush(); } }); assert.equal(cut.sent, 0, 'the voice was cut short');
-      assert.match(cut.why, /Waiting for your OK:\*\* Send the letter/, 'it is asked again'); assert.equal(brought.length, 2, 'and brought into view again');
+      assert.match(cut.why, /^You haven't seen or heard all of that request yet/, 'he is told why, in words the app chose'); assert.match(cut.why, /Waiting for your OK:\*\* Send the letter/, 'it is asked again'); assert.equal(brought.length, 2, 'and brought into view again');
       assert.equal((await after({ spoken, aloud: false })).sent, 0, 'muted: nothing was said');
       assert.equal((await after({ spoken, detail: 'Pay at https://example.com/bill', then: () => sim.pass(60_000) })).sent, 0, 'the voice says "a link", not which');
     }
