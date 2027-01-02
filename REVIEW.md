@@ -5894,6 +5894,90 @@ Verdict: **nothing of mine holds the phone or today's PC app back any more.** St
 Open at `d2def762`: 2 (ONE-R7 medium, ONE-R8 low). No REVIEWED line while ONE-R7 is open. **R10-R15 stays open.**
 Verdict: **merge it. It is good to build on, with stand-in data only.** It changes nothing on the phone or in today's PC app.
 
+### Fourth pass, `atlas-one` at `fe56aed1382f525f7b1b962d8bc65644a081764e`, 2027-01-02 (the joins and the builder's own commits since `111c97c8`)
+
+Read: what was decided by hand in all six merges, `90a64e78`, `4df019cc`, `89d23179`, `eb67685c`, `8abd3a65`, and how each fact reaches `yes.rs` on the phone. The joined branches were reviewed before and weren't read again. By reading and CI only; I ran nothing.
+
+**CI, looked up by me, green on this commit:** Compile check 53277233030, Rust core 53277232935, Rust rules on the PC 53277232988, Real hand 53277232952, Files on device 53277284925 (Android 13 and 14), Voice engines 53277232936, atlas-win 53277232927, Desktop integrations 53277232987, APK measure 53277233039. Real hand on device didn't run on it; it is green on `8abd3a65` (53275579743), and the app's code is the same since.
+
+**Good:**
+- **Nothing was lost in a merge.** Every conflict keeps both sides or the later one. The old settings texts that went are replaced by the one list, and the "old engine" setting that only this branch has is on it.
+- **The six rules are in Rust once, and the phone has no copy.** Without Rust, or with half an answer, every one of them says no. A missing fact is a no, a "true" written as text too. He can still refuse, and tap Allow on a bot's card.
+- **V127-R4, the long email: closed for the email itself,** on both devices. To, Cc, subject and the whole text stand in the chat; over 20,000 letters, or cut before it came, a yes doesn't count and the text says so. If the draft changes after he saw it, it isn't sent. What is left: ONE-S1, ONE-S2, ONE-S5.
+- **V127-R5, R6, R7: closed.** The red branch `atlas-one-red-lows` fails the real-window test on all three (53265432379).
+- **noteDone:** in the chat an action is listed as done only after its result, and only if the tool says so itself. For bots see ONE-S4.
+
+**Do the tests fail without the rules?** Yes for R5 to R7, on CI. For `yes.rs` and R4 no red run exists; by reading, `YesRulesTest` and `tests/yes.rs` would fail (they need every answer from Rust, the last line of a 400-line email, and no yes without Rust).
+
+### ONE-S1 (medium): on the phone, "from where the question begins" can be taken from the wrong place
+- `Conversation.kt:380`, `asksNow`: the beginning is the **last** "Waiting for your OK:" in the message. Since a request is shown whole, its own text can contain those words, also text that somebody else wrote. Then only what stands below them has to be in view, and a yes counts for a request whose beginning he may not have seen.
+- Every screen of the phone that says "seen" uses this number. "Said to its end" isn't affected. The PC takes the first one (`onscreen.js`, `askedFrom`) and is right.
+- Older than this branch: it is in the published 0.12.7 (`c0e1d3ff`, build 44) too, there within the first 600 letters.
+- Fix: let `closing` in `yes.rs` give back where the first request begins, and use that on both devices; until then the first place instead of the last. A shared case, and a check in `ConversationOnDevice`. Status: open. By reading.
+
+### ONE-S2 (medium): other requests from the chat still show only a part, or nothing, of what will be sent
+- V127-R4's promise holds for what comes as `detail`. These requests from the chat bring none, so `yes.rs` takes them for whole, and a yes counts:
+  - **Phone:** a text message and a reply to a notification show the first 120 letters, without a sign that there is more (`Messages.kt:81-83`, `ask` at `:205`). What is typed and submitted on a website shows 60, on a payment page none (`BrowserRules.kt`, `approval`; `Aware.kt:503`).
+  - **PC:** sending a form or a message box names the button or the box, never the words in it (`desktop/botbrowser.js`, `riskOf`, `moneyAsk`; `aware.js:442`).
+- A bot's same request is complete: `ApprovalId.detailOf` adds every argument. Older than this branch, and in 0.12.7.
+- Fix: `ChatAsk.add` and `addAsk` get their detail from `detailOf(tool, args, what)`, as the bots do; for Enter on a page, the text that stands in the box. Make the detail a required argument, so that a new caller can't forget it. Test: a long text message from the chat is whole on the screen. Status: open.
+
+### ONE-S4 (low): a bot's action can still be listed as done when it wasn't
+- `bots.js` after `runTool`, `Bots.kt:845`, `work.rs`. The chat asks the tool itself whether it did something; for bots only the first words of the answer decide (`NOT_DONE` in `autonomy.rs`). Some refusals aren't among them: the PC browser's "There's nothing numbered…", "Passwords are never typed…", "Couldn't put the cursor…", "[5] is a file upload…". The phone's "Not sure it went through" of an order isn't either; there "sent, not sure" would be the truth.
+- Only the list "Done without asking" is wrong; nothing is allowed by it. Fix: as in the chat, ask for the tool's own line too. Status: open.
+
+### ONE-S5 (low): in a request, a link shows its words but not its address
+- `md.js` `inline`, `Markdown.kt` `inline`. An email goes out as plain text, address and all. In the chat he sees only the link's words, and has seen "all of it". By voice it rightly doesn't count (`says_all`).
+- Fix: from "Waiting for your OK:" on, show the detail as written, without Markdown. That also shows stars and lines as they will be sent. Status: open.
+
+Open at `fe56aed1`: 4 from this pass (ONE-S1, ONE-S2 medium; ONE-S4, ONE-S5 low), and ONE-R7 (medium) and ONE-R8 in the new Windows app, which stays cut off. No REVIEWED line.
+Verdict: **not yet the next test copy. Ship after ONE-S1 and ONE-S2;** both are small. It isn't worse than the 0.12.7 he can already install, which has both. ONE-R7 doesn't hold the phone or today's PC app back. **R10-R15 stays open.**
+
+### Fifth pass, `atlas-one-pc-yes` at `c0c100f1dd57c7ff528a840656ceec26827d7aaf`, 2027-01-02 (`a3dfb805..c0c100f1`)
+
+Read: all of the difference, its merges, and how each fact is gathered (`app.js`, `hud.js`, `brain.js`, `onscreen.js`, `settingswire.js`). By reading and CI only.
+
+**CI, looked up by me, green on this commit:** Compile check 53273951924 (Windows, with Rust: 807 tests, 806 passed, 1 skipped), Rust rules on the PC 53273951997 (the packed and the installed app answer from Rust; with the part missing or broken the app still runs), Rust core 53273951930. Real hand, the real window, didn't run on it; it is green on `0ae0886f` (53268610236), and only a comment in Rust changed since.
+
+**Without Rust (missing, broken, or nonsense):**
+
+| Question | Answer |
+|---|---|
+| Does every yes fail closed? | **Yes:** typed, spoken, `/approve`, "always", an answer to a bot. `yes.test.mjs` tries each rule with no Rust, a throwing one and six kinds of nonsense. A request nobody could show whole is never told, so nothing can answer it |
+| Is it slow? | The call waits in the page, so a slow Rust would hold up the window, never allow anything. About 0.07 ms a question on CI |
+| His own settings | Atlas changes nothing and says "By hand: Me". The page in Me doesn't ask these rules |
+| Can he refuse? | **Yes,** in words, with Deny and `/deny`. Only "no" as an answer to a bot's **question** isn't passed on in words; the bot waits, and its card works |
+| Can he still allow? | On a bot's card, yes. What Atlas itself asks in the chat has no card: ONE-S3 |
+| Is he told why? | For a typed or spoken yes and for settings, through the AI. Elsewhere not, or wrongly: ONE-S3 |
+
+**Facts from JavaScript:**
+- Whose hand: false unless `realhand.js` says true at the moment of sending; a given text counts only with a button's own mark. In view: looked at only in a focused window, strip by strip, and looked at again before the page moves. Heard: only the voice's own "played to its end". Newer: compared with the last message of the chat itself. Rust decides what these come to. I found none trusted too much.
+- The defaults of `heard` and `finishReply` in `aware.js` (`hand = true`, `reached = () => true`) are on the wrong side. The one caller always gives the facts, so nothing is open today; turn them round when someone is there next.
+
+**One source?** For whose yes it is, and to what: **yes, really,** on both. For Atlas's own settings: the PC has only Rust, the phone has Rust with a Kotlin copy behind it, as `one.md` says. What the words of a yes mean is still Rust and JavaScript together, the stricter one wins; also as noted.
+
+**Do the tests fail without the rules?** No red branch was made for this one. By reading: the shared cases need Rust on Windows and can't pass without it, and "nothing is a yes" would fail with any copy left behind.
+
+### ONE-S3 (low): without Rust he is told wrong reasons, and a request of Atlas's own can't be allowed
+- `hud.js:579`: `/approve` says "You haven't had all of it in view yet… Scroll through it", however often he does. `aware.js`, `unsureAnswer`: an answer he typed to a bot is refused with "the speech engine wasn't sure it heard", and he is told to type it. `yes.js`, `OFF`: "press Allow on its card", but an email from the chat has no card; restarting doesn't help if an antivirus took the file away. `rules.js`, `line`: `self_status` says the old JavaScript answers, which isn't true for these rules any more. And the reply doesn't show the request, only its `[chat1]`.
+- Nothing is allowed by any of this. Fix: one sentence of the app's own, for every place where a yes is refused and when Atlas starts: the part that checks a yes is missing, install Atlas again, until then the cards and the phone work. Status: open.
+
+**ONE-S2 holds here too,** with its PC half.
+
+Open at `c0c100f1`: ONE-S2 (medium), ONE-S3, ONE-S4, ONE-S5 (low). In its phone code also ONE-S1, as in `atlas-one`. No REVIEWED line.
+Verdict: **the change itself is sound: merge it into `atlas-one`. Not a test copy by itself:** it was cut before PC-R6 to PC-R8, ONE-R5 and the smoke test that no longer links to the real cloud. It merges with `fe56aed1` without a conflict (tried, nothing written). **The next test copy is the two joined, with ONE-S1 and ONE-S2 fixed, and every workflow green on that commit,** Real hand and both device runs included.
+
+**Only his own hand, eyes and ears can test** (practice accounts, emails to himself):
+1. PC: a typed `yes` in the HUD and in the normal window; Allow by mouse, touchpad, Tab and Enter; a spoken yes; `/approve`.
+2. PC and phone: an email longer than the screen. Yes before he has scrolled through it is refused with a reason he understands; after it, it counts.
+3. PC: read a request while another app has the keyboard. He is told to click on Atlas first, and then it counts.
+4. PC: Esc while Atlas speaks or listens, with the terminal opened by itself.
+5. Phone: Allow, a typed and a spoken yes; once right after Atlas has started.
+6. Both: change a setting by voice and by typing, then "put it back".
+7. PC: ask Atlas for its status. It says Rust answers, on his own laptop with his own antivirus.
+
+**Not verified:** any of these on his devices, a real AI, real sound. ONE-S1 to S5 were read, not seen happening.
+
 ## 0.12.7 joined, last pass (`v127-release`, both halves), 2027-01-02
 
 Pass at `c0e1d3ff94c8f54293a519839f756ecf911f799f`. All of `474f8db4..fee0bfc7` was read: product code, tests, changelog, test list and notes. After `fee0bfc7` only `docs/ROADMAP.md` changed. By reading and CI only; nothing was run by me.
