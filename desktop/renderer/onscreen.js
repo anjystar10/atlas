@@ -45,9 +45,11 @@ function place(el) {
   const r0 = el.getBoundingClientRect(), x = (r0.left + r0.right) / 2, begins = () => el.getBoundingClientRect().top + askedFrom(el) + 4;
   const there = (y) => { const t = document.elementFromPoint(x, y); return !!t && el.contains(t); };
   if (there(begins()) && there(r0.bottom - 3)) return;
-  const box = scroller(el); box.scrollTop += begins() - box.getBoundingClientRect().top - 12; const was = box.scrollTop;
+  const box = scroller(el), how = box.style.scrollBehavior; box.style.scrollBehavior = 'auto';   // at once: the chat's page glides, and where it will stand couldn't be read yet
+  box.scrollTop += begins() - box.getBoundingClientRect().top - 12; const was = box.scrollTop;
   for (let i = 0; i < 40 && !there(begins()) && box.scrollTop > 0; i++) box.scrollTop -= 12;
   if (!there(begins())) box.scrollTop = was;   // a sheet lies over all of it
+  box.style.scrollBehavior = how;
 }
 /** What is in view now is taken in. Only while his window has the keyboard: hidden, minimised or behind another app it hasn't. */
 export function look() {
