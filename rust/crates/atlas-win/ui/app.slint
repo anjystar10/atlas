@@ -11,12 +11,12 @@ import { Theme, Hud, Motion } from "shell/theme.slint";
 import { Shell, OrbFrames, Term, Steady } from "shell/globals.slint";
 import { Sidebar } from "shell/sidebar.slint";
 import { HudScreen } from "shell/hud.slint";
-import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight } from "shell/types.slint";
+import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight, Written } from "shell/types.slint";
 // The screens (ui/screens/, owned by their builders): build.rs generates ScreenHost, which shows the real screen for
 // the page when its file exists and the shell's placeholder otherwise (docs/rewrite/phase-7.md "Screens").
 import { ScreenHost } from "@generated/screens.slint";
 
-export { Theme, Hud, Motion, Shell, OrbFrames, Term, Steady, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight }
+export { Theme, Hud, Motion, Shell, OrbFrames, Term, Steady, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight, Written }
 
 // The window's own buttons when it has no system frame (Windows): minimise, maximise, close, as the Electron
 // app's title bar overlay shows them.

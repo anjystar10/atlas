@@ -15,6 +15,7 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 | R25-R7 | `src/presses.rs`, `platform/gate.rs` | a yes only from a press that Windows says a device made (below) |
 | R25-R8 | `app.rs`, `YesArea` | getting the keyboard back starts the wait again; an answering button gives the focus up |
 | ONE-R1 | `presses.rs`, `steady.rs`, `YesArea` | a yes by key counts only if your own Tab brought the keyboard to that button; otherwise the button gives it straight back |
+| ONE-R5 | `src/written.rs`, `steady.rs`, `TextArea` in `bots/kit.slint` | an answer in words follows the same rule: your own click or Tab brought the keyboard to its box, and every letter is yours (below) |
 | R25-R10, the rest | `onscreen.rs` | a dark display shows nothing: a request that came meanwhile has been seen by nobody, and the click that wakes it answers nothing |
 | R25-R9 | `steady.rs`, `gate.rs`, `guard.rs`, `trade/desk.rs` | every yes names exactly what it answers |
 | P7-R9, R8-R7 | `services.rs` | `approve(job, request, allow)`: a request that isn't the one waiting is not answered |
@@ -46,6 +47,11 @@ sheet's two buttons, the switches on the Link page). Its `key` names what it ans
   second of a press that wasn't proven. Unknown is no yes. UI Automation's Invoke isn't input at all and never says yes.
 - **Coming back** (R25-R8): when Atlas gets the keyboard back from another window, the wait starts again, for clicks too: the
   first click that brings Atlas forward doesn't allow anything. An answering button that had the focus has given it up.
+- **An answer in words** (ONE-R5) can be a yes. Enter in its box counts only if your own click in the box or your own Tab brought the
+  keyboard there; when Windows gives the keyboard back after another window, click in the box first. And however it is sent, with Enter or
+  with Send, the words have to be yours: every change made by a key of yours, and by what that key writes. Your own Ctrl+V and your press on
+  an @name count. Anything else (a draft Atlas brings back, dictation, the emoji panel, your Ctrl+Z bringing text back) makes it no answer until the box
+  is empty; Atlas says so. An ordinary message, when no question waits, isn't held to this.
 - **A no** needs no waiting, but answers only the request it was pressed on.
 - **Nothing goes round it.** In `guarded!` blocks, what says yes is marked `yes`: the gate lets it through only while an
   accepted press on that button is being handled, and only for exactly what the button `answers` (`for (request)`): the request,
@@ -131,6 +137,15 @@ After: run 52617135758 (`b11763e`), at 100 and 150 % on Windows, with every host
 | Any of them at DENY | counts | counts |
 | Enter 60 ms after Atlas got the keyboard back, ALLOW had the focus | **allowed** (Linux) | nothing |
 | Enter 1.5 s after that | nothing (it had been used up) | nothing: the focus is given up |
+
+**The two cases that had stopped proving anything (ONE-R6)** reach ALLOW again, and the test fails if they don't:
+
+- Enter with the focus on ALLOW: the test says for its own Tabs that they were his (`steady::pretend_brought`, which does nothing in a release build), so the Enter
+  gets past the button's rule and is judged by whose it is.
+- The keyboard asked for without a press: the toolkit turns that away by itself, which is why it never came. In this one case the test switches that off, so
+  Atlas's own rule is what sends it back.
+
+`atlas-one-win-fix-red2` (never merge) has those two rules off, and both cases fail there. `atlas-one-win-fix-red` (never merge) has ONE-R5's rule off.
 
 **No test can show the press that counts**: CI can't make hardware input. What it shows is that Windows' answer is there to be
 read as a press leaves the queue (2 for made-up input, 0 for a posted message; hardware is 1).

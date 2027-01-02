@@ -599,7 +599,7 @@ def scenario_denied():
 
 # ------------------------------------------------------------------ the crawl: every tap target on every screen
 
-DANGER = re.compile(r"\b(delete|remove|erase|forget|wipe|reset|clear|unlink|disconnect|sign out|log ?out|uninstall|revoke|"
+DANGER = re.compile(r"\b(link a new device|delete|remove|erase|forget|wipe|reset|clear|unlink|disconnect|sign out|log ?out|uninstall|revoke|"
                     r"stop all|cancel all|end the session|discard|leave (the )?group|archive all)\b", re.I)
 # not tapped by the crawl (they'd stop the crawl from reading screens, or are tried in scenarios)
 SKIP = re.compile(r"^(Reduce Motion|Atlas, current page|Log, current page|Bots, current page|Me, current page|Atlas|Log|Bots|Me)$|"

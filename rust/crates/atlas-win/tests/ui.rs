@@ -8,6 +8,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::many_single_char_names, missing_docs)] // a test
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::Duration;
@@ -149,8 +151,10 @@ impl World {
         }
     }
 
+    /// One event, and the end of the event loop's pass it came in.
     fn event(&self, e: WindowEvent) {
         self.app.ui.window().dispatch_event(e);
+        steady::loop_ended();
     }
 
     fn press(&self, position: LogicalPosition) {
@@ -171,6 +175,9 @@ impl World {
 
     fn key(&self, text: impl Into<SharedString>) {
         let text = text.into();
+        if [Key::Tab, Key::Backtab].map(SharedString::from).contains(&text) {
+            steady::tab_down();
+        }
         self.event(WindowEvent::KeyPressed { text: text.clone() });
         self.event(WindowEvent::KeyReleased { text });
     }
@@ -287,6 +294,109 @@ fn a_message_to_a_bot_is_typed_and_sent() {
     assert!(last.you && last.text == words, "{last:?}");
     // the list is the same object as before: nothing on the page was built anew
     assert_eq!(messages, d.get_c_messages());
+}
+
+/// ONE-R5: Enter in the box that answers a question is a yes: he brought the keyboard there, and he wrote the words.
+fn an_answer_in_words_is_his() {
+    // both boxes an answer can be written in: a conversation's, and the one on a mission's page
+    for (label, mission) in [("Message Research Bot", false), ("Your answer", true)] {
+        let w = World::new(Some("bots"), None);
+        w.app.ui.window().set_size(LogicalSize::new(1180.0, 1700.0));
+        let d = w.app.ui.global::<BotsData>();
+        let sent = Rc::new(RefCell::new(Vec::<String>::new()));
+        let (note, weak) = (sent.clone(), w.app.ui.as_weak());
+        // what the service is asked, if it would take it as a yes to this question
+        let take = move |q: SharedString| {
+            let ui = weak.unwrap();
+            let d = ui.global::<BotsData>();
+            assert!(q == "q-words" && steady::saying_yes(&q));
+            note.borrow_mut().push(if mission { d.get_f_answer() } else { d.get_composer() }.into());
+        };
+        if mission {
+            d.invoke_open_mission("m-research".into());
+            d.set_m_question("Shall I buy one?".into());
+            d.set_m_question_id("q-words".into());
+            d.on_answer(take);
+        } else {
+            d.invoke_open_row("research".into(), false);
+            d.set_c_question("q-words".into());
+            d.on_send(take);
+        }
+        let holds = || if mission { d.get_f_answer() } else { d.get_composer() };
+        // somebody else's doing: no key, no click
+        let put = |words: &str| if mission { d.set_f_answer(words.into()) } else { d.set_composer(words.into()) };
+        let took = || std::mem::take(&mut *sent.borrow_mut());
+        let click_in_it = || {
+            w.pass(1000); // the button has been there, and it is no double click
+            w.click(w.at(label));
+            w.pass(1000);
+        };
+        let empty = || {
+            while !holds().is_empty() {
+                let before = holds();
+                w.key(Key::Backspace);
+                assert_ne!(holds(), before, "the keyboard isn't in the box");
+            }
+        };
+        w.pass(1000);
+
+        // his click, his words
+        click_in_it();
+        w.typed("no");
+        w.key(Key::Return);
+        assert_eq!(took(), ["no"], "{label}: his own answer was lost");
+        // Tab to Send and back
+        w.key(Key::Tab);
+        w.key(Key::Backtab);
+        w.typed("!");
+        w.key(Key::Return);
+        assert_eq!(took(), ["no!"], "{label}: his own Tab brings the keyboard too");
+        // and with a click on Send
+        w.pass(1000);
+        w.click(w.at("Send"));
+        assert_eq!(took(), ["no!"], "{label}: his words, his click");
+
+        // words he didn't write, alone and with his own after them
+        put("yes");
+        click_in_it();
+        w.key(Key::Return);
+        assert!(took().is_empty(), "{label}: somebody else's words were his answer");
+        w.typed("!");
+        assert_eq!(holds(), "yes!");
+        w.key(Key::Return);
+        w.pass(1000);
+        w.click(w.at("Send"));
+        assert!(took().is_empty(), "{label}: one letter of his made the rest his");
+        click_in_it();
+        empty();
+        w.typed("ok");
+        w.key(Key::Return);
+        assert_eq!(took(), ["ok"], "{label}: in an empty box he starts anew");
+
+        // the same words put there again after the box was emptied aren't the ones he typed
+        put("");
+        w.pass(100);
+        put("ok");
+        w.pass(100);
+        w.key(Key::Return);
+        assert!(took().is_empty(), "{label}: his words of before answered again");
+        click_in_it();
+        empty();
+        w.typed("ok");
+
+        // the keyboard comes back from another window: he wrote it, but the Enter may be meant for that one
+        w.event(WindowEvent::WindowActiveChanged(false));
+        w.pass(100);
+        w.event(WindowEvent::WindowActiveChanged(true));
+        w.pass(1000);
+        w.typed("!");
+        assert_eq!(holds(), "ok!", "{label}: the keyboard is in the box again");
+        w.key(Key::Return);
+        assert!(took().is_empty(), "{label}: an Enter he didn't aim at the box answered");
+        click_in_it();
+        w.key(Key::Return);
+        assert_eq!(took(), ["ok!"], "{label}: once he clicks in it, it counts");
+    }
 }
 
 /// R8-R7: a message arrives, and the bots' list is read again, while Deny is held down.
@@ -593,7 +703,8 @@ fn the_same_words_go_out_once() {
 #[test]
 fn clicks_and_keys() {
     init_no_event_loop();
-    let cases: [(&str, fn()); 14] = [
+    let cases: [(&str, fn()); 15] = [
+        ("an answer in words is his", an_answer_in_words_is_his),
         ("ALLOW gives up the focus", allow_gives_up_the_focus_when_another_window_comes),
         ("every yes says to whom", every_yes_says_to_what_and_still_counts),
         ("a press survives a new reading of the jobs", a_press_survives_a_new_reading_of_the_jobs),

@@ -226,17 +226,7 @@ fi
 if adb shell pidof $PKG >/dev/null; then log "main app still running after the wake word engine: yes"; else log "main app still running after the wake word engine: NO"; fi
 adb shell ps -A | grep "$PKG" > "$OUT/processes.txt"
 
-# Sync with the real cloud: link a new device, let it sync, keep the link code so the records can be checked
-log "sync"
-launch me
-for i in 1 2 3 4 5 6 7 8 9 10; do if tap_desc "Link a New Device"; then log "linked"; break; fi; up; done
-sleep 20; shot sync-linked
-# the code is kept encrypted since 0.12.1 (it's in no file any more): read it from Your Devices, where Atlas shows it
-for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
-  grep -o 'ATLS-[A-Z0-9-]*' /tmp/ui.xml | head -1 > "$OUT/sync-code.txt"; [ -s "$OUT/sync-code.txt" ] && break; up; done
-adb shell "cat /data/data/$PKG/files/sync-state.json" | head -c 300 > "$OUT/sync-state.txt" 2>&1
-adb logcat -d -s AtlasSync:V > "$OUT/sync-log.txt" 2>&1
-log "sync code: $(cat "$OUT/sync-code.txt")"
+# No sync here: a test never links a device to the real cloud (2027-01-02, NG-R4). Sync is checked against a stand-in.
 
 # The secret canary: fake secrets planted where 0.12.0 kept them in plain text, the network off (see the script)
 log "secret canary"

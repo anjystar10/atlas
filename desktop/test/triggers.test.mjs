@@ -68,7 +68,7 @@ test('trigger watcher: email is looked at every 2 minutes, not every tick', asyn
   const w = world({ bots: [bot([t])] });
   const orig = w.run;
   void orig;
-  w.mail = new Proxy([], { get: (a, k) => { if (k === 'filter') looks++; return Reflect.get(a, k); } });
+  Object.defineProperty(w, 'mail', { get: () => { looks++; return []; } });   // (each look at the mailbox)
   await w.run.tick(); await w.step(15000); await w.step(15000);
   assert.equal(looks, 1);
   await w.step(2 * MIN);

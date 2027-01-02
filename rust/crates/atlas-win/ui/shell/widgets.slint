@@ -4,7 +4,7 @@
 
 import { Theme, Motion } from "theme.slint";
 import { Steady } from "globals.slint";
-import { Sight } from "types.slint";
+import { Sight, Written } from "types.slint";
 
 // .card: a pane of frosted glass. A soft top-to-bottom sheen, a rim that's brighter along the top edge (light
 // catching the glass), round corners and a soft shadow underneath.
@@ -120,6 +120,8 @@ export component YesArea inherits Rectangle {
     in property <bool> space: true;
     // the id of what a yes here answers, exactly as the service knows it. The key has to name it too
     in property <string> answers;
+    // the text box whose words it sends, by its name, and those words: they have to be yours (src/written.rs)
+    in property <Written> written;
     // Tab reaches it (not the ground behind a sheet)
     in property <bool> takes-keys: true;
     in property <MouseCursor> cursor: pointer;
@@ -145,16 +147,16 @@ export component YesArea inherits Rectangle {
         };
     }
     function answer(by-mouse: bool) {
-        if (Steady.press(root.key, root.answers, root.sight(), by-mouse, root.waits)) {
+        if (Steady.press(root.key, root.answers, root.sight(), by-mouse, root.waits, root.written)) {
             root.yes();
             Steady.done();
         }
     }
-    // pressed with a key somewhere else that belongs to it (Enter in the box of an answer)
+    // pressed with Enter in the box whose words it sends. It counts only if you brought the keyboard there, and wrote them
     public function press-key() {
-        Steady.box-answers(true);
+        Steady.box-answers(root.written.field);
         root.answer(false);
-        Steady.box-answers(false);
+        Steady.box-answers("");
     }
     // a button that has only just been made has been seen by nobody, whatever stood here before
     init => { Steady.look(root.key, { in-view: false }); }
@@ -181,7 +183,7 @@ export component YesArea inherits Rectangle {
     }
     keys := FocusScope {
         enabled: root.takes-keys;
-        focus-on-click: false;
+        focus-on-click: Steady.any-focus;
         // only your own Tab brings the keyboard to a yes; anything else gives it back (ONE-R1)
         // (not here and now: Slint is still telling this very button about it)
         focus-gained(reason) => {
@@ -230,6 +232,7 @@ export component YesBtn inherits Btn {
     in property <bool> in-view: true;
     // false while a press on it says yes to nothing (Send, when no question waits)
     in property <bool> waits: true;
+    in property <Written> written;
     in property <length> card-x: root.absolute-position.x;
     in property <length> card-y: root.absolute-position.y;
     in property <length> card-w: root.width;
@@ -243,6 +246,7 @@ export component YesBtn inherits Btn {
         answers: root.answers;
         in-view: root.in-view;
         waits: root.waits;
+        written: root.written;
         card-x: root.card-x;
         card-y: root.card-y;
         card-w: root.card-w;

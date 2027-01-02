@@ -340,7 +340,7 @@ test('it unlinks first: the other device syncs afterwards and loses nothing, and
     globalThis.window = { addEventListener() {}, atlasHost: { read: async (x) => { try { return fs.readFileSync(path.join(dir, x), 'utf8'); } catch { return null; } }, write: async (x, t) => { fs.writeFileSync(path.join(dir, x), t); return true; }, info: async () => ({ version: '1' }),
       fetch: async (u, o) => ({ ok: true, status: 200, text: JSON.stringify(rpc(u.split('/').pop(), JSON.parse(o.body))) }) } };
     // a copy of its own of both modules: two devices in one process
-    const at = fresh('device'); for (const x of ['store.js', 'sync.js', 'approvalid.js', 'keyecho.js']) if (fs.existsSync(path.join(root, 'renderer', x))) fs.copyFileSync(path.join(root, 'renderer', x), path.join(at, x));
+    const at = fresh('device'); for (const x of ['store.js', 'sync.js', 'rules.js', 'approvalid.js', 'keyecho.js']) if (fs.existsSync(path.join(root, 'renderer', x))) fs.copyFileSync(path.join(root, 'renderer', x), path.join(at, x));
     fs.writeFileSync(path.join(at, 'package.json'), '{"type":"module"}');
     const u = 'file:///' + at.replace(/\\/g, '/'), store = await import(u + '/store.js'), sync = await import(u + '/sync.js'); await store.load();
     return { store, sync, dir, idle: () => new Promise((r) => setTimeout(r, 500)) };

@@ -304,6 +304,10 @@ impl App {
                     steady::Verdict::Changed => {
                         "That changed just now, so nothing was answered. Look again, then press."
                     }
+                    steady::Verdict::NotBrought => "Nothing was answered. Click there first, then press.",
+                    steady::Verdict::NotYourWords => {
+                        "Nothing was answered: not all of it was typed by you here. Empty the box and type your answer."
+                    }
                     _ => "Nothing was allowed. Look again, then press.",
                 };
                 show_notice(&ui, words);
@@ -740,6 +744,9 @@ impl App {
                     let escape = event.logical_key == Key::Named(NamedKey::Escape);
                     if crate::hooks::drop_key(escape) {
                         return EventResult::PreventDefault;
+                    }
+                    if event.state.is_pressed() && event.logical_key == Key::Named(NamedKey::Tab) {
+                        steady::tab_down();
                     }
                 }
                 WindowEvent::Ime(_) if crate::hooks::drop_key(false) => return EventResult::PreventDefault,
