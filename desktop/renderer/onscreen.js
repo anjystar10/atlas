@@ -40,10 +40,14 @@ function view(el) {
   return { r, sees: (top, bottom) => at(r.top + top + 0.2) && at(r.top + bottom - 0.2) };
 }
 function scroller(el) { for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p; return document.scrollingElement; }
-/** Brings the question into view: its beginning at the top, when it's more than fits. */
+/** Brings the question into view: its beginning at the top when it isn't all there, below whatever lies over the page's top (the chat's head). */
 function place(el) {
-  const box = scroller(el), b = box.getBoundingClientRect(), r = el.getBoundingClientRect(), from = r.top + askedFrom(el);
-  if (from < b.top || r.bottom > b.bottom + 1 || r.bottom - from > b.height) box.scrollTop += from - b.top - 8;
+  const r0 = el.getBoundingClientRect(), x = (r0.left + r0.right) / 2, begins = () => el.getBoundingClientRect().top + askedFrom(el) + 4;
+  const there = (y) => { const t = document.elementFromPoint(x, y); return !!t && el.contains(t); };
+  if (there(begins()) && there(r0.bottom - 3)) return;
+  const box = scroller(el); box.scrollTop += begins() - box.getBoundingClientRect().top - 12; const was = box.scrollTop;
+  for (let i = 0; i < 40 && !there(begins()) && box.scrollTop > 0; i++) box.scrollTop -= 12;
+  if (!there(begins())) box.scrollTop = was;   // a sheet lies over all of it
 }
 /** What is in view now is taken in. Only while his window has the keyboard: hidden, minimised or behind another app it hasn't. */
 export function look() {

@@ -65,8 +65,9 @@ app.whenReady().then(async () => {
   await close(); await ask(); s = await hud(); check('a short one is whole in the terminal', s.open && s.begins, s); got = await typed('#termin'); check('and his typed yes counts at once', got === 1, { got, over: await over(), told });
   // 3. the normal window
   await js("document.querySelector('[data-k=classic]').click(), 0"); await sleep(900); await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(600);
-  await ask(LETTER.split('\n').flatMap((l) => [l, l]).join('\n').slice(0, 590)); got = await typed('#ask'); const fits = await js("(() => { const p = document.querySelector('#page'); return p.scrollHeight - p.clientHeight; })()");
-  if (got === 0) { await read('#page'); got = await typed('#ask'); } check('the normal window: seen whole, his typed yes counts', got === 1, { got, over: await over(), told, fits });
+  await ask(LETTER); const begins = await js("(() => { const q = [...document.querySelectorAll('#chat .msg.atlas strong')].at(-1), r = q.getBoundingClientRect(), t = document.elementFromPoint(r.left + 5, r.top + r.height / 2); return !!t && (t === q || q.contains(t)); })()");
+  check('the normal window: the question stands there from its beginning, not under the head', begins, await over()); got = await typed('#ask'); check('not read to its end: a typed yes counts for nothing', got === 0, got);
+  await read('#page'); got = await typed('#ask'); check('the normal window: read by scrolling, his typed yes counts', got === 1, { got, over: await over(), told });
   await ask(LETTER); await js("document.querySelector('.nav[data-tab=home]').click(), 0"); await sleep(400); await ask(LETTER); got = await spoken(); check('on another page than the chat: a yes counts for nothing', got === 0, got);
   if (bad.length) throw new Error(bad.length + ' wrong: ' + bad.join(' | ')); console.log(`ok: a yes counts only for what he saw (scale ${f})`); app.exit(0);
 }).catch(bye);
