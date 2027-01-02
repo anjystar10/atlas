@@ -5699,19 +5699,19 @@ Read: the whole difference from `8fc357e7` except the generated cases, and the s
 ### R39-F8 (low): two services of his own with the same name can't be told apart
 - `settingswire.js` and `Self.kt`, `ai_service` and `ai_model`; neither app stops him from adding two with one name. "Change AI Service to Work" takes the first "Work", which can be another address than he means. With one in use, the other can't be reached: "already Work". A yes for "Model (Work)" counts for the other one too, if both had the same model.
 - Low, because only he can add a service. But it decides where his chats go.
-- Fix: where a name isn't the only one, show its address too, and compare services by id, in the yes and in the history. Status: open.
+- Fix: where a name isn't the only one, show its address too, and compare services by id, in the yes and in the history. Status: closed in `700a518e`, but see F11.
 
 ### R39-F9 (low): three places where the answer isn't quite what happened
 - After his yes, a refused or failed change still leaves a ticked "Did: …" under the reply (`aware.js:403`, and `approve` in `Aware.kt` for every chat request). The reply itself says it wasn't done. Older than this branch, but more requests come this way now. Fix: no "Did" when the result is an error.
 - Choosing an AI service whose keys are all resting: the choice is saved, but the read-back sees the stand-in service and says "nothing was changed". Later his chats do go there. Fix: read back the choice, and say the other one stands in for now.
 - If setting it throws but the value reads back right, the error is dropped ("Hey Atlas is now on", though its listener didn't start). Fix: say both.
-- Status: open.
+- Status: closed in `700a518e`; what is left is F12.
 
 ### R39-F10 (low): some refusals don't say where, or not quite rightly
 - No place is given when a model or voice belongs to another service, when no service is in use, and when the service has changed. Fix: add Me → Brain or Me → Voice.
 - "Put the voice back" after a change of Voice Service says there is no change of Atlas's to put back. Fix: say nothing was changed on Voice, and name the last change.
 - Phone: a chosen voice whose files are missing counts as "in use", though another voice speaks, and Me → Voices then has no Stop Using for it (`VoicesUi.kt`, `LocalVoice.used`). Turning Natural Voice off in Me → Voice does free it. PC: until the list of downloaded voices is read, or if that fails, Atlas doesn't see that one is in use, so F4's guard is off for that time.
-- He is never locked out: everything can still be changed by hand. Status: open.
+- He is never locked out: everything can still be changed by hand. Status: closed in `700a518e`.
 
 **For King Anjy to decide: the new questions, when he typed a clear request himself.** Words from a page, another app or unsure hearing ask anyway, without these.
 
@@ -5731,6 +5731,34 @@ Default I'd suggest: keep the first two, and the next two only in the cases name
 Open at `93fec7c1`: 3 (F8, F9, F10, all low).
 REVIEWED self-settings 93fec7c1f275f66e8f1b8ea584491b9daddb8e66: 3 open
 Verdict: **ship.**
+
+### Third pass, at `700a518eb25ef7ee68ff836889233d8f314cf8ca`
+
+Read: the difference from `93fec7c1`, and what every tool that asks in the chat can answer after a yes, on both devices. By reading and CI only.
+
+**CI, looked up by me, all green on this commit, first try:** Compile check 53252964018 (714 PC tests), Rust core 53252963968, Files on device 53252964053, Real hand 53252963944, Real hand on device 53252964001. The red branch `962b37a9` fails Compile check 53252974498, Rust core 53255685276 and Files on device 53255688938.
+
+- **F8 closed:** services are compared by id in the question, his yes, the change and undo; two with one name can each be reached. But showing the address opened F11.
+- **F9 closed for settings:** a saved choice with resting keys says who answers meanwhile, an error is said next to the value, and a refused change leaves no "Did".
+- **F10 closed:** refusals name the place, "put the voice back" explains itself, the phone has Stop Using for a voice with missing files, and the PC's guard holds until its list is read.
+- **The shared "Did: …" line hides nothing that happened.** Every finished action of these tools begins with its own word ("Sent", "Deleted", "Clicked", "Ran"…) or brings its own line, and none begins like a refusal. Text from a page comes after that word, so a page can't cause it either. A setting that ended up at another value than asked has no "Did", but the answer says what it is now.
+
+### R39-F11 (medium): the address shown for a service can carry a key
+- `settingswire.js` and `Self.kt`, `called`. The sign-in before the host and everything after "?" are cut, but the path stays, and some services take their key in the path. A password that itself has an "@" in it is cut at the first one, so its end stays.
+- The name goes into the question, the saved history, and the list of settings in Atlas's instructions. So the key would go to whichever AI service is in use, with every message.
+- Only when two of his services have the same name and one has such an address. Rare, but a key must never leave the device (rule 5 of the roadmap), and before this commit it didn't this way.
+- Fix, one line in each: show only the host and port, taken after the last "@" before the path; "(number 2)" already tells apart two that are still alike. Cases: a key in the path, an "@" in the password. Status: open.
+
+### R39-F12 (low): "Did: …" can still stand under something that wasn't done
+- `settings.rs` `NOT_DONE` and its copies know a refusal by its first words, and some are missing. The clearest one: `projects.js` `runShown`, when a project's command changed after he was asked: "It isn't what the user said yes to any more, so it was NOT done" gets a ticked "Did: Run this…".
+- Also missing, rarer: the PC browser's "There's nothing numbered…" ("There's no " doesn't match it), "[5] is a file upload…" and "Passwords are never typed…".
+- Older than this branch, and the reply itself says it wasn't done. A new tool will miss the list again.
+- Fix: now, add these. Better: let each tool say whether it was done, and on the phone pass on the tool's own line, which is dropped today. Status: open.
+
+**Not verified:** F11 and F12 were read, not seen happening. His own devices and a real AI were not tried.
+
+Open at `700a518e`: 2 (F11 medium, F12 low). The REVIEWED line above is for `93fec7c1` only; none for this commit.
+Verdict: **ship after F11.** It needs only a look at that one change.
 
 ## R38: Atlas as one (`atlas-one`), 2027-01-02
 
