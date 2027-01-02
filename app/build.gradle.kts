@@ -44,11 +44,27 @@ android {
     }
 
     buildTypes {
+        // only for the checks that carry a test APK (src/androidTest): signed with a throwaway key, never given to anyone
         debug {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
         }
+        // What he installs (build.yml). The same key and name, so it goes over the old one; not debuggable, so a computer
+        // on his USB cable can't read Atlas's data or act as Atlas (LIVE-R6, docs/process/PHONE-RELEASE-BUILD.md). Nothing is shrunk or renamed.
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isJniDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+            isCrunchPngs = false   // (the pictures stay as they are, as in every build before)
+            vcsInfo.include = false
+        }
     }
+    // a release build would otherwise carry a list of its libraries that only Google can read
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
+    // another class of the test APK, by name: -Patlas.testRunner=com.anjy.atlas.KeptOnDevice
+    (project.findProperty("atlas.testRunner") as String?)?.let { defaultConfig.testInstrumentationRunner = it }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

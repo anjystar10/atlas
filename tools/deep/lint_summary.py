@@ -2,7 +2,7 @@
 """
 Android lint's XML report → the findings that matter: every error and warning in Correctness, Security and
 Performance (and anything lint calls fatal), grouped by check, with file:line and lint's own message.
-Usage: lint_summary.py lint-results-debug.xml > lint-findings.md
+Usage: lint_summary.py lint-results-release.xml > lint-findings.md
 """
 import collections, re, sys, xml.etree.ElementTree as ET
 

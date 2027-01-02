@@ -3,7 +3,8 @@ name: Rewrite APK measure
 # The Rust rewrite's phase-1 measurements (docs/rewrite/PROGRESS.md): build the debug APK with the core in it and the
 # same APK from before the rewrite, show that libatlas_ffi.so is packaged and stripped, report the size difference,
 # and time the core's first call on an x86_64 emulator (the core and the APK built for x86_64, so nothing runs
-# through ARM translation). Signs with a throwaway key made here, so these APKs can't install over the user's app.
+# through ARM translation). Both are debug builds, because the older commit has no other kind; what he installs is a
+# release build (build.yml). Signs with a throwaway key made here, so these APKs can't install over the user's app.
 # Publishes nothing: no release, no branch push, no artifact.
 on:
   workflow_dispatch:
@@ -58,7 +59,7 @@ jobs:
           keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass measure-only -keypass measure-only \
             -dname "CN=measure" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
           echo "ATLAS_KEYSTORE_PASSWORD=measure-only" >> "$GITHUB_ENV"
-      - name: The APK with the core (arm64-v8a, as the user gets it)
+      - name: The APK with the core (arm64-v8a)
         run: |
           ./gradlew --no-daemon -q :app:assembleDebug
           mkdir -p "$RUNNER_TEMP/apk" && cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/new.apk"

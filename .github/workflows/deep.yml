@@ -1,7 +1,7 @@
 name: Deep test
 
 # The deep test rig: builds Atlas from any branch and runs it hard, to harvest runtime failures for review.
-#   build    the debug APK + Android lint (Correctness, Security, Performance findings)
+#   build    the APK as he gets it (release build) + Android lint (Correctness, Security, Performance findings)
 #   phone    two emulators crawl every screen under stress (tools/deep.sh crawl), two run the monkey (tools/deep.sh monkey)
 #   desktop  the Windows app's renderer on Linux under xvfb: every view, button and field, with no key and with a
 #            stand-in AI answering 200/429/500/HTML/cut-off/slow (desktop/test/crawl.mjs), plus ESLint
@@ -76,10 +76,10 @@ jobs:
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ATLAS_KEYSTORE_PASSWORD \
             -in signing/atlas.jks.enc -out signing/atlas.jks
           echo "ATLAS_KEYSTORE_PASSWORD=$ATLAS_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-      - name: Build the debug APK
+      - name: Build the APK
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :app:assembleDebug; then exit 0; fi
+            if ./gradlew --no-daemon :app:assembleRelease; then exit 0; fi
             echo "Build attempt $attempt failed; retrying in 30 seconds"
             rm -rf llama.cpp/examples/llama.android/lib/.cxx
             sleep 30
@@ -88,13 +88,15 @@ jobs:
       - name: Android lint
         # lint's findings are the output: a failing lint never stops the run
         run: |
-          ./gradlew --no-daemon :app:lintDebug --continue > lint.log 2>&1 || echo "lint exited non-zero (findings or a lint error; see lint.log)"
+          ./gradlew --no-daemon :app:lintRelease --continue > lint.log 2>&1 || echo "lint exited non-zero (findings or a lint error; see lint.log)"
           mkdir -p deep-out/lint apk
-          cp app/build/reports/lint-results-debug.* deep-out/lint/ 2>/dev/null || true
+          cp app/build/reports/lint-results-release.* deep-out/lint/ 2>/dev/null || true
           cp lint.log deep-out/lint/
-          python3 tools/deep/lint_summary.py deep-out/lint/lint-results-debug.xml > deep-out/lint/lint-findings.md
+          python3 tools/deep/lint_summary.py deep-out/lint/lint-results-release.xml > deep-out/lint/lint-findings.md
           head -60 deep-out/lint/lint-findings.md
-          cp app/build/outputs/apk/debug/app-debug.apk apk/Atlas-deep.apk
+          # signed with his key and kept as an artifact anyone can fetch: never a debuggable one (the number doesn't matter here)
+          bash tools/ci/check-apk.sh app/build/outputs/apk/release/app-release.apk any
+          cp app/build/outputs/apk/release/app-release.apk apk/Atlas-deep.apk
           echo "${GITHUB_SHA}" > deep-out/lint/built-from.txt
       - uses: actions/upload-artifact@v4
         with: { name: deep-apk, path: apk/Atlas-deep.apk, retention-days: 2 }

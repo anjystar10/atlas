@@ -1,0 +1,251 @@
+name: Phone release build
+
+# LIVE-R6 (docs/process/PHONE-RELEASE-BUILD.md): the Atlas he installs is a release build, and changing to it loses nothing.
+#   update  the APK as build.yml makes it, signed with his key, past tools/ci/check-apk.sh; then on emulators it goes over the published
+#           0.12.6, filled with made-up data: Android 13 and 14, and Android 14 locked as his phone is
+#   smoke   the release smoke test with its secret canary (tools/smoke.sh), on a build that isn't debuggable
+#   speed   debug against release; and whether a computer can look into an open web page
+# Publishes nothing. His key signs one APK, which never leaves the machine; the test APK and the other builds use throwaway keys.
+# Every emulator is cut off from the network (tools/ci/offline-emulator.sh).
+on:
+  workflow_dispatch:
+  push:
+    branches: ['phone-release-build*']
+    paths-ignore: ['docs/**', 'desktop/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_CPP_REF }}
+          path: llama.cpp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Room on the disk; NDK, CMake, Rust targets, cargo-ndk; KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The published 0.12.6, and the last debug build there is (both public)
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk"; cd "$RUNNER_TEMP/apk"
+          get() { curl -sSfL --retry 4 -o "$1" "https://github.com/anjystar10/atlas/releases/download/$2" && echo "$3  $1" | sha256sum -c -; }
+          get published-0.12.6.apk build-38/Atlas-0.12.6-build38.apk 869cb1716b004b6ad4bc807af5c78455d27b19bef5363341606fe623b7ce53ad
+          get last-debug-0.12.7.apk build-44/Atlas-0.12.7-build44.apk 6ed5799adeff75b6ae1b1fdb4da36b7e20555bfc1d5bc7d6610ae0e6cb6e426c
+      - name: The test APK, with a throwaway key
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass throwaway -keypass throwaway -dname "CN=throwaway" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          ATLAS_KEYSTORE_PASSWORD=throwaway ./gradlew --no-daemon -q :app:assembleDebugAndroidTest -Patlas.testRunner=com.anjy.atlas.KeptOnDevice
+          mv app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/apk/test.apk"
+          rm -rf signing/atlas.jks app/build/outputs/apk
+      - name: The APK as build.yml makes it, with his key
+        id: apk
+        # the key is used as build.yml uses it, for this one APK, and is deleted right after
+        env:
+          ATLAS_KEYSTORE_PASSWORD: ${{ secrets.ATLAS_KEYSTORE_PASSWORD }}
+        run: |
+          trap 'rm -f signing/atlas.jks' EXIT
+          PUBLISHED=$(curl -sSfL --retry 4 https://raw.githubusercontent.com/anjystar10/atlas/releases/latest.json | python3 -c 'import json, sys; print(int(json.load(sys.stdin)["versionCode"]))')
+          # a trial number when the branch hasn't got its own yet (a release raises it); only in this copy
+          C=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -1); MIN=$(( (PUBLISHED > 36 ? PUBLISHED : 36) + 1 ))
+          [ "$C" -ge "$MIN" ] || sed -i "s/versionCode = $C\b/versionCode = $MIN/" app/build.gradle.kts
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ATLAS_KEYSTORE_PASSWORD -in signing/atlas.jks.enc -out signing/atlas.jks
+          ./gradlew --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/new.apk"
+          bash tools/ci/check-apk.sh "$RUNNER_TEMP/apk/new.apk" "$PUBLISHED"
+          bash tools/ci/check-apk-refuses.sh "$RUNNER_TEMP/apk/new.apk" "$RUNNER_TEMP/apk/published-0.12.6.apk" "$PUBLISHED"
+      - name: The update on Android 13
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/ci/update-device.sh "$RUNNER_TEMP/apk/published-0.12.6.apk" "$RUNNER_TEMP/apk/new.apk" "$RUNNER_TEMP/apk/test.apk" out/android13
+      - name: The update on Android 14
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/ci/update-device.sh "$RUNNER_TEMP/apk/published-0.12.6.apk" "$RUNNER_TEMP/apk/new.apk" "$RUNNER_TEMP/apk/test.apk" out/android14
+      - name: The update on Android 14, locked as his phone is
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/ci/user-device.sh "$RUNNER_TEMP/apk/published-0.12.6.apk" "$RUNNER_TEMP/apk/last-debug-0.12.7.apk" "$RUNNER_TEMP/apk/new.apk" out/locked14
+      - name: What it found
+        if: always()
+        run: |
+          cd out 2>/dev/null || exit 0
+          for f in $(ls */update.txt */user.txt 2>/dev/null) steps.txt canary.txt speed/speed.md; do [ -f "$f" ] && { echo "### $f"; [ "${f##*.}" = md ] && cat "$f" || { echo '```'; cat "$f"; echo '```'; }; } >> "$GITHUB_STEP_SUMMARY"; done; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: update, path: out/, retention-days: 7 }
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_CPP_REF }}
+          path: llama.cpp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Room on the disk; NDK, CMake, Rust targets, cargo-ndk; KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The APK, a release build for the phone's processor, with a throwaway key
+        id: apk
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass throwaway -keypass throwaway -dname "CN=throwaway" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          ATLAS_KEYSTORE_PASSWORD=throwaway ./gradlew --no-daemon -q :app:assembleRelease
+          mkdir -p apk; cp app/build/outputs/apk/release/app-release.apk apk/
+      - name: The smoke test and the secret canary
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/smoke.sh
+      - name: The canary took the way of a release build (as root, not through run-as)
+        if: always()
+        run: |
+          mv smoke-out out; grep -q "reading the app's files with root" out/canary.txt && grep -q "RESULT: PASS" out/canary.txt
+      - name: What it found
+        if: always()
+        run: |
+          cd out 2>/dev/null || exit 0
+          for f in $(ls */update.txt */user.txt 2>/dev/null) steps.txt canary.txt speed/speed.md; do [ -f "$f" ] && { echo "### $f"; [ "${f##*.}" = md ] && cat "$f" || { echo '```'; cat "$f"; echo '```'; }; } >> "$GITHUB_STEP_SUMMARY"; done; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke, path: out/, retention-days: 7 }
+
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ env.LLAMA_CPP_REF }}
+          path: llama.cpp
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Room on the disk; NDK, CMake, Rust targets, cargo-ndk; KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
+          cd rust
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The same Atlas twice, debug and release, and the test APK; one throwaway key
+        id: apk
+        run: |
+          keytool -genkeypair -keystore signing/atlas.jks -alias atlas -storepass throwaway -keypass throwaway -dname "CN=throwaway" -keyalg RSA -keysize 2048 -validity 2 > /dev/null
+          export ATLAS_KEYSTORE_PASSWORD=throwaway; A="$RUNNER_TEMP/apk"; mkdir -p "$A" out/speed
+          ./gradlew --no-daemon -q :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease -Patlas.abis=arm64-v8a,x86_64 -Patlas.testRunner=com.anjy.atlas.KeptOnDevice
+          cp app/build/outputs/apk/debug/app-debug.apk "$A/debug.apk"; cp app/build/outputs/apk/release/app-release.apk "$A/release.apk"; cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$A/test.apk"
+          # what else differs between the two, beside the code itself
+          T=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          for k in debug release; do "${T}aapt2" dump xmltree --file AndroidManifest.xml "$A/$k.apk" | sed 's/ (line=[0-9]*)//' > "$RUNNER_TEMP/$k.xml"; unzip -Z1 "$A/$k.apk" | grep -vE '^(res/|classes[0-9]*\.dex)' | sort > "$RUNNER_TEMP/$k.txt"; unzip -v "$A/$k.apk" | awk -v k=$k '/lib\/.*\.so$/ {print $7, $8}' | sort -k2 > "$RUNNER_TEMP/$k.so"; done
+          { echo "### debug and release, side by side"; echo '```'; ls -l "$A" | awk 'NR > 1 {print $5, $9}'; echo "-- manifest"; diff "$RUNNER_TEMP/debug.xml" "$RUNNER_TEMP/release.xml"; echo "-- files (not pictures, not code)"; diff "$RUNNER_TEMP/debug.txt" "$RUNNER_TEMP/release.txt"; echo "-- native libraries (checksum, name)"; diff "$RUNNER_TEMP/debug.so" "$RUNNER_TEMP/release.so" && echo "all $(wc -l < "$RUNNER_TEMP/debug.so") the same"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY" out/speed/side-by-side.txt; true
+      - name: Speed
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/ci/speed-device.sh "$RUNNER_TEMP/apk/debug.apk" "$RUNNER_TEMP/apk/release.apk" out/speed
+      - name: Can a computer look into an open web page?
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/ci/user-device.sh web "$RUNNER_TEMP/apk/debug.apk" "$RUNNER_TEMP/apk/release.apk" "$RUNNER_TEMP/apk/test.apk" out/web14
+      - name: What it found
+        if: always()
+        run: |
+          cd out 2>/dev/null || exit 0
+          for f in $(ls */update.txt */user.txt 2>/dev/null) steps.txt canary.txt speed/speed.md; do [ -f "$f" ] && { echo "### $f"; [ "${f##*.}" = md ] && cat "$f" || { echo '```'; cat "$f"; echo '```'; }; } >> "$GITHUB_STEP_SUMMARY"; done; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: speed, path: out/, retention-days: 7 }

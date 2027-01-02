@@ -281,8 +281,10 @@ another process while uiautomator reads the planted code off Your Devices. On th
 `AccessibilityNodeInfoDumper` printing a node it skips. That is the test showing the code to the OS, not Atlas
 logging it. It is reported, not counted.
 
-The release APK isn't debuggable, so the canary reads files as root (`adb root` on the google_apis emulator), not with
-`run-as`. On a debuggable APK it uses `run-as`, as in `secrets-canary.yml`.
+**Corrected on 2027-01-02 (LIVE-R6):** this said that the published APK isn't debuggable. That was wrong: every published APK up to
+0.12.6, and the test builds up to version code 36, were debug builds, so the canary always read the files with `run-as`. It
+reads them as root (`adb root` on the google_apis emulator) on a release build, which `build.yml` and `secrets-canary.yml` make
+since `phone-release-build` (`docs/process/PHONE-RELEASE-BUILD.md`).
 
 The sync code is planted only once airplane mode is confirmed. The network returns only after Atlas is force-stopped
 and everything planted is deleted (R10), so the canary never touches the live database. The canary deletes Atlas's
@@ -338,7 +340,8 @@ rebutted.
   real keystore2 error behaviour (R1's lying lookups), weren't exercised on hardware: R1's fix is tested with
   stand-ins that lie and throw. The unlock time on a real phone isn't measured.
 - **The release smoke run.** The canary in `smoke.sh` runs only after `build.yml`, which I may not dispatch. Its
-  root-mode path (the release APK isn't debuggable) hasn't run yet; the canary workflow ran the `run-as` path.
+  root-mode path hadn't run when this was written, and not after releases either, because the published APK was a debug
+  build (corrected on 2027-01-02, LIVE-R6). It first ran on `phone-release-build`: `docs/process/PHONE-RELEASE-BUILD.md`.
   - The firewall fallback (an `iptables` rule on Atlas's user id, used when airplane mode leaves a network up) has
     never been needed: the emulator kept a network up only in the first run, before the fallback existed.
 - **Real 0.12.0 → 0.12.1 upgrades.** The canary plants 0.12.0's layout by hand (`atlas_ui.xml` as 0.12.0 writes it)

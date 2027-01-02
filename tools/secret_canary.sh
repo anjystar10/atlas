@@ -176,11 +176,15 @@ grab 1-running
 # ------------------------------------------------------------------ 2. the app still has them (seen on screen, never printed)
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
 seen_on_screen() { # python regex (from the environment, never printed) → 0 if some screen of Me shows it
-  # swipes of 40% of the screen, slow enough not to fling (uiautomator skips a view that is half off the screen)
-  for _ in $(seq 1 25); do
+  # swipes of 40% of the screen, slow enough not to fling (uiautomator skips a view that is half off the screen), until the page's end: two swipes that
+  # change nothing. (It used to stop after 25, which ended one swipe above the link code when the page had grown.) 120 is only there so it can't go on for ever.
+  local was="" now same=0
+  for _ in $(seq 1 120); do
     adb shell uiautomator dump /sdcard/canary-ui.xml >/dev/null 2>&1; adb pull /sdcard/canary-ui.xml "$TMP/ui.xml" >/dev/null 2>&1
     adb shell rm -f /sdcard/canary-ui.xml
     WANT="$1" python3 -c 'import os,re,sys,html; x=html.unescape(open(sys.argv[1],encoding="utf-8").read()); sys.exit(0 if re.search(os.environ["WANT"], x) else 1)' "$TMP/ui.xml" && { rm -f "$TMP/ui.xml"; return 0; }
+    now=$(python3 -c 'import hashlib,re,sys; x=open(sys.argv[1],encoding="utf-8").read(); print(hashlib.sha256(repr(re.findall(r"text=\"([^\"]*)\"[^>]*bounds=\"([^\"]*)\"", x)).encode()).hexdigest())' "$TMP/ui.xml" 2>/dev/null)
+    if [ -n "$now" ] && [ "$now" = "$was" ]; then same=$((same + 1)); [ $same -ge 2 ] && break; else same=0; fi; was=$now
     adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*3/10)) 500; sleep 1
   done
   # missed: what the last screen showed, for the log (planted values masked)
@@ -192,7 +196,7 @@ except Exception: print("  (no screen dump)"); sys.exit()
 pats = [p for p in open(sys.argv[2], encoding="utf-8").read().split("\n") if p]
 texts = [t for t in re.findall(r'text="([^"]*)"', x) if t.strip()]
 for p in sorted(pats, key=len, reverse=True): texts = [t.replace(p, "[planted]") for t in texts]
-print("  the last screen showed: " + " | ".join(t[:60] for t in texts[:40]))
+print("  searched to the end of the page; the last screen showed: " + " | ".join(t[:60] for t in texts[:40]))
 PY
   rm -f "$TMP/ui.xml"; return 1
 }

@@ -70,12 +70,19 @@ jobs:
         # the model runtime downloads a dependency from GitHub while configuring; retry if that download times out
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :app:assembleDebug; then exit 0; fi
+            if ./gradlew --no-daemon :app:assembleRelease; then exit 0; fi
             echo "Build attempt $attempt failed; retrying in 30 seconds"
             rm -rf llama.cpp/examples/llama.android/lib/.cxx
             sleep 30
           done
           exit 1
+
+      - name: The APK is the one he may get (not debuggable, his key, a number that updates every earlier build)
+        # before anything is published; tools/ci/check-apk.sh says what it looks at and why
+        run: |
+          git fetch -q --depth 1 origin releases
+          PUBLISHED=$(git show FETCH_HEAD:latest.json | python3 -c 'import json, sys; print(int(json.load(sys.stdin)["versionCode"]))')
+          bash tools/ci/check-apk.sh app/build/outputs/apk/release/app-release.apk "$PUBLISHED"
 
       - name: Keep the core's symbol table (for reading native crash reports; the APK carries the stripped library)
         uses: actions/upload-artifact@v4
@@ -89,7 +96,7 @@ jobs:
         run: |
           mkdir -p out
           V=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
-          cp app/build/outputs/apk/debug/app-debug.apk "out/Atlas-${V}-build${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/Atlas-${V}-build${{ github.run_number }}.apk"
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -151,4 +158,4 @@ jobs:
           V=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' <(git show "$GITHUB_SHA:app/build.gradle.kts") | head -1)
           gh release create "build-${{ github.run_number }}" out/*.apk \
             --title "Atlas ${V} build ${{ github.run_number }}" \
-            --notes "Debug build from commit ${GITHUB_SHA::7}." --target "$GITHUB_SHA"
+            --notes "Built from commit ${GITHUB_SHA::7}." --target "$GITHUB_SHA"
