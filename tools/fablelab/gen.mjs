@@ -43,14 +43,14 @@ const mood = (t) => (SAD.test(t) ? 'sad' : /\?\s*$/.test(t) ? 'ask' : GLAD.test(
 const contrast = (t) => { const m = /\bnot (?:on |in |at |the |a )*([\w']+)\s*[,—–-]+\s*(?:but |it's |it is |on |in |at |the |a )*([\w']+)/i.exec(t); return m && [m[1], m[2]]; };
 const VOICED = /[AIOQWYaiuæɑɒɔəɛɜɪʊʌɐᵊᵻ]/;
 /** For each sound of [ps]: how many semitones up or down, and how much longer. [k]: how strongly. */
-function tune(text, ps, k) {
+function tune(text, ps, k, sad) {
   const c = [...ps], tone = c.map(() => 0), pace = c.map(() => 1);
   // the sounds of a stretch from [a] to [b], gliding from one height to the other
   const glide = (a, b, from, to) => { for (let i = a; i <= b; i++) tone[i] += k * (from + (to - from) * (b > a ? (i - a) / (b - a) : 1)); };
   const loud = (from, to) => { let i = to; while (i >= from && c[i] !== 'ˈ') i--; return i < from ? from : i; };   // the last stressed syllable in there
   const ends = c.map((x, i) => i).filter((i) => ',;:—.!?…'.includes(c[i])); const last = ends.at(-1) ?? c.length;
   const two = contrast(text);
-  if (YESNO.test(text) && !/\bor\b/i.test(text)) { const s = loud(0, last - 1); glide(s, last, 0, 10); for (let i = s; i < last; i++) pace[i] = 1.08; }   // up at the end, on the last stressed word
+  if (YESNO.test(text) && !/\bor\b/i.test(text)) { const s = loud(0, last - 1); glide(s, last, 0, 12); for (let i = s; i < last; i++) pace[i] = 1.08; }   // up at the end, on the last stressed word
   else if (two) {
     // the two words set against each other stand out, the first left hanging, the second falling for good
     const words = text.split(/\s+/).map((w) => w.replace(/[^\w']/g, '')), starts = [0]; c.forEach((x, i) => { if (x === ' ') starts.push(i + 1); });
@@ -58,22 +58,24 @@ function tune(text, ps, k) {
     two.forEach((w, n) => { const i = heard[words.indexOf(w)]; if (i === undefined) return; let e = i; while (e < c.length && !' ,.—'.includes(c[e])) e++;
       if (n) glide(i, e, 5.5, -2); else glide(i, e, 3.5, 2.5); for (let j = i; j < e; j++) pace[j] = 1.15; });
   } else if (ends.filter((i) => c[i] === ',').length >= 2) for (const i of ends) { const from = ends.filter((j) => j < i).at(-1) ?? 0; if (c[i] === ',') glide(loud(from, i), i, 0, 4); else glide(loud(from, i), i, 1, -3); }   // a list: each thing left open, the last one closed
-  else if (GLAD.test(text)) { const s = c.indexOf('ˈ'); glide(Math.max(0, s), Math.min(c.length - 1, s + 6), 3, 1); const e = loud(0, last - 1); glide(e, last, 4, -1); }
-  else if (!SAD.test(text)) { const s = Math.max(0, c.indexOf('ˈ')); glide(s, Math.min(c.length - 1, s + 8), 2.5, 0); const e = loud(0, last - 1); glide(e, last, 2.5, -2.5); }   // telling: starts up, lands on the last important word
+  else if (GLAD.test(text) && !sad) { const s = c.indexOf('ˈ'); glide(Math.max(0, s), Math.min(c.length - 1, s + 6), 3, 1); const e = loud(0, last - 1); glide(e, last, 4, -1); }
+  else if (!sad) { const s = Math.max(0, c.indexOf('ˈ')); glide(s, Math.min(c.length - 1, s + 8), 2.5, 0); const e = loud(0, last - 1); glide(e, last, 2.5, -2.5); }   // telling: starts up, lands on the last important word
   else { const e = loud(0, last - 1); glide(e, last, 0, -2.5); }
   return { tone, pace };
 }
 /** One piece ready to join: like engine.finishPiece, but the model's own long breath after a sentence goes too, which left gaps of over a second. */
 function tight(x, endsWith, isLast) {
   let top = 0; for (const v of x) top = Math.max(top, Math.abs(v)); const w = RATE / 100, n = Math.floor(x.length / w), lev = []; for (let i = 0; i < n; i++) { let s = 0; for (let j = i * w; j < (i + 1) * w; j++) s += x[j] * x[j]; lev.push(Math.sqrt(s / w)); }
-  let e = n - 1; while (e > 0 && lev[e] < top * 0.012) e--; const end = Math.min(x.length, (e + 7) * w), y = x.slice(0, end); for (let i = 0; i < w * 5; i++) y[end - 1 - i] *= i / (w * 5);
+  // the breath is up to 30 dB under the voice, above finishPiece's own limit: cut there, leaving room for a soft last (or first) sound
+  let e = n - 1, a = 0; while (e > 0 && lev[e] < top * 0.03) e--; while (a < e && lev[a] < top * 0.03) a++;
+  const from = Math.max(0, (a - 8) * w), y = x.slice(from, Math.min(x.length, (e + 13) * w)), f = w * 6; for (let i = 0; i < f; i++) { y[y.length - 1 - i] *= i / f; if (from) y[i] *= Math.min(1, i / (w * 3)); }
   return engine.finishPiece(y, RATE, endsWith, isLast);
 }
 function better(text) {
   const t = plainSpoken(text), m = { ...o.all, ...(o[mood(t)] || {}) }, cut = pieces(t);
   return cut.map((c, i) => {
     let ps = sounds.phonemes(toWords(c)); if (contrast(c)) ps = ps.replace(', ', ' — ');
-    return { ps, say: () => tight(run(ps, { ...m, ...(o.tune ? tune(c, ps, o.tune) : {}) }), ps.at(-1), i === cut.length - 1) };
+    return { ps, say: () => tight(run(ps, { ...m, ...(o.tune ? tune(c, ps, o.tune, mood(t) === 'sad') : {}) }), ps.at(-1), i === cut.length - 1) };
   });
 }
 const finish = { LIGHT, DEFAULT, OPEN: { ...LIGHT, ratio: 1.3, thresholdDb: -14, chorus: 0, room: 0.025 } }[o.finish || 'LIGHT'];

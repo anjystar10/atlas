@@ -54,7 +54,7 @@ jobs:
       - name: D, another voice
         shell: bash
         run: |
-          for v in Teddy Toby; do PYTHONUTF8=1 python tools/fablelab/phonon.py out/d-$v $v 5; done
+          for v in Teddy; do PYTHONUTF8=1 python tools/fablelab/phonon.py out/d-$v $v 5; done
           du -sh ~/.cache/huggingface/hub/* || true
       - uses: actions/upload-artifact@v4
         if: always()

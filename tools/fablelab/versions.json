@@ -57,30 +57,6 @@
    "shift": 1.06
   }
  },
- "x-half": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "times": 5,
-  "tune": 0.6,
-  "all": {
-   "range": 1.25
-  },
-  "glad": {
-   "range": 1.45,
-   "shift": 1.16,
-   "speed": 1.02
-  },
-  "sad": {
-   "range": 0.9,
-   "shift": 0.9,
-   "speed": 0.88
-  },
-  "ask": {
-   "range": 1.2,
-   "shift": 1.06
-  }
- },
  "x-fullplain": {
   "how": "new",
   "model": "full.onnx",
