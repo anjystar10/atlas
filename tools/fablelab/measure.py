@@ -5,6 +5,12 @@ import json, pathlib, re, sys
 import numpy as np, parselmouth, librosa, torch, jiwer
 from faster_whisper import WhisperModel
 from resemblyzer import VoiceEncoder, preprocess_wav
+_load = torch.load
+
+def trusting(*a, **k):   # Resemblyzer's own weights are in the old format, from its own PyPI package
+    return _load(*a, **{**k, 'weights_only': False})
+
+torch.load = trusting
 root = pathlib.Path(sys.argv[1]); lines = {l['id']: l['text'] for l in json.load(open(pathlib.Path(__file__).with_name('lines.json'), encoding='utf8'))}
 asr, enc = WhisperModel('small.en', device='cpu', compute_type='int8'), VoiceEncoder('cpu')
 mos = torch.hub.load('tarepan/SpeechMOS:v1.2.0', 'utmos22_strong', trust_repo=True)
