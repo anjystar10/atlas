@@ -122,6 +122,13 @@ or use, one safety fix or finished piece, and the next step of the rewrite that 
 working on it anyway, not ahead of time. One builder and one reviewer by default, to save compute. Nothing skips its review, and
 you still say yes to each release.
 
+**Rust is part of every job (your decision, 2027-01-02).** There is no separate rewrite running beside the features any more. A job that adds or
+fixes something also writes, connects and tests the Rust for the part it touches: one job, one branch, one release. It is done only when
+the new behaviour really runs through the Rust on that device, or the notes say why that part can't yet (today's Windows app is Electron
+until M7 replaces it, so there both sides must pass the same shared cases). Jobs that don't touch the same files run at the same time.
+The branch `atlas-one` is the one-time catch-up that joins the Rust already written with the newest features. 0.12.7 goes out first, and
+you still say yes to each release.
+
 ### When things compete
 
 1. **Something broken or unsafe, or anything touching money**, whether you report it or I find it, is fixed first and
@@ -574,6 +581,10 @@ built.
   - **It never widens what Atlas may do alone:** what asks today still asks, approvals stay his own hand, and Atlas can't press its own yes buttons.
   - First a pitch in pictures, then his pick (his rule: pitch the UI before building). One list of actions, written once in the Rust core, for the
     voice, the chat, the buttons and both devices.
+- [ ] **Claude's name comes out of the project's history** (King Anjy said yes, 2027-01-02): after 0.12.7 and the joined Atlas (`atlas-one`) are both
+  published, and not before. No job may be in progress. Full backup first; the publishing workflows off while `main` is replaced; the files of every
+  kept branch and tag compared before and after; then every worktree and the other sessions start from the new history, and a list of old to new ids
+  is kept so reviews and test links can still be followed.
 - [ ] **The floating orb can be put away from the orb itself** (King Anjy, 2026-12-30: it "won't go away"): right-click on the PC, a long press on the phone,
   then Hide. On the PC today only Me → Atlas On Screen, or asking Atlas, does it.
 - [ ] **A floating orb that feels more 3D** (King Anjy, 2026-12-30): real depth, light and movement, like the Mind, on both devices. It must stay as light on
