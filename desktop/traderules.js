@@ -444,7 +444,7 @@ function protectsPosition(order, positions) { return guardOf(order, positions) !
 //
 // The functions above are the JavaScript copies; what the rest of the app gets is below: Rust first, the copy when Rust can't.
 // These rules hold his money: both copies answer every time, and if they ever differ the stricter answer holds, or nothing is sent (rules.js, strict).
-const { rule, strict, same, noNaN } = require('./rules');
+const { strict, same, noNaN } = require('./rules');
 const DIFFER = "Nothing was sent: Atlas's two checks of this didn't agree. Try again, or do it in your broker's own app.";
 /** What the check looks at in an account: never its connection. */
 const acct = (a) => (a ? { id: a.id, name: a.name, mode: a.mode, limits: a.limits } : a);
@@ -472,6 +472,7 @@ const stopIdOfR = (state) => strict('trade.stop', () => stops(state, null), () =
 const stopRecordR = (state) => strict('trade.stop', () => stops(state, null), () => stopRecord(state), (r, own) => (r && r.killed && !(own && own.killed) ? r : own), (o) => o.record);
 /** (Taking a stop in only ever stops trading, so a stop either copy sees is taken.) */
 const stopFromOtherR = (state, rec) => strict('trade.stop', () => stops(state, rec), () => stopFromOther(state, rec), (r, own) => own || r, (o) => o.fromOther);
-const addStopR = (stopsHad, id) => rule('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id));
+/** (the list that surely holds this stop) */
+const addStopR = (stopsHad, id) => strict('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id), (_r, own) => own);
 
 module.exports = { given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, summary, bybitPayload, money: moneyR };

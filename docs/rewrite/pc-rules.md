@@ -42,10 +42,8 @@ So Rust can make Atlas refuse or ask more, never less. Each rule's `safer` stand
 | `desktop/projectrules.js` | `checkCommand`, `relPath` | he is asked; no path |
 | `desktop/mailtext.js` | `splitAddresses` | no address |
 
-Three more are strict only to be counted, and keep the JavaScript's text: `money`, `planText`, `home.items`. Everything else uses `rule()`: Rust's answer,
+Four more are strict only to be counted, and keep the JavaScript's answer: `money`, `planText`, `home.items`, and `addStop`, whose own list always holds the stop. Everything else uses `rule()`: Rust's answer,
 the JavaScript only when there is none.
-
-`trade.addStop` (keeping the list of stops) is `rule()`, not strict.
 
 ## Proof
 
