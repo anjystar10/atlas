@@ -70,7 +70,7 @@ export function look() {
   }
   for (const [k, x] of lines) { if (!x.el.isConnected) lines.delete(k); else if (!x.all && inFront()) { const v = view(x.el); x.all = x.seen.add(v.r.width, v.r.height, 0, v.sees); } }
   // nothing to look for; or he is elsewhere, and nothing counts until he's back: no work till then (V127-R7). Not before it has been brought into view
-  if (!waits() || (!inFront() && Date.now() > settled)) { clearInterval(timer); timer = 0; }
+  if (!waits()) { clearInterval(timer); timer = 0; }
 }
 const inFront = () => !document.hidden && document.hasFocus();
 const waits = () => !!(asking && !done.has(asking.m)) || [...lines.values()].some((x) => !x.all);

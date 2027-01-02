@@ -64,7 +64,7 @@ function put() { const gone = !newest(), part = !gone && told.length > 0 && !who
 /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. [last]: is it still the newest message in the chat? [reached]: did they see all it asks, or hear it to its end? */
 export function finishReply(text, raw = text, last = () => true, reached = () => true, behind = () => false) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));
-  if (refused) { text = `${MISSED}${clickFirst ? CLICK_FIRST : ''}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
+  if (refused) { text = `${MISSED}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
   const r = closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
   told = r.told; newest = last; whole = reached; back = behind; naming = null; return r.text;
 }
