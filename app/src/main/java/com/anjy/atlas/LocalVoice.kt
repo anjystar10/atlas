@@ -35,6 +35,12 @@ import java.util.concurrent.TimeoutException
  */
 object LocalVoice {
     const val ID = "local"
+    /**
+     * Daniel, the backup voice (King Anjy, 30 December 2026), as an engine of its own in Voice.kt: he speaks when none of the chosen voices can,
+     * whether or not he is "in use". Every other downloaded voice still speaks only while it's used (R21-R14).
+     */
+    const val BACKUP = "backup"
+    const val DANIEL = "kokoro-bm_daniel"
     private const val TAG = "AtlasLocalVoice"
     /** The voice is put away this long after it last spoke: long enough for a conversation, short enough that it costs nothing after. */
     const val IDLE_MS = 60_000L
@@ -69,6 +75,24 @@ object LocalVoice {
     /** Why it last couldn't speak, for Me; and how fast it was ("2.4 s of speech took 1.1 s to make"). */
     @Volatile var problem: String? = null; private set
     @Volatile var speed: String? = null; private set
+
+    /** Daniel, if all of him is on this phone. */
+    fun backup(ctx: Context): VoiceList.Item? = try { item(ctx, DANIEL)?.takeIf { store(ctx).ready(it) } } catch (e: Exception) { Log.w(TAG, "backup voice", e); null }
+    /** A chosen voice failed, so Daniel is loaded and gets ready whenever he's talked to for the next [NEEDED_MS]; the rest of the time he takes no memory. */
+    fun needed(ctx: Context) { val first = System.currentTimeMillis() - neededAt > IDLE_MS; neededAt = System.currentTimeMillis(); if (first) getReady(ctx) }
+    @Volatile private var neededAt = 0L
+    private const val NEEDED_MS = 10 * 60_000L
+    /** Who should be loaded while he talks: the voice in use; Daniel when he's the only one who can answer, or was just needed. */
+    private fun next(ctx: Context) = used(ctx)?.takeIf { available(ctx) } ?: backup(ctx)?.takeIf { System.currentTimeMillis() - neededAt < NEEDED_MS || Voice.engine(ctx) == null }
+
+    // ---- Daniel is offered once, the first time he was needed and wasn't there; he is only ever downloaded by the user's own press
+    /** A reply couldn't be spoken. */
+    fun wanted(ctx: Context) { if (backup(ctx) == null && unfit(ctx) == null && Store.getString(ctx, OFFER).isNullOrEmpty()) { Store.putString(ctx, OFFER, "due"); main.post { onOffer?.invoke() } } }
+    fun offerDue(ctx: Context) = Store.getString(ctx, OFFER) == "due" && backup(ctx) == null && job == null
+    fun offered(ctx: Context) = Store.putString(ctx, OFFER, "made")
+    /** The app on screen, to make the offer at once. */
+    var onOffer: (() -> Unit)? = null
+    private const val OFFER = "voice_backup_offer"
 
     /** Ready to speak now: chosen, downloaded, and not resting after a failure. Cheap: safe on the main thread. */
     fun available(ctx: Context) = System.currentTimeMillis() >= restUntil && used(ctx) != null
@@ -160,13 +184,14 @@ object LocalVoice {
     /** Someone started talking to Atlas, so an answer is coming: the voice loads meanwhile. Returns at once. */
     fun getReady(ctx: Context) {
         val a = ctx.applicationContext
-        Thread { try { if (available(a) && refusal(a) == null) request(a, VoiceService.LOAD, used(a)!!, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
+        Thread { try { val v = next(a); if (v != null && refusal(a) == null) request(a, VoiceService.LOAD, v, Bundle()) } catch (e: Exception) { Log.w(TAG, "getting ready", e) } }.start()
     }
     private fun refusal(ctx: Context): String? { val p = DeviceProfiler.read(ctx); return VoiceRules.notNow(if (loaded || roomy) -1 else p.availRamMb, p.lowRamLineMb, p.thermal) }
 
     /** One piece of speech, as (rate, 16-bit mono sound). [first]: it opens a reply. Blocking. */
-    fun speech(ctx: Context, text: String, first: Boolean): Pair<Int, ByteArray> {
-        val v = used(ctx) ?: throw IllegalStateException("no voice is downloaded")
+    fun speech(ctx: Context, text: String, first: Boolean, backup: VoiceList.Item? = null): Pair<Int, ByteArray> {
+        // (Daniel as the backup never rests: nobody is left to speak for him, and a slow voice is better than none)
+        val v = backup ?: used(ctx) ?: throw IllegalStateException("no voice is downloaded")
         val out = File(ctx.cacheDir, "voice-${System.nanoTime()}.pcm"); var id = 0
         try {
             refusal(ctx)?.let { throw IllegalStateException(it) }
@@ -183,14 +208,14 @@ object LocalVoice {
             speed = "%.1f s of speech took %.1f s to make".format(java.util.Locale.US, plays / 1000.0, made / 1000.0)
             Log.i(TAG, "${v.id}: ${text.length} letters, $speed")
             // this piece is fine to play; if the phone can't keep up, the next ones come from another voice
-            if (pace.tooSlow((made / patience).toLong(), plays)) { rest("it's too slow on this phone ($speed)") } else problem = null
+            if (backup != null) {} else if (pace.tooSlow((made / patience).toLong(), plays)) { rest("it's too slow on this phone ($speed)") } else problem = null
             return rate to pcm
         } catch (e: InterruptedException) { throw e }
         catch (e: Exception) {
             if (e is ExecutionException && e.cause is InterruptedException) throw e.cause!!   // put away, not failed
             val why = when (e) { is TimeoutException -> "it took too long to answer"; is ExecutionException -> e.cause?.message; else -> e.message } ?: e.javaClass.simpleName
             if (e is TimeoutException) kill() else if (id != 0) call(VoiceService.CANCEL, id)
-            rest(why)
+            if (backup == null) rest(why)
             throw IllegalStateException(why)
         } finally { out.delete() }
     }
@@ -246,7 +271,7 @@ object LocalVoice {
     /** Deletes a voice. If it was the one in use, the voices from before speak again. Not while something downloads: it may share its files. */
     @Synchronized fun delete(ctx: Context, v: VoiceList.Item) {
         if (job != null) return
-        if (Store.getString(ctx, "voice_local") == v.id) { Voice.hush(); use(ctx, null) }
+        if (Store.getString(ctx, "voice_local") == v.id) { Voice.hush(); use(ctx, null) } else if (v.id == DANIEL) { Voice.hush(); release() }
         if (store(ctx).delete(v, list(ctx))) said.remove(v.id) else said[v.id] = "Not all of it could be removed. Press Delete again in a moment."
     }
     /** What's left of voices that are gone, in bytes, and the way to be rid of it. */

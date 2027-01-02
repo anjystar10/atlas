@@ -70,6 +70,9 @@ object LaptopVoice {
         return names[c] ?: names.values.firstOrNull { it.lowercase() == c } ?: "English"
     }
 
+    /** The laptop's answer to question [tid], which [send] sends. */
+    internal fun answerTo(tid: String, ms: Long, send: () -> Unit): JSONObject? = Link.expect("voice_reply", tid).use { send(); it.await(ms) }
+
     /** One piece of speech from the laptop. Blocking (network): call off the main thread. */
     fun speech(ctx: Context, text: String, language: String?): Pair<Int, ByteArray> {
         Link.init(ctx)
@@ -77,8 +80,8 @@ object LaptopVoice {
         val tid = UUID.randomUUID().toString()
         Link.setActive(true)   // listen continuously until the answer comes
         try {
-            Link.send(lap.device, "voice_req", JSONObject().put("tid", tid).put("text", text.take(MAX_CHARS)).put("language", languageName(language)))
-            return decode(Link.waitFor("voice_reply", tid, WAIT_MS))
+            // (the answer is looked out for before the question goes: a quick one was missed, and waited for 15 seconds)
+            return decode(answerTo(tid, WAIT_MS) { Link.send(lap.device, "voice_req", JSONObject().put("tid", tid).put("text", text.take(MAX_CHARS)).put("language", languageName(language))) })
         } catch (e: Exception) {
             restUntil = System.currentTimeMillis() + REST_MS   // the phone's other voices carry on meanwhile
             throw e

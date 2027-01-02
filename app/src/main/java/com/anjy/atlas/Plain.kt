@@ -19,6 +19,10 @@ object Plain {
     // a tool call written out on a line: name( right after the name, with arguments — prose like "wait (just a sec)" stays
     private val TOOL_LINE = Regex("""^\s*(print\()?\s*(default_api\.)?(${TOOLS.joinToString("|")})\((.*=.*|\s*["'{].*|\s*\).*)$""")
 
+    private val TOOL_OPENS = Regex("""^\s*(print\()?\s*(default_api\.)?(${TOOLS.joinToString("|")})\(""")
+    /** [line], perhaps not finished yet, may turn out to be a tool call written out, which [reply] takes away. */
+    internal fun opensToolCall(line: String) = TOOL_OPENS.containsMatchIn(line)
+
     /** True when the text is a tool call written out (a model sometimes prints one instead of making it). */
     private fun looksLikeToolCall(code: String): Boolean {
         val c = code.trim()
@@ -61,8 +65,13 @@ object Plain {
     }
 
     /** For speaking aloud: no symbols, no code blocks, list markers turned into pauses. */
-    fun spoken(s: String): String =
-        RustCore.rule("plain.spoken", RustCore.args("text" to s), { RustCore.str(it)!! }) { spokenKt(s) }
+    fun spoken(s: String): String {
+        // "?", "!" and "…" are what a voice makes its tune from (R35), so they get through as written: "..." became one full stop, and
+        // "**Really?**" got a full stop after its question mark. Around the shared rule, which the Rust core has too.
+        val t = s.replace(DOTS, "…")
+        return TUNE.replace(RustCore.rule("plain.spoken", RustCore.args("text" to t), { RustCore.str(it)!! }) { spokenKt(t) }, "$1")
+    }
+    private val DOTS = Regex("""\.{3,}"""); private val TUNE = Regex("""([.!?…]["'”’)]*)\.(?=\s|$)""")
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
     internal fun spokenKt(s: String): String {
         var t = reply(s).replace(FENCE, " There's some code on screen. ")

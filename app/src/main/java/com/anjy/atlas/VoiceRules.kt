@@ -12,6 +12,35 @@ object VoiceRules {
      */
     fun pick(have: List<String>, chosen: String?, laptopOff: Boolean) = if (LocalVoice.ID in have) LocalVoice.ID else LaptopVoice.choose(have, chosen, laptopOff)
 
+    /** [text] as [engine] is given it. A piece meant for a voice whose sound streams is long; one that sends it whole gets it in parts, so it starts soon. */
+    fun forEngine(engine: String, text: String): List<String> = when {
+        (engine == LocalVoice.ID || engine == LocalVoice.BACKUP) && text.length > MOST -> pieces(text)
+        engine == LaptopVoice.ID && text.length > 340 -> Speech.chunks(text, 140, 320)
+        else -> listOf(text)
+    }
+
+    /** Why an answer isn't said aloud: Daniel, the backup voice, isn't here (or can't be: [unfit]), it's in a language he can't say, or he failed too. */
+    enum class Quiet { MISSING, ENGLISH, FAILED }
+    fun quiet(english: Boolean, backup: Boolean) = if (!english) Quiet.ENGLISH else if (backup) Quiet.FAILED else Quiet.MISSING
+    /** The same in one line. [problem]: what went wrong with his own voice. [some]: a part of the answer was said. The PC's quietNote (tools/voice-stream.json). */
+    fun quietNote(why: Quiet, problem: String?, some: Boolean = false, unfit: String? = null): String {
+        val where = if (some) "The rest is on your screen" else "The answer is on your screen"
+        val own = if (problem.isNullOrBlank()) "Atlas has no voice to say it with" else "Atlas's voice didn't work ($problem)"
+        return when (why) {
+            Quiet.ENGLISH -> "$where: it isn't in English, the only language the voices here speak."
+            Quiet.MISSING -> if (unfit != null) "$where: $own. Daniel, the backup voice, can't help here. $unfit" else "$where: $own, and the backup voice, Daniel, isn't downloaded (Me → Voice)."
+            Quiet.FAILED -> "$where: no voice could say it. Me → Voice → Test Each Voice shows why."
+        }
+    }
+    /** Daniel spoke for a voice of his: once every few hours, not every reply. */
+    fun fallbackNote(problem: String?): String =
+        if (problem.isNullOrBlank()) "Atlas's natural voice isn't available, so Daniel spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice)."
+        else "Atlas's natural voice didn't work ($problem), so Daniel spoke. Me → Voice → Test Each Voice shows why."
+    /** The offer of Daniel, once, when he is first needed; and the warning before he is deleted. */
+    const val DANIEL_OFFER = "Download a Backup Voice?"
+    const val DANIEL_ABOUT = "Atlas couldn't say that aloud. Daniel, a free British voice that runs on this device, can speak whenever Atlas's own voice can't, even offline. He speaks English only."
+    const val DANIEL_DELETE = "Daniel is Atlas's backup voice. Without him Atlas has none: when its own voice can't speak, answers stay on the screen."
+
     /**
      * Questions sent to the voice's process and not answered yet. None may outlive the process: an answer that can never come would count as
      * "still at work", and the voice would never be put away (R21-R18).
@@ -34,26 +63,31 @@ object VoiceRules {
     const val MAX_THREADS = 4
     fun threads(bigCores: Int) = bigCores.coerceIn(2, MAX_THREADS)
 
-    private val CLAUSE = Regex("""[,;:.!?…]["'”’)]*\s""")
-    private val JOIN = Regex("""\s(?=(?:and|but|because|so|which|while|when|if|then)\s)""")
-    private val TITLE = Regex("""(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.\s$""", RegexOption.IGNORE_CASE)
-    /** The shortest opening worth saying alone (a word or two by itself sounds clipped), and the longest. */
-    private const val FIRST_MIN = 16
-    private const val FIRST_MAX = 90
-    private const val SECOND = 160
+    /** A first sentence longer than this is cut at a strong pause, if it has one. */
+    private const val LONG_SENTENCE = InStep.CLAUSE_AFTER
+    /** An opener ("Sure.") takes the next sentence with it when both are this short: a longer one would keep him waiting. */
+    private const val FIRST = 60
     private const val REST = 220
+    /** The most the voice is given in one piece. */
+    private const val MOST = 300
 
     /**
-     * [text] in pieces to make one after another: only its first clause first, so the voice starts as soon as it can; then a sentence or
-     * two at a time, each made while the one before plays.
+     * [text] in pieces to make one after another. A piece ends where a sentence ends, so the voice gets its tune right (King Anjy,
+     * 30 December 2026): first the first whole sentence, so it starts soon; then a sentence or two at a time, each made while the one
+     * before plays. Only a very long sentence is cut, where a speaker would stop ([Pauses]).
      */
     fun pieces(text: String): List<String> {
         val t = text.trim(); if (t.isEmpty()) return emptyList()
-        fun cut(r: Regex, min: Int, max: Int) = r.findAll(t).map { it.range.last + 1 }.firstOrNull { it in min..max && !TITLE.containsMatchIn(t.substring(0, it)) && VoiceNumbers.safeCut(t, it) }
-        val at = if (t.length <= FIRST_MAX / 2) null else cut(CLAUSE, FIRST_MIN, 60) ?: cut(JOIN, 30, FIRST_MAX) ?: cut(CLAUSE, 60, FIRST_MAX)
-        if (at == null || t.length - at < 4) return Speech.chunks(t, SECOND, REST)
-        return listOf(t.substring(0, at).trim()) + Speech.chunks(t.substring(at).trim(), SECOND, REST)
+        val all = Speech.sentences(t); var first = all[0]; var used = 1
+        if (first.length < InStep.OPENER && all.size > 1 && first.length + 1 + all[1].length <= FIRST) { first += " " + all[1]; used = 2 }
+        val cut = if (first.length > LONG_SENTENCE) Pauses.strong(first).firstOrNull { VoiceNumbers.safeCut(first, it) } else null
+        val rest = all.drop(used).joinToString(" ")
+        if (cut != null) return listOf(first.substring(0, cut).trim()) + later((first.substring(cut) + " " + rest).trim())
+        val opening = Speech.chunks(first, MOST, MOST)
+        return opening + later(rest)
     }
+    /** The pieces after the first. */
+    fun later(text: String): List<String> = Speech.chunks(text, REST, REST, MOST)
 
     /** Why a phone can't run these voices, or null. (Android counts a "4 GB" phone as about 3,700 MB.) */
     fun unfit(ramMb: Long, abi: String): String? = when {
@@ -83,7 +117,7 @@ object VoiceRules {
         }
     }
     /** How long to wait for a piece once the voice is loaded, by its length (speech runs at about 70 ms a letter): a hung engine is given up on. */
-    fun waitMs(first: Boolean, chars: Int) = if (first) 8_000L else (chars * 200L).coerceIn(8_000L, 20_000L)
+    fun waitMs(first: Boolean, chars: Int) = (chars * (if (first) 88L else 200L)).coerceIn(8_000L, 20_000L)
     const val LOAD_WAIT_MS = 20_000L
 
     /**

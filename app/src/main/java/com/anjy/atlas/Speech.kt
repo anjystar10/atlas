@@ -220,6 +220,9 @@ object Speech {
 
     private val ABBREV = setOf("mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "no", "approx", "a.m", "p.m")
 
+    private val DOTS = Regex("""(?:…|\.{3})["')”’*_]*$"""); private val SMALL = Regex("""^\s+\p{Ll}""")
+    /** "Well… maybe": a pause inside a sentence, not its end. [i]: the last of the dots (or what closes after them). */
+    private fun trails(t: String, i: Int) = DOTS.containsMatchIn(t.substring(maxOf(0, i - 6), i + 1)) && SMALL.containsMatchIn(t.substring(i + 1, minOf(t.length, i + 9)))
     /** Sentences of [text], without splitting after "Dr." or inside "3.5". */
     fun sentences(text: String): List<String> {
         val out = mutableListOf<String>()
@@ -233,7 +236,7 @@ object Speech {
                 // take any run of closing marks with it: ?! ." .)
                 while (i + 1 < t.length && t[i + 1] in ".!?…\"')”’") { i++; sb.append(t[i]) }
                 val atEnd = i + 1 >= t.length
-                val spaceNext = !atEnd && t[i + 1].isWhitespace()
+                val spaceNext = !atEnd && t[i + 1].isWhitespace() && !trails(t, i)
                 val lastWord = sb.trimEnd('.', '!', '?', '…', '"', '\'', ')', '”', '’').toString().substringAfterLast(' ').lowercase()
                 val abbrev = c == '.' && (lastWord in ABBREV || (lastWord.length == 1 && lastWord[0].isLetter() && lastWord != "i" && lastWord != "a"))
                 if (atEnd || (spaceNext && !abbrev)) { sb.toString().trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }; sb.clear() }
@@ -244,12 +247,36 @@ object Speech {
         return out
     }
 
+    /** Where the finished sentences and lines of [t], a text still being written, end (before the space that follows). */
+    fun sentenceEnds(t: String): List<Int> {
+        val out = mutableListOf<Int>(); var start = 0; var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            if (c == '\n') { if (t.substring(start, i).isNotBlank()) out.add(i); start = i + 1 }
+            else if (c in "。！？") {   // (no space follows these)
+                while (i + 1 < t.length && t[i + 1] in "。！？”’」』）)") i++
+                if (i + 1 < t.length) { out.add(i + 1); start = i + 1 }
+            } else if (c in ".!?…") {
+                val at = i
+                while (i + 1 < t.length && t[i + 1] in ".!?…\"')”’*_") i++
+                if (i + 1 < t.length && (t[i + 1] == ' ' || t[i + 1] == '\t')) {   // a new line ends it by itself, above
+                    if (trails(t, i) || (DOTS.containsMatchIn(t.substring(start, i + 1)) && t.substring(i + 1).isBlank())) { i++; continue }   // what follows says whether it ends there
+                    val w = t.substring(start, at).split(Regex("\\s")).last().trimStart('(', '"', '\'', '“', '‘', '*', '_').lowercase()
+                    if (!(c == '.' && (w in ABBREV || (w.length == 1 && w[0].isLetter() && w != "i" && w != "a")))) { out.add(i + 1); start = i + 1 }
+                }
+            }
+            i++
+        }
+        return out
+    }
+
     /**
      * [text] cut into pieces to speak one after another: a short first piece so the voice starts quickly, then
      * pieces of a few sentences each (never mid-sentence unless a single sentence is very long).
      */
-    fun chunks(text: String, first: Int = 140, rest: Int = 320): List<String> {
-        val parts = sentences(text).flatMap { s -> if (s.length <= rest) listOf(s) else splitLong(s, rest) }
+    fun chunks(text: String, first: Int = 140, rest: Int = 320, /** The longest one sentence may be before it's cut. */ most: Int = rest): List<String> {
+        // a question stays whole well past the limit: neither half of one sounds like one (R34-R6)
+        val parts = sentences(text).flatMap { s -> if (s.length <= (if (InStep.QUESTION.containsMatchIn(s)) maxOf(most, NATURAL_REST) else most)) listOf(s) else splitLong(s, most) }
         val out = mutableListOf<String>()
         val sb = StringBuilder()
         for (p in parts) {
@@ -267,7 +294,8 @@ object Speech {
         var left = s
         while (left.length > limit) {
             val window = left.substring(0, limit)
-            var cut = maxOf(window.lastIndexOf(", "), window.lastIndexOf("; "), window.lastIndexOf(": "))
+            var cut = (Pauses.strong(left).lastOrNull { it <= limit && it >= limit / 3 } ?: 0) - 1   // where a speaker would stop
+            if (cut < 0) cut = maxOf(window.lastIndexOf(", "), window.lastIndexOf("; "), window.lastIndexOf(": "))
             if (cut < limit / 3) cut = window.lastIndexOf(' ')
             if (cut < limit / 3) cut = limit - 1
             out.add(left.substring(0, cut + 1).trim())
@@ -311,7 +339,12 @@ object Speech {
      */
     fun manner(sir: Boolean): String = "- This message came by voice and your answer will be read aloud. " +
         "Reply in the language the user spoke (if they mixed languages, the main one). " +
-        "Keep it short: usually one or two sentences, three at most, the key fact first. No lists, no formatting, no links, no emoji; " +
+        "Keep it short: usually one or two sentences, three at most, the key fact first. " +
+        "Make the first sentence short (under about twelve words), complete and useful: it is read aloud while you write the rest. " +
+        "Never open with a filler such as “Sure” or “Let me see”. " +
+        "If you need a tool, call it first, with nothing before it, or only what you are about to do (“I'll check the Log.”). " +
+        "Never say that something is done, sent, saved, found or true before the tool's result shows it. " +
+        "No lists, no formatting, no links, no emoji; " +
         "say numbers, times and units the way a person says them. " +
         "Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, " +
         "with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. " +
@@ -370,9 +403,6 @@ object Speech {
     /** A recording the wake listener kept is used only if it's fresh: the wake was moments ago. */
     fun tailFresh(writtenAt: Long, now: Long): Boolean = now - writtenAt in 0..8_000
 
-    /** Google's British male voices on Android are named like "en-gb-x-rjs-local" (rjs, gbb, gbd are men's voices). */
-    fun britishMale(name: String?): Boolean = name != null && Regex("en-gb-x-(rjs|gbb|gbd)(-|$)", RegexOption.IGNORE_CASE).containsMatchIn(name)
-
     /** "That's all", "never mind", "goodbye": the conversation is over. */
     fun endsTalk(text: String): Boolean = END.matches(text.trim().trim('.', '!', ' '))
 
@@ -429,23 +459,6 @@ object Speech {
         return rate to ByteArray(0)
     }
 
-    /** (sample rate, sound) of a WAV file only if it is plain 16-bit mono PCM (what the finish works on); else null. */
-    fun wavPcm16Mono(b: ByteArray): Pair<Int, ByteArray>? {
-        fun tag(at: Int, t: String) = at + 4 <= b.size && String(b, at, 4, Charsets.US_ASCII) == t
-        fun le16(at: Int) = (b[at].toInt() and 0xff) or ((b[at + 1].toInt() and 0xff) shl 8)
-        fun le32(at: Int) = le16(at) or (le16(at + 2) shl 16)
-        if (!(tag(0, "RIFF") && tag(8, "WAVE"))) return null
-        var at = 12
-        var ok = false
-        while (at + 8 <= b.size) {
-            val len = le32(at + 4).coerceAtLeast(0)
-            if (tag(at, "fmt ") && at + 24 <= b.size) ok = le16(at + 8) == 1 && le16(at + 10) == 1 && le16(at + 22) == 16
-            if (tag(at, "data")) return if (ok) wavData(b) else null
-            at += 8 + len + (len and 1)
-        }
-        return null
-    }
-
     /**
      * What a bot's voice memo says: the report as speech, without its Sources list, cut at a sentence end after about
      * [max] characters (a minute or so), with a pointer to the full report when it was cut.
@@ -457,6 +470,26 @@ object Speech {
         val cut = said.take(max)
         val end = maxOf(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "))
         return (if (end > max / 3) cut.take(end + 1) else cut.substringBeforeLast(' ') + "…") + " The full report is in the chat."
+    }
+
+    /** Gemini's speech as it streams: each event's sound goes to [each]. */
+    class StreamedSound(private val each: (Int, ByteArray) -> Unit) {
+        /** Some sound has come. */
+        var any = false; private set
+        /** The service said that was all. */
+        var over = false; private set
+        /** One event's data. Returns (status, body) when it's an error. */
+        fun event(data: String): Pair<Int, String>? {
+            val e = try { org.json.JSONObject(data) } catch (_: org.json.JSONException) { if (data.trim() == "[DONE]") over = true; return null }
+            if (e.optString("event_type") == "interaction.completed") over = true
+            e.optJSONObject("error")?.let { x -> return (x.optInt("code", 0).takeIf { it in 400..599 } ?: if (x.optString("code") == "gateway_timeout") 504 else 502) to data }
+            val d = e.optJSONObject("delta") ?: return null
+            if (d.optString("type") != "audio" || d.optString("data").isEmpty()) return null
+            val b = java.util.Base64.getDecoder().decode(d.optString("data"))
+            val rate = d.optInt("sample_rate", 0).takeIf { it in 8000..48000 } ?: Regex("rate=(\\d+)").find(d.optString("mime_type"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+            val (r, pcm) = wavData(b).let { (r, pcm) -> if (pcm === b) rate to b else r to pcm }
+            any = true; each(r, pcm); return null
+        }
     }
 
     // ---- why the voice never changed: a voice remembered forever, and failures nobody saw (see VoiceCache, ttsKeyProblem) ----
@@ -531,8 +564,4 @@ object Speech {
     /** Natural voices: fewer, longer pieces (every piece is one request against a small limit); a short first one so it starts fast. */
     const val NATURAL_FIRST = 220
     const val NATURAL_REST = 900
-    /** One plain line for "the natural voice didn't work, so the phone's voice spoke" (shown once, not every reply). */
-    fun fallbackNote(problem: String?, phone: String = "the phone's voice"): String =
-        if (problem.isNullOrBlank()) "Atlas's natural voice isn't available, so $phone spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice)."
-        else "Atlas's natural voice didn't work ($problem), so $phone spoke. Me → Voice → Test Each Voice shows why."
 }

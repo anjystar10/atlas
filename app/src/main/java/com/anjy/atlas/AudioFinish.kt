@@ -175,8 +175,88 @@ object AudioFinish {
         }
     }
 
+    /**
+     * The same finish on a voice that is still arriving, so it can be heard while the rest is being made: [feed] sound as
+     * it comes, [end] gives what is left with the room's tail. Every step is [process]'s own, sample by sample. The one
+     * thing [process] knows and this can't is how loud the whole piece is, so the level is followed as it goes, beginning
+     * at [level], what it was last time.
+     */
+    class Live(rate: Int, private val a: Amount = DEFAULT, level: Double = LEVEL, private val fixed: Boolean = false) {
+        private val fs = rate.toDouble()
+        private val tone = listOfNotNull(Biquad.highPass(fs, 80.0, 0.707), Biquad.peak(fs, 300.0, 1.0, a.boxDb), Biquad.peak(fs, 3200.0, 0.9, a.presenceDb),
+            if (8000.0 < 0.45 * fs) Biquad.highShelf(fs, 8000.0, a.airDb) else null).map { it.Flow() }
+        private val band = Biquad.highPass(fs, 2500.0, 0.707).Flow(); private val harm = Biquad.highPass(fs, 4000.0, 0.707).Flow()
+        private val base = 0.007 * fs; private val depth = 0.00035 * fs
+        private val src = DoubleArray((base + depth).toInt() + 3)                 // the last few ms, for the second voice
+        private val att = exp(-1.0 / (0.004 * fs)); private val rel = exp(-1.0 / (0.09 * fs)); private var env = 0.0
+        private val pre = DoubleArray((0.008 * fs).toInt())
+        private val combs = doubleArrayOf(0.0231, 0.0267, 0.0299, 0.0323).map { DoubleArray((it * fs).toInt()) }; private val lp = DoubleArray(4)
+        private val alls = listOf(0.005, 0.0017).map { DoubleArray(max(1, (it * fs).toInt())) }
+        private var i = 0
+        // loudness: what came in against what goes out, with half a second of ordinary speech at [level] to begin with
+        private val prior = 0.5 * fs * 0.01; private var sumIn = prior; private var sumOut = prior / (level * level)
+        /** How much louder the finished voice is made to match what came in; hand it to the next [Live]. */
+        var level = level; private set
+        private val ahead = max(1, (0.002 * fs).toInt()); private val relGain = exp(-1.0 / (0.06 * fs)); private var gain = 1.0
+        private val held = ArrayDeque<Double>(); private val need = ArrayDeque<Double>()
+        private var out = java.io.ByteArrayOutputStream()
+
+        fun feed(pcm: ByteArray): ByteArray { for (k in 0 until pcm.size / 2) one(((pcm[2 * k].toInt() and 0xff) or (pcm[2 * k + 1].toInt() shl 8)).toShort() / 32768.0, true); return taken() }
+        fun end(): ByteArray { repeat((TAIL_S * fs).toInt()) { one(0.0, false) }; while (held.isNotEmpty()) let(); return taken() }
+        private fun taken() = out.toByteArray().also { out = java.io.ByteArrayOutputStream() }
+
+        private fun one(x: Double, voice: Boolean) {
+            var y = x
+            for (f in tone) y = f.run(y)
+            if (a.exciter > 0) y += a.exciter * harm.run(tanh(4.0 * band.run(y)) / 4.0)
+            if (a.chorus > 0) {
+                src[i % src.size] = y
+                val p = i - (base + depth * sin(2 * PI * 0.4 * i / fs))
+                if (p >= 0) { val k = p.toInt(); val f = p - k; y += a.chorus * (src[k % src.size] * (1 - f) + src[(k + 1) % src.size] * f) }
+            }
+            val lvl = abs(y); env = if (lvl > env) att * env + (1 - att) * lvl else rel * env + (1 - rel) * lvl
+            y *= 10.0.pow(-cutDb(env, a.thresholdDb, a.ratio) / 20)
+            if (a.room > 0) {
+                val inp = pre[i % pre.size]; pre[i % pre.size] = y; var wet = 0.0
+                for ((c, buf) in combs.withIndex()) { val at = i % buf.size; val o = buf[at]; lp[c] = o * (1 - 0.35) + lp[c] * 0.35; buf[at] = inp + lp[c] * 0.62; wet += o * 0.25 }
+                for (buf in alls) { val at = i % buf.size; val b = buf[at]; val v = wet + b * 0.5; wet = b - v * 0.5; buf[at] = v }
+                y += a.room * wet
+            }
+            i++
+            if (voice && !fixed) { sumIn += x * x; sumOut += y * y; level = sqrt(sumIn / sumOut) }
+            y *= level
+            held.addLast(y); need.addLast(abs(y).let { if (it > CEILING) CEILING / it else 1.0 })
+            if (held.size > ahead) let()
+        }
+        /** The oldest sample leaves, turned down in time for any peak just behind it. */
+        private fun let() {
+            val least = need.min(); need.removeFirst()
+            gain = if (least < gain) least else relGain * gain + (1 - relGain) * min(1.0, least)
+            val s = ((held.removeFirst() * gain).coerceIn(-CEILING, CEILING) * 32767.0).toInt()
+            out.write(s and 0xff); out.write(s shr 8)
+        }
+    }
+    /** How much a voice is turned up after the finish, before any has been measured: what Atlas's own clip (voice-server/atlas-voice.wav) needs. */
+    const val LEVEL = 1.7
+    private const val CEILING = 0.89
+
+    /** How far a level is turned down (dB), with a soft knee. */
+    private fun cutDb(env: Double, thresholdDb: Double, ratio: Double): Double {
+        val knee = 6.0; val over = 20 * ln(max(env, 1e-9)) / ln(10.0) - thresholdDb
+        return when {
+            over <= -knee / 2 -> 0.0
+            over >= knee / 2 -> over * (1 - 1 / ratio)
+            else -> (1 - 1 / ratio) * (over + knee / 2).pow(2) / (2 * knee)
+        }
+    }
+
     /** A second-order filter (RBJ cookbook). */
     class Biquad(private val b0: Double, private val b1: Double, private val b2: Double, private val a1: Double, private val a2: Double) {
+        /** The same, one sample at a time. */
+        inner class Flow {
+            private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+            fun run(x: Double): Double { val v = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = v; return v }
+        }
         fun run(x: DoubleArray): DoubleArray {
             val y = DoubleArray(x.size)
             var x1 = 0.0; var x2 = 0.0; var y1 = 0.0; var y2 = 0.0

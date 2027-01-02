@@ -175,10 +175,15 @@ class VoicesTest {
 
     // ---------------------------------------------------------------- the rules
 
-    @Test fun theFirstPieceIsTheFirstClause() {
+    @Test fun theFirstPieceIsTheFirstWholeSentence() {
         val p = VoiceRules.pieces("Good evening, Anjy. I've cleared your inbox and moved the meeting to Thursday. Shall I start the bot, or would you rather look at the plan first?")
         assertEquals("Good evening, Anjy.", p[0]); assertTrue(p.size >= 2)
-        assertEquals("The laptop you asked about last week is back in stock", VoiceRules.pieces("The laptop you asked about last week is back in stock and it costs less than before, by a good margin.")[0])
+        // whole sentences, so the voice gets the tune right (King Anjy, 30 December 2026)
+        for (s in listOf("The laptop you asked about last week is back in stock and it costs less than before, by a good margin.", "Would you like me to call Tunde now, or shall I wait until he is back from Abeokuta?",
+            "If you leave before nine you will miss the worst of it, because the road is closed after that.", "For the weekend you still need rice, tomatoes, onions, pepper, and the big pot from the kitchen.")) assertEquals(listOf(s), VoiceRules.pieces(s))
+        assertEquals("Sure. I moved it to four.", VoiceRules.pieces("Sure. I moved it to four. Then we can talk about the rest.")[0])
+        val very = "The meeting with the design team has moved to ten because two of them are flying in from Abuja in the morning; the room is still the one on the third floor next to the kitchen, and they have asked for the big screen and some water."
+        assertEquals(very.substring(0, very.indexOf(';') + 1), VoiceRules.pieces(very)[0]); assertEquals(very, VoiceRules.pieces(very).joinToString(" "))
         assertEquals(listOf("It costs £1,250."), VoiceRules.pieces("It costs £1,250."))
         val long = "Rain is likely in the morning, and it should clear by noon. ".repeat(12).trim()
         assertEquals("not a word is lost", long, VoiceRules.pieces(long).joinToString(" ")); assertTrue(VoiceRules.pieces(long).all { it.length <= 230 })
