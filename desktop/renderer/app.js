@@ -44,7 +44,7 @@ import { eraseCard, afterErase } from './erase.js';   // >>> erase atlas
 import { wire as settingsWire } from './settingswire.js';   // >>> Atlas's own settings (change_setting)
 import * as selfwire from './selfwire.js';   // >>> self-awareness (version, changelog, updates, what's around)
 import * as HUD from './hud.js';   // >>> HUD mode: the PC's cinematic voice-first screen (hud.js) <<<
-import { S as BOT, LABELS as BOT_LABELS, FINAL as BOT_FINAL, WAITING_ON_USER as BOT_WAITING, summary as botSummary } from './bots.js';
+import { S as BOT, LABELS as BOT_LABELS, FINAL as BOT_FINAL, WAITING_ON_USER as BOT_WAITING, summary as botSummary, NOT_TYPED } from './bots.js';
 const host = window.atlasHost;
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -417,7 +417,7 @@ function renderBots(page) {
     const c = h(`<div class="card" style="margin-top:14px"><div class="small warn" style="font-weight:600">It asks:</div><div style="font:400 19px var(--serif);margin-top:4px">${esc(j.question || '')}</div>
       <textarea class="field" id="botask" rows="2" placeholder="Your answer" style="margin-top:12px"></textarea><div class="row" style="margin-top:10px"><div class="grow"></div><button class="btn primary" id="bans">Send</button></div></div>`);
     const ta = c.querySelector('#botask'); ta.value = botDraft; ta.oninput = () => (botDraft = ta.value);
-    const send = () => { const t = ta.value.trim(); if (!t) return; botDraft = ''; bots.answer(j.id, t); };
+    const send = () => { const t = ta.value.trim(); if (!t) return; if (bots.answer(j.id, t, host.hand.typed(true) === true) === false) return toast(NOT_TYPED, 6000); botDraft = ''; };
     c.querySelector('#bans').onclick = send; ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
     col.appendChild(c);
   }

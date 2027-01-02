@@ -54,7 +54,8 @@ sheet's two buttons, the switches on the Link page). Its `key` names what it ans
   with Send, the words have to be yours: every change made by a key of yours, and by what that key writes. Your own Ctrl+V and your press on
   an @name count. Anything else (a draft Atlas brings back, dictation, the emoji panel, your Ctrl+Z bringing text back) makes it no answer until the box
   is empty. Dictation, emoji, the touch keyboard and programs that write Yoruba letters all look like another program, so he isn't left without a way (ONE-R8): the words
-  come on a card, and his press on its yes button, after the usual 700 ms, sends exactly those. An ordinary message, when no question waits, isn't held to this.
+  come on a card, and his press on its yes button, after the usual 700 ms, sends exactly those. The card says what was asked, and a long answer has to have been in view to its end, without a gap, before
+  the button counts (ONE-R9; so on every sheet with a yes). Page Down and the arrows turn it. An ordinary message, when no question waits, isn't held to this.
 - **A message to Atlas** (ONE-R7) can be a yes as well. The chat's box and the HUD's line are followed like the answer boxes, and every message carries `Whose`: `Typed` only if
   every word and the press that sends it are yours (and, with Enter, you brought the keyboard there, by a press on TEXT or on an idea too), otherwise
   `Unproven`, which is what it is unless somebody says so. Ask Again is never yours. Nothing is refused: the message goes. Whether it is a yes is for the one rule of the phone and the PC,
@@ -211,7 +212,7 @@ kept the test's own second window behind. The same commit passed on a second run
 in here too.)
 
 1. A second reviewer has to confirm R25-R7 to R10, and with them R10-R15, before any real approval goes near this app.
-   After that, ten clicks with King Anjy's own hand (R25-R6), with the mouse, the touchpad and Enter: no test on Windows can
+   After that, ten clicks with King Anjy's own hand (R25-R6), with the mouse, the touchpad and Enter, and one answer in words (Bots, Planner Bot; it always waits for one): no test on Windows can
    show a yes arriving. If Windows calls one of his devices something other than hardware, its yes is refused, and says so.
 2. P7-R2 stays open until `measure-laptop.ps1` has run on his laptop, with his OK, for both renderers. The default renderer
    is unchanged until then.

@@ -360,6 +360,31 @@ impl MockCrew {
         });
     }
 
+    /// Planner Bot is on a mission and waits for an answer in words.
+    pub fn planner_asks(&self) {
+        self.with(|s| {
+            s.missions.push(Mission {
+                id: "m-launch".into(),
+                bot: "planner".into(),
+                goal: "Plan the launch week".into(),
+                now: "Needs your answer".into(),
+                tone: "warn".into(),
+                stats: "4 steps · 1 min · Gemini".into(),
+                can_pause: true,
+                ..Mission::default()
+            });
+            let you = Message { you: true, text: "Plan the launch week.".into(), ago: "3m".into(), ..Message::default() };
+            s.threads.push(T {
+                id: "t-planner".into(),
+                title: String::new(),
+                members: vec!["planner".into()],
+                messages: vec![you],
+                unread: 1,
+            });
+        });
+        self.ask_question("m-launch", "q-launch-day", "Which day should the launch be, and why that one?");
+    }
+
     /// Atlas was closed while the mission was doing this (for tests).
     pub fn unsure(&self, mission: &str, step: &str, what: &str) {
         self.with(|s| {
@@ -508,7 +533,16 @@ impl Crew for MockCrew {
             let answers = if waits { format!(" answers {question}") } else { String::new() };
             s.calls.push(format!("post {thread} fresh={fresh}{answers}"));
             if let Some(t) = s.threads.iter_mut().find(|t| t.id == thread) {
+                // answered: it doesn't ask that any more, here or on its page
+                for m in t.messages.iter_mut().filter(|m| waits && m.question == question) {
+                    m.awaiting = false;
+                }
                 t.messages.push(Message { you: true, text: text.into(), ago: "now".into(), ..Message::default() });
+            }
+            for m in s.missions.iter_mut().filter(|m| waits && m.question_id == question) {
+                m.question.clear();
+                m.now = "Working: Going on with your answer".into();
+                m.tone = "accent".into();
             }
         });
         Ok(())

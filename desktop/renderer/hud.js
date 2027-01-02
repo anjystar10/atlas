@@ -9,7 +9,7 @@ import * as sync from './sync.js';
 import * as aware from './aware.js';
 import { OPENING, LISTENING } from './hearlong.js';
 import { bots } from './botwire.js';
-import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
+import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED, NOT_TYPED } from './bots.js';
 import { UPDATE_BOTH } from './approvalid.js';
 import { Mind } from './mind.js';
 import * as SEEN from './onscreen.js';
@@ -169,7 +169,7 @@ function onClick(e) {
   else if (k === 'classic') exit();
   else if (k === 'mute') toggleMute();
   else if (k === 'allow' || k === 'deny') { const id = b.closest('[data-job]')?.dataset.job; if (id && k === 'deny') bots.approve(id, false); else if (id) allow(id, b.dataset.token); }
-  else if (k === 'answer') { const card = b.closest('[data-job]'); const inp = card && card.querySelector('input'); const t = inp && inp.value.trim(); if (t) { bots.answer(card.dataset.job, t); inp.value = ''; } }
+  else if (k === 'answer') { const card = b.closest('[data-job]'); const inp = card && card.querySelector('input'); const t = inp && inp.value.trim(); if (t) { if (bots.answer(card.dataset.job, t, !!host.hand && host.hand.typed(true) === true) === false) deps.toast(NOT_TYPED, 6000); else inp.value = ''; } }
   else if (k === 'boxclose') closeBox();
   else if (k === 'wallclose') clearWall();
 }

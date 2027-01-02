@@ -369,7 +369,7 @@ async function botsTool(a) {
     case 'stop': b.stop(j.id); return { out: 'Stopped.', step: 'Stopped ' + name };
     case 'answer': { const t = String(a.text || '').trim(); if (j.state !== S.AWAITING_ANSWER || !t) return { out: "Error: that bot isn't waiting for an answer." };
       if (j.budgetStop) return approveTool({ ref: 'bot:' + j.id, yes: true, answer: t });   // more budget is a yes: the same checks
-      if (unsureAnswer(t)) return { out: notPassedOn() }; b.answer(j.id, t); return { out: 'Answered the bot.', step: 'Answered ' + name }; }
+      if (unsureAnswer(t)) return { out: notPassedOn() }; b.answer(j.id, t, heardHand); return { out: 'Answered the bot.', step: 'Answered ' + name }; }
     default: return { out: 'Error: unknown action ' + a.action };
   }
 }
@@ -425,7 +425,7 @@ async function approveTool(a) {
     const no = notTold(p); if (no) return { out: 'Error: not allowed: ' + no };
     always = c.always && !!a.always;
   }
-  if (kind === 'bot' && p.question) { const t = String(a.answer || '').trim(); if (!t) return { out: `Error: the bot asked “${p.what}”; give the user's answer in answer.` }; if (!moreBudget && unsureAnswer(t)) return { out: notPassedOn() }; src.bots.answer(id, t); return { out: 'Gave the bot the answer.', step: 'Answered the bot' }; }
+  if (kind === 'bot' && p.question) { const t = String(a.answer || '').trim(); if (!t) return { out: `Error: the bot asked “${p.what}”; give the user's answer in answer.` }; if (!moreBudget && unsureAnswer(t)) return { out: notPassedOn() }; if (src.bots.answer(id, t, moreBudget || heardHand) === false) return { out: notPassedOn() }; return { out: 'Gave the bot the answer.', step: 'Answered the bot' }; }
   if (kind === 'bot') { if (!src.bots.approve(id, yes, yes && always, yes && ['today', 'bot', 'plan'].includes(a.scope) ? a.scope : null, p.token)) return { out: 'Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.' }; return { out: yes ? 'Allowed; the bot carries on.' : 'Denied; the bot will find another way or stop.', step: (yes ? 'Allowed: ' : 'Denied: ') + String(p.what).slice(0, 60) }; }
   if (kind === 'phone') { const ok = await src.link.answerTask(id, yes, p.token); return ok ? { out: yes ? 'Allowed on the phone.' : 'Denied on the phone.', step: yes ? 'Allowed on your phone: ' + String(p.what).slice(0, 50) : 'Denied on your phone' } : { out: 'It was already answered on the phone.' }; }
   const ask = asks.get(p.ref); asks.delete(p.ref);

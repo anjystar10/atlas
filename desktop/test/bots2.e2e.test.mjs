@@ -3,6 +3,7 @@
 // Atlas closes mid-job. The engine is the real bots.js; only the AI and the tools are fakes. (docs/BOTS_V2.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 const B = await import('../renderer/bots.js');
 const { dayOf } = await import('../renderer/crew.js');
 
@@ -106,6 +107,21 @@ test('v2: three agents work in parallel (one with its own sub-agent); the checke
   assert.ok(w.events.includes('mission.updated'));
 });
 
+test('R31-R7: his own words give a bot more for today; an ordinary answer needs no hand', async () => {
+  const w = world(({ first, n }) => (first.startsWith('You are checking') ? turn(call('verdict', { ok: true })) : n < 3 ? turn(call('web_search', { query: 'q' + n })) : turn(call('finish', { report: 'All done.' }))),
+    { usage: { atlas: { day: dayOf(1000), calls: 298, ms: 0, money: 0, extraCalls: 0, extraMs: 0 } } });
+  await w.bots.init(); const j = w.bots.deploy('A long research job', ''); await settle(w); assert.equal(j.budgetStop, true);
+  assert.notEqual(w.bots.answer(j.id, 'yes, go on', true), false); await settle(w);
+  assert.equal(j.state, B.S.COMPLETED); assert.ok(w.usage.atlas.extraCalls > 0);
+  j.state = B.S.AWAITING_ANSWER; j.question = 'Blue or red?'; assert.notEqual(w.bots.answer(j.id, 'Blue'), false); assert.notEqual(j.state, B.S.AWAITING_ANSWER);
+  // and every place on the screen that answers a bot says whose words they are
+  for (const [f, re] of [['app.js', /bots\.answer\(/g], ['hud.js', /bots\.answer\(/g], ['crewui.js', /threads\.post\(t\.id, USER/g]]) {
+    const text = fs.readFileSync(new URL('../renderer/' + f, import.meta.url), 'utf8'), lines = text.split('\n').filter((l) => l.match(re));
+    assert.ok(lines.length, f); for (const l of lines) assert.match(l, /NOT_TYPED/, f + ': ' + l.trim().slice(0, 120));
+    assert.match(text, /hand\.typed\(true\) === true/, f);
+  }
+});
+
 test('v2: when the day\'s budget runs out the bot stops and asks; more budget lets it carry on; "stop" makes it report', async () => {
   const w = world(({ first, n }) => {
     if (first.startsWith('You are checking')) return turn(call('verdict', { ok: true }));
@@ -130,7 +146,11 @@ test('v2: when the day\'s budget runs out the bot stops and asks; more budget le
   const k = w.bots.deploy('Another job', '');
   await settle(w);
   assert.equal(k.state, B.S.AWAITING_ANSWER);
-  w.bots.answer(k.id, 'no, stop there');
+  // more budget is a yes: only in his own hand (R31-R7). Nobody saying whose the words are is no
+  for (const his of [false, undefined, null, 'yes']) assert.equal(w.bots.answer(k.id, 'yes, go on', his), false);
+  assert.deepEqual([k.state, k.budgetStop], [B.S.AWAITING_ANSWER, true], 'it still waits');
+  assert.ok(w.bots.mayAnswer(k.id, 'yes, go on', true) && w.bots.mayAnswer(k.id, 'no', false));
+  w.bots.answer(k.id, 'no, stop there');   // a no counts from anywhere
   await settle(w);
   assert.ok(B.FINAL.has(k.state), k.state);
   assert.equal(k.budgetStop, false);

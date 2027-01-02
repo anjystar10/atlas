@@ -184,6 +184,8 @@ pub struct Conversation {
     pub placeholder: String,
     /// The question that waits for an answer here, by its id (empty: none).
     pub question: String,
+    /// Its words.
+    pub asked: String,
     /// "Start this as a separate task" shows (the bot is busy).
     pub show_fresh: bool,
     /// The conversation is gone ("This conversation was deleted.").
@@ -405,15 +407,20 @@ impl BotsModel {
 
     /// The question that waits for an answer where you are, by its id (empty: none).
     fn question_here(&self) -> String {
+        self.asked_here().0
+    }
+
+    /// The same, and its words.
+    fn asked_here(&self) -> (String, String) {
         match &self.place {
             Place::Thread(t) => {
                 let waiting = |t: super::crew::Thread| t.messages.into_iter().rev().find(|m| m.awaiting);
-                self.crew.thread(t).and_then(waiting).map(|m| m.question).unwrap_or_default()
+                self.crew.thread(t).and_then(waiting).map(|m| (m.question, m.text)).unwrap_or_default()
             }
             Place::Mission(m) => {
-                self.crew.mission(m).filter(|m| !m.question.is_empty()).map(|m| m.question_id).unwrap_or_default()
+                self.crew.mission(m).filter(|m| !m.question.is_empty()).map(|m| (m.question_id, m.question)).unwrap_or_default()
             }
-            _ => String::new(),
+            _ => Default::default(),
         }
     }
 
@@ -1004,7 +1011,7 @@ impl BotsModel {
             }
             Place::Thread(t) => {
                 v.conversation = self.conversation(t);
-                v.conversation.question = self.question_here();
+                (v.conversation.question, v.conversation.asked) = self.asked_here();
                 v.breathing = v.conversation.dot == "live";
                 v.members = others(self.crew.as_ref());
             }

@@ -69,6 +69,8 @@ export global BotsData {
     in property <int> c-latest;
     // the question that waits for an answer in this conversation, by its id
     in property <string> c-question;
+    // its words
+    in property <string> c-asked;
     in-out property <string> composer;
     in-out property <bool> fresh;
     // ---- a bot's Details
@@ -150,6 +152,7 @@ export global BotsData {
     in-out property <string> w-field;
     in-out property <string> w-words;
     in-out property <string> w-question;
+    in-out property <string> w-asked;
     in-out property <int> w-n;
     callback say(string, string, string);
     // ---- the Add a Trigger sheet
@@ -584,7 +587,8 @@ component Chips inherits VerticalLayout {
 
 export component BotsScreen inherits Rectangle {
     Undim { sheet: BotsData.sheet + BotsData.w-field; }
-    function show-words(field: string, words: string, question: string) {
+    function show-words(field: string, words: string, question: string, asked: string) {
+        BotsData.w-asked = asked;
         BotsData.w-n += 1;
         BotsData.w-words = words;
         BotsData.w-question = question;
@@ -856,7 +860,7 @@ export component BotsScreen inherits Rectangle {
                                 written: { field: "composer", words: BotsData.composer };
                                 in-view: !Shell.dim;
                                 yes => { BotsData.send(BotsData.c-question); }
-                                unproven => { root.show-words("composer", BotsData.composer, BotsData.c-question); }
+                                unproven => { root.show-words("composer", BotsData.composer, BotsData.c-question, BotsData.c-asked); }
                                 accessible-action-default => {
                                     if (BotsData.c-question == "") {
                                         BotsData.send("");
@@ -1497,7 +1501,7 @@ export component BotsScreen inherits Rectangle {
                         card-w: asked.width;
                         card-h: asked.height;
                         yes => { BotsData.answer(BotsData.m-question-id); }
-                        unproven => { root.show-words("answer", BotsData.f-answer, BotsData.m-question-id); }
+                        unproven => { root.show-words("answer", BotsData.f-answer, BotsData.m-question-id, BotsData.m-question); }
                     }
                 }
             }
@@ -1778,8 +1782,8 @@ export component BotsScreen inherits Rectangle {
         }
         no => { BotsData.w-field = ""; }
         dismiss => { BotsData.w-field = ""; }
-        if BotsData.w-field == "answer" && BotsData.m-question != "": Line {
-            text: "It asks: " + BotsData.m-question;
+        if BotsData.w-asked != "": Line {
+            text: "It asks: " + BotsData.w-asked;
             tone: "warn";
         }
         Serif {

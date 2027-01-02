@@ -61,7 +61,8 @@ export function tree(id) {
 }
 export const startMission = (botId, goal, opts = {}) => engine().startMission(botId, goal, opts);
 export const approve = (id, yes, always, scope = null, shown = null) => jobs().approve(id, yes, always, scope, shown);   // scope (autonomy): 'today' | 'bot' | 'plan'
-export const answer = (id, text) => jobs().answer(id, text);
+export const answer = (id, text, his = false) => jobs().answer(id, text, his);
+export const mayAnswer = (id, text, his = false) => jobs().mayAnswer(id, text, his);
 export const steer = (id, text) => jobs().steer(id, text);
 export const stop = (id) => jobs().stop(id);
 export const pause = (id) => jobs().pause(id);

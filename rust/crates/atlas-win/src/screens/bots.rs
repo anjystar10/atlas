@@ -34,7 +34,10 @@ use self::model::{BotsModel, Effect, Input, Msg, Row, plain, trigger_kinds};
 /// The screen, for the shell's registry.
 #[must_use]
 pub fn screen() -> Box<dyn Screen> {
-    Box::new(BotsScreen::new(Arc::new(mock::MockCrew::demo())))
+    let crew = mock::MockCrew::demo();
+    // one more, that waits for an answer in words: for his own try of it (docs/rewrite/win-next.md)
+    crew.planner_asks();
+    Box::new(BotsScreen::new(Arc::new(crew)))
 }
 
 /// The Bots page over the bots runtime.
@@ -169,6 +172,7 @@ fn show(ui: &AppWindow, m: &BotsModel, lists: &Lists) {
     d.set_c_busy(conv.busy);
     lists.messages.borrow_mut().set(conv.messages, same_message, message);
     d.set_c_question(conv.question.into());
+    d.set_c_asked(conv.asked.into());
     d.set_c_empty(conv.empty.into());
     d.set_c_mentions(keep(Some(d.get_c_mentions()), strings(conv.mentions)));
     d.set_c_placeholder(conv.placeholder.into());

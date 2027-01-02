@@ -97,16 +97,17 @@ const linkedAnywhere = (mid) => data.threads.some((t) => t.links && t.links[mid]
 /**
  * The user (or a bot, or Atlas) says something. In a bot's own conversation the user's message goes to that bot first:
  * it answers the question the bot is waiting on, or redirects the work it's doing (it reads it before its next step),
- * or starts a new mission. In a group chat, @mentions decide (threadcore.decide). Returns the message.
+ * or starts a new mission. [opts.his]: typed and sent by his own hand; false comes back, and nothing is said, when the bot's question needs that (bots.js, mayAnswer). In a group chat, @mentions decide (threadcore.decide). Returns the message.
  */
 export function post(threadId, from, text, opts = {}) {
   const t = get(threadId); if (!t) return null;
   const roster = crew.bots();
-  const m = add(t, { from, text: String(text || ''), mentions: mentionsIn(text, roster) });
+  const mentions = mentionsIn(text, roster), asking = from === USER ? openQuestions(t) : [];
+  const target = asking.find((q) => mentions.includes(q.bot)) || (asking.length === 1 && (!mentions.length || t.kind === 'direct') ? asking[0] : null);
+  if (target && !crew.mayAnswer(target.mission, String(text || ''), opts.his === true)) return false;
+  const m = add(t, { from, text: String(text || ''), mentions });
   if (from === USER) {
-    const asking = openQuestions(t);
-    const target = asking.find((q) => m.mentions.includes(q.bot)) || (asking.length === 1 && (!m.mentions.length || t.kind === 'direct') ? asking[0] : null);
-    if (target) { crew.answer(target.mission, m.text); return m; }
+    if (target) { crew.answer(target.mission, m.text, opts.his === true); return m; }
     if (t.kind === 'direct') {
       const busy = activeMission(t.id);
       if (busy && busy.state === 'awaiting_approval') { add(t, { from: ATLAS, kind: 'note', text: 'It\'s waiting for your OK on the card above: tap Allow or Deny. (Your message is passed on too.)' }); crew.steer(busy.id, m.text); return m; }

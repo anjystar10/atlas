@@ -10,7 +10,7 @@ import * as crew from './crewface.js';
 import * as threads from './threads.js';
 import * as TR from './trigrules.js';
 import { CAP_IDS, CAP_LABELS, DEFAULT_BUDGET, HOMES, planProgress, defaultAccess, startAccess } from './crew.js';
-import { LABELS as BOT_LABELS, tokenOf, CHANGED } from './bots.js';
+import { LABELS as BOT_LABELS, tokenOf, CHANGED, NOT_TYPED } from './bots.js';
 import { USER, ATLAS, preview } from './threadcore.js';
 import { extras } from './botwire.js';
 import { kindFor, tierOf } from './autonomy.js';   // >>> autonomy: wider OKs on the approval card
@@ -180,9 +180,10 @@ function conversation(col, id, k) {
   box.querySelectorAll('[data-n]').forEach((c) => (c.onclick = () => { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + '@' + c.dataset.n + ' '; drafts[key] = ta.value; window.atlasHost.hand.own(() => ta.focus()); }));
   const send = () => {
     const text = ta.value.trim(); if (!text) return;
-    drafts[key] = '';
+    const his = window.atlasHost.hand.typed(true) === true;   // asked now, while his press is being handled
     const fresh = !!(box.querySelector('#tfresh') && box.querySelector('#tfresh').checked);
-    threads.post(t.id, USER, text, { fresh });
+    if (threads.post(t.id, USER, text, { fresh, his }) === false) return k.toast(NOT_TYPED, 6000);
+    drafts[key] = '';
     k.render(true);
   };
   box.querySelector('#tsend').onclick = send;

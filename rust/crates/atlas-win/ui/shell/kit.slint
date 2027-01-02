@@ -409,6 +409,19 @@ export component Sheet inherits Rectangle {
     }
     property <int> let-go: Steady.let-go;
     changed let-go => { scope.focus(); }
+    // how far down it has been in view, without a gap: its yes counts only once all of it was (ONE-R9). A jump to the end (the
+    // toolkit shows a button that Tab comes to) leaves a gap, so it doesn't count
+    property <length> seen-to;
+    property <length> shown-to: pane-view.height - pane-view.content-y;
+    property <bool> all-seen: max(root.seen-to, pane-view.height) >= pane-view.content-height - 30px;
+    changed shown-to => {
+        if (-pane-view.content-y <= max(root.seen-to, pane-view.height)) {
+            root.seen-to = max(root.seen-to, root.shown-to);
+        }
+    }
+    function turn(by: length) {
+        pane-view.content-y = min(0px, max(pane-view.height - pane-view.content-height, pane-view.content-y - by));
+    }
     // .overlay { animation: fade .18s }
     opacity: 0;
     animate opacity { duration: Motion.reduce ? 0ms : 180ms; }
@@ -425,6 +438,17 @@ export component Sheet inherits Rectangle {
             if (e.text == Key.Escape) {
                 root.dismiss();
                 return accept;
+            }
+            // a long one is read with the keyboard too
+            if (pane-view.content-height > pane-view.height) {
+                if (e.text == Key.PageDown || e.text == Key.PageUp) {
+                    root.turn(pane-view.height * (e.text == Key.PageDown ? 0.8 : -0.8));
+                    return accept;
+                }
+                if (e.text == Key.DownArrow || e.text == Key.UpArrow) {
+                    root.turn(e.text == Key.DownArrow ? 60px : -60px);
+                    return accept;
+                }
             }
             return reject;
         }
@@ -458,7 +482,7 @@ export component Sheet inherits Rectangle {
             raised: false;
             // clicks inside the sheet stay in the sheet
             TouchArea { }
-            Flickable {
+            pane-view := Flickable {
                 content-height: lay.preferred-height;
                 lay := VerticalLayout {
                     height: self.preferred-height;
@@ -514,6 +538,7 @@ export component Sheet inherits Rectangle {
                             danger: root.danger;
                             key: "sheet:" + root.key;
                             answers: root.answers;
+                            in-view: root.all-seen && self.absolute-position.y >= pane.absolute-position.y && self.absolute-position.y + self.height <= pane.absolute-position.y + pane.height;
                             card-x: pane.absolute-position.x;
                             card-y: pane.absolute-position.y;
                             card-w: pane.width;

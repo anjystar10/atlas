@@ -11,6 +11,7 @@ import { parsePlanTree, planText, planProgress, missionDefaults, mayUse as crewM
   dryRunSkips, refused, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
 import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired, listed } from './autonomy.js';   // >>> autonomy
 
+import { mayPassOn } from './yes.js';   // whose answer it is: Rust's rule, as in the chat and on the phone
 import { detailOf, actionHash, fingerprint } from './approvalid.js';   // which request a yes answers
 export const S = {
   QUEUED: 'queued', RUNNING: 'running', WAITING_RETRY: 'waiting_retry', AWAITING_APPROVAL: 'awaiting_approval', AWAITING_ANSWER: 'awaiting_answer',
@@ -55,6 +56,8 @@ export const requestOf = (a) => (a && a.req ? { req: a.req, fp: fingerprint(a.wh
 /** The same as one word, for a button to carry: "number.fingerprint". */
 export const tokenOf = (a) => { const r = requestOf(a); return r && r.req + '.' + r.fp; };
 /** Said when a yes was for something that isn't waiting any more. */
+/** Shown when [answer] doesn't take the words. (A draft the page put back counts as not his.) */
+export const NOT_TYPED = "That wasn't sent: it asks for more of its budget, and Atlas couldn't tell that you typed all of this yourself. Empty the box and type it again.";
 export const CHANGED = 'That request changed or was already answered, so your OK didn\'t count. Look at what it asks now.';
 export const canMove = (from, to) => (MOVES[from] || []).includes(to);
 /** After a restart: a running job goes back in the queue, unless an action was mid-way (outcome unknown: the user checks). */
@@ -403,8 +406,15 @@ export function createBots(deps) {
       move(x, S.QUEUED, t);
     }
   }
-  function answer(id, text) {
+  /** May these words answer what it asks? More of its budget is a yes, so they have to be his: [his], typed by his own hand, or said (R31-R7). A no, and any other answer, always may. */
+  function mayAnswer(id, text, his) {
+    const j = job(id);
+    return !(j && j.state === S.AWAITING_ANSWER && j.budgetStop) || refused(text) || mayPassOn({ answer: text, text, trust: 'typed', hand: his === true });
+  }
+  /** False: not taken, since nobody can say that the words are his ([mayAnswer]); it still waits. */
+  function answer(id, text, his = false) {
     const j = job(id); if (!j || j.state !== S.AWAITING_ANSWER || !String(text || '').trim()) return;
+    if (!mayAnswer(id, text, his)) return false;
     if (j.budgetStop) {
       // "Stop" (or any no): it writes the report with what it has; anything else gives it a little more for today
       if (refused(text)) { j.budgetStop = false; j.question = null; j.wrapUp = true; step(j, 'You told it to stop and report'); move(j, S.QUEUED, now()); persist(); changed(); touch(j); pump(); return; }
@@ -854,7 +864,7 @@ export function createBots(deps) {
   }
 
   return {
-    jobs, init, ready: () => ready, deploy, pause, resume, stop, approve, approveAll, answer, handBack, carryOn, remove, pump, job, active, steer, wrapUp, giveMore,
+    jobs, init, ready: () => ready, deploy, pause, resume, stop, approve, approveAll, answer, mayAnswer, handBack, carryOn, remove, pump, job, active, steer, wrapUp, giveMore,
     on: (ev, fn) => em.on(ev, fn),
     /** A mission and its agent tree, for the job page and Atlas: {job, agents: [{job, agents}]} */
     tree: (id) => { const walk = (j, d = 0) => ({ job: j, agents: d > 6 ? [] : (j.children || []).map(job).filter(Boolean).map((k) => walk(k, d + 1)) }); const j = job(id); return j ? walk(j) : null; },

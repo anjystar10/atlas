@@ -374,6 +374,24 @@ fn a_message_is_a_yes_only_in_his_own_hand() {
     assert_eq!(*w.notes.yes.lock().unwrap(), [false], "Ask Again was a yes");
 }
 
+/// For his own try: a bot of the stand-ins that waits for an answer in words, and goes on when it has one.
+fn a_bot_waits_for_an_answer_in_words() {
+    let w = World::new(Some("bots"), None);
+    let d = w.app.ui.global::<BotsData>();
+    d.invoke_open_row("planner".into(), false);
+    w.pass(1000);
+    assert!(d.get_c_question() == "q-launch-day" && d.get_c_asked().contains("Which day"));
+    w.click(w.at("Message Planner Bot"));
+    w.typed("Friday");
+    w.pass(1000);
+    w.key(Key::Return);
+    w.pass(100);
+    assert_eq!(d.get_c_question(), "", "it still asks");
+    let messages = d.get_c_messages();
+    let last = messages.row_data(messages.row_count() - 1).unwrap();
+    assert!(last.you && last.text == "Friday", "{last:?}");
+}
+
 /// ONE-R5: Enter in the box that answers a question is a yes: he brought the keyboard there, and he wrote the words.
 fn an_answer_in_words_is_his() {
     // both boxes an answer can be written in: a conversation's, and the one on a mission's page
@@ -503,6 +521,28 @@ fn an_answer_in_words_is_his() {
         w.click(w.at("Send It"));
         assert_eq!(took(), ["Bẹẹni, ra a"], "{label}: the words on the card, not what the box holds by now");
         assert!(d.get_w_field().is_empty());
+
+        // a long one has to have been in view to its end; Tab and Enter alone don't do (ONE-R9), and it says what was asked
+        let long = "Yes, buy it, but only if it is on sale. ".repeat(400);
+        put(&long);
+        d.set_c_asked("Shall I buy one?".into());
+        click_in_it();
+        w.key(Key::Return);
+        w.pass(100);
+        assert!(w.find("It asks: Shall I buy one?").is_some(), "{label}: the card doesn't say what was asked");
+        for _ in 0..2 {
+            w.key(Key::Tab);
+        }
+        w.pass(1000);
+        w.key(Key::Return);
+        assert!(took().is_empty() && !d.get_w_field().is_empty(), "{label}: sent without having been read");
+        for page in 0..40 {
+            w.key(if page < 15 { Key::PageUp } else { Key::PageDown });
+            w.pass(50);
+        }
+        w.pass(1000);
+        w.key(Key::Return);
+        assert_eq!(took(), [long.as_str()], "{label}: read to its end, it counts");
     }
 }
 
@@ -810,7 +850,8 @@ fn the_same_words_go_out_once() {
 #[test]
 fn clicks_and_keys() {
     init_no_event_loop();
-    let cases: [(&str, fn()); 16] = [
+    let cases: [(&str, fn()); 17] = [
+        ("a bot waits for an answer in words", a_bot_waits_for_an_answer_in_words),
         ("a message is a yes only in his own hand", a_message_is_a_yes_only_in_his_own_hand),
         ("an answer in words is his", an_answer_in_words_is_his),
         ("ALLOW gives up the focus", allow_gives_up_the_focus_when_another_window_comes),
