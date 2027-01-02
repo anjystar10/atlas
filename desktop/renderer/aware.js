@@ -10,10 +10,11 @@
 // It has no imports from the rest of the app: the app plugs its parts in with use(), so it stays testable on its own.
 
 import { userSaid, consent as crewConsent } from './crew.js';
+import * as Y from './yes.js';   // whose yes it is, and to what: Rust's rules, the phone's too
 import { tokenOf } from './bots.js';
-import { UPDATE_BOTH, closing, answered, aboutLevel, aboutBudget } from './approvalid.js';
-import { TYPED, NONE, UNSURE, mayApprove, mayAlways, whyNot } from './hearsure.js';   // an unsure hearing never approves anything
-import { LEVEL_LABELS, grantText, briefLine } from './autonomy.js';   // >>> autonomy
+import { UPDATE_BOTH, aboutLevel, aboutBudget } from './approvalid.js';
+import { TYPED, NONE } from './hearsure.js';   // an unsure hearing never approves anything
+import { LEVEL_LABELS, grantText, briefLine, worked } from './autonomy.js';   // >>> autonomy
 import { rule, strict } from './rules.js';
 const caps = new Map();
 /** { id, tools: () => [declarations], run: async (call) => result | null, brief?: () => string | null, forBots?, forChat? } */
@@ -48,7 +49,7 @@ let heardText = '', heardAt = 0, heardTrust = TYPED, heardHand = true;
 export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED, hand = true } = {}) {
   heardHand = hand === true;
   heardTrust = trust;
-  heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || put(); atListen = null; opening = false; refused = false; naming = null;
+  heardText = String(text || ''); heardAt = Date.now(); const r = Y.heard({ only: can, spoken, listened: atListen, now: put() }); answerable = r.can; missed = r.missed; atListen = null; opening = false; refused = false; naming = null;
   told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
 /** The microphone is being opened ... */
@@ -58,14 +59,14 @@ export function hearing() { if (opening && atListen) atListen = put(); opening =
 // ... and only for what Atlas's last reply put to them, word for word (R16-R10, approvalid.js closing): "yes" to Bob's
 // email must not pay a bill that came up since, or that the reply never mentioned.
 let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true, whole = () => true, missed = false, refused = false, opening = false;
-/** What the last reply put to them, unless something newer stands below it by now (a report, the phone's own question): then a yes may be about that. And unless part of it never
- *  reached them: not in view in Atlas's own window (the HUD's one short line isn't all of it), nor said to its end (onscreen.js). */
-function put() { const gone = !newest(), part = !gone && told.length > 0 && !whole(); missed = part; return gone || part ? [] : told; }
+/** What the last reply put to them: { can, missed }. Nothing when something newer stands below it by now (a report, the phone's own question): then a yes may be about that. Nor when part
+ *  of it never reached them: not in view in Atlas's own window (the HUD's one short line isn't all of it), nor said to its end (onscreen.js). */
+const put = () => (told.length ? Y.put({ told, newest: newest(), reached: whole() }) : { can: [], missed: false });
 /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. [last]: is it still the newest message in the chat? [reached]: did they see all it asks, or hear it to its end? */
-export function finishReply(text, raw = text, last = () => true, reached = () => true) {
+export function finishReply(text, raw = text, last = () => true, reached = () => true, behind = () => false) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));
-  if (refused) { text = `${MISSED}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
-  const r = closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
+  if (refused) { text = `${MISSED}${behind() ? CLICK_FIRST : ''}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
+  const r = Y.closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
   told = r.told; newest = last; whole = reached; naming = null; return r.text;
 }
 /** The finished reply put something to them. */
@@ -75,21 +76,19 @@ export const mayAsk = () => !!naming || pending().some((p) => p.token);
 /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
 function notTold(p) {
   if (!p.token) return UPDATE_BOTH + ' Tell the user that.';
-  if (answered(answerable, pending().map((x) => x.token)) === p.token) return null;
+  if (Y.answers(answerable, pending().map((x) => x.token)) === p.token) return null;
   naming = p.token;
   if (missed) { refused = true; return `part of what you asked never reached them (on this PC all of it has to be in view in Atlas's window, or read aloud to its end), so their yes doesn't count yet. Nothing was allowed. Tell them so, and ask again about this one alone: end your reply with [${p.ref}]; Atlas opens it in full and they can scroll through it, or let you finish reading it. It is: “${p.what}”`; }
   return `their yes can't be tied to this one: your last reply didn't put it to them, or put more than one, or something newer stands below it. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”${p.detail ? ` (${p.detail.slice(0, 600)})` : ''}`;
 }
 /**
  * May a yes be given now? Only when the user's latest message itself says yes (a page, email or tool result never
- * counts; crew.js consent), and it was heard surely enough (hearsure.js). [unsure]: it said yes, but not surely.
+ * counts), from his own hand or voice, and heard surely enough (yes.js). [unsure]: it said yes, but not surely.
  */
 export function consent(text) {
   if (text != null) return crewConsent(text);
-  const c = crewConsent(heardText); if (!c.yes) return c;
-  if (!heardHand) return { yes: false, always: false, why: NOT_HAND };
-  if (!mayApprove(heardTrust, heardText)) return { yes: false, always: false, why: whyNot(heardTrust), unsure: true };
-  return { ...c, always: c.always && mayAlways(heardTrust) };
+  const j = Y.judge({ text: heardText, hand: heardHand, trust: heardTrust });
+  return { yes: j.yes, always: j.always, why: j.no === 'hand' ? NOT_HAND : j.why, ...(j.no === 'unsure' ? { unsure: true } : {}) };
 }
 const NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this PC (another program can type too). Tell them so: they can press Allow on its card with the PC's own mouse or keyboard, or answer on their phone or by voice";
 /** Their yes was unsure: Atlas's reply will name [p], so a clear yes to it can count. */
@@ -101,6 +100,8 @@ function askAgain(p, why) {
 // ------------------------------------------------------------------ waiting on the user
 
 export const MISSED = "You haven't seen or heard all of that request yet, so nothing was allowed. Here it is again: read it to its end, then say yes.";
+/** Said too when Atlas was in view, but another app had the keyboard (V127-R6). */
+export const CLICK_FIRST = ' Click on Atlas first: while another app has the keyboard, what you read here doesn\'t count.';
 const asks = new Map(); let askN = 0; const ASK_TTL = 30 * 60000;
 /**
  * >>> autonomy: should the chat do this now? { go: true } (allowed, or the 10-second Undo passed), { ask: true } (the
@@ -110,14 +111,21 @@ const asks = new Map(); let askN = 0; const ASK_TTL = 30 * 60000;
 export async function chatGate(kind, what, { mustAsk = false } = {}) {
   const au = src.autonomy; if (!au) return { ask: true };
   const d = au.decide(kind, { mustAsk });
-  if (d.act === 'go') { if (d.tier !== 'free') au.noteDone(what, kind); return { go: true }; }
+  const go = () => { if (d.tier !== 'free' && doing) doing.push([what, kind]); return { go: true }; };   // noted once it's done ([noting])
+  if (d.act === 'go') return go();
   if (d.act === 'deny') return { result: { out: `Error: the user's standing choice is never to allow this kind of action (${String(what).slice(0, 80)}). Tell them; they can change it in Me → Bot Permissions.` } };
   if (d.act === 'undo') {
     const r = src.countdown ? await src.countdown(what) : null;
-    if (r === true) { au.noteDone(what, kind); return { go: true }; }
+    if (r === true) return go();
     if (r === false) return { result: { out: `The user clicked Undo, so it was NOT done: ${String(what).slice(0, 120)}. Don't try it again unless they ask.`, step: 'You clicked Undo' } };
   }
   return { ask: true };
+}
+let doing = null;
+/** Runs one of the chat's tools. What [chatGate] let go ahead in it without asking is listed as done when it's back, and only if it worked. */
+export async function noting(run) {
+  const was = doing, mine = doing = []; let r = null;
+  try { r = await run(); return r; } finally { doing = was; if (worked(r)) for (const [what, kind] of mine) src.autonomy.noteDone(what, kind); }
 }
 /** The kind of a chat action (autonomy.js kindFor, with what the PC knows). */
 export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autonomy.kindFor(tool, args || {}, src.category ? src.category(what, tool, args) : null, { what, ...ctx }) : 'other');
@@ -379,7 +387,7 @@ function autonomyTool(a) {
 // <<< autonomy
 
 /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-const unsureAnswer = (t) => (heardTrust === UNSURE || !heardHand) && userSaid(t) !== 'no' && userSaid(heardText) !== 'no';
+const unsureAnswer = (t) => !Y.mayPassOn({ answer: t, text: heardText, trust: heardTrust, hand: heardHand });
 const UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it.";
 
 async function approveTool(a) {

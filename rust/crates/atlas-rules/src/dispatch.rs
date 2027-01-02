@@ -13,7 +13,7 @@ use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
     around, attach, bot_files, bots, browser, home, link, mail, mind, plain, projects, schedule, sync, templates,
-    threads, trade, triggers, uishape, updates,
+    threads, trade, triggers, uishape, updates, yes,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -367,6 +367,48 @@ fn sheets_of(v: &Value) -> Vec<(String, Vec<Vec<String>>)> {
     v.as_array().map(|a| a.iter().map(|s| (text(s, "name"), rows_of(&s["rows"]))).collect()).unwrap_or_default()
 }
 
+fn trust_of(x: &Value) -> yes::Trust {
+    yes::Trust::named(x["trust"].as_str().unwrap_or(""))
+}
+fn put_of(x: &Value) -> yes::Put {
+    yes::Put { can: strs(&x["can"]), missed: x["missed"] == true }
+}
+fn put_json(p: &yes::Put) -> Value {
+    json!({ "can": p.can, "missed": p.missed })
+}
+
+/// What he has seen of a message: `{had, id, w, h, from, slack, strips | span}` → `{seen, missing, all}`, where `seen` is what to give back
+/// as `had` the next time. Not drawn: nothing new, and not all.
+fn seen_json(x: &Value) -> Value {
+    let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+    let id = text(x, "id");
+    let had = x["had"].as_object().map(|_| {
+        let h = &x["had"];
+        let mut s = yes::Seen::nothing(&text(h, "id"), n(&h["w"]), n(&h["h"]));
+        for (strip, c) in s.strips.iter_mut().zip(h["strips"].as_str().unwrap_or("").bytes()) {
+            *strip = c == b'1';
+        }
+        s
+    });
+    let view = yes::View {
+        strips: x["strips"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .filter_map(|i| usize::try_from(i).ok())
+            .collect(),
+        span: x["span"].as_array().and_then(|s| Some((s.first()?.as_f64()?, s.get(1)?.as_f64()?))),
+    };
+    let slack = x["slack"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
+    let Some(s) = yes::seen(had, &id, (n(&x["w"]), n(&x["h"])), slack, &view) else {
+        return json!({ "seen": x["had"], "missing": [], "all": false });
+    };
+    let missing = s.missing(x["from"].as_f64().unwrap_or(0.0));
+    let strips: String = s.strips.iter().map(|b| if *b { '1' } else { '0' }).collect();
+    json!({ "seen": { "id": s.id, "w": s.w, "h": s.h, "strips": strips }, "missing": missing, "all": missing.is_empty() })
+}
+
 /// Home's list. A job: `{id, parent, who, goal, state, what, token, question, updatedAt}` (`what` and `token` of its waiting
 /// request, if it has one); a task: `{id, title, startAt}`. The note of a reminder is its time in milliseconds: the app puts
 /// it in words.
@@ -487,6 +529,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             Ok(()) => json!({ "ok": true }),
             Err(why) => json!({ "ok": false, "why": why }),
         },
+        "autonomy.worked" => json!(a::worked(x["result"].as_str())),
         "autonomy.briefLine" => json!(a::brief_line(policy(&x["policy"]).as_ref())),
         "approvals.connection" => {
             json!(crate::approvals::connection_category(&text(x, "tool"), &call_args(&x["args"])))
@@ -516,6 +559,57 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             json!({ "yes": c.yes, "always": c.always, "why": c.why })
         }
         "consent.refused" => json!(crate::refused(&text(x, "text"))),
+        // ---------------------------------------------------------------- whose yes it is, and to what (yes.rs)
+        "yes.judge" => {
+            let j = yes::judge(&text(x, "text"), x["hand"] == true, trust_of(x));
+            json!({ "yes": j.no.is_none(), "always": j.always, "no": j.no.map(yes::No::as_str), "why": j.why })
+        }
+        "yes.put" => put_json(&yes::put(&strs(&x["told"]), x["newest"] == true, x["reached"] == true)),
+        "yes.heard" => {
+            let only = x["only"].as_array().map(|_| strs(&x["only"]));
+            let listened = x["listened"].as_object().map(|_| put_of(&x["listened"]));
+            put_json(&yes::heard(only, x["spoken"] == true, listened, put_of(&x["now"])))
+        }
+        "yes.closing" => {
+            let items: Vec<yes::Item> = x["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|i| yes::Item {
+                    token: text(i, "token"),
+                    r#ref: text(i, "ref"),
+                    what: text(i, "what"),
+                    detail: text(i, "detail"),
+                })
+                .collect();
+            let reply = text(x, "reply");
+            let (out, told) = yes::closing(&reply, &items, x["must"].as_str(), x["raw"].as_str().unwrap_or(&reply));
+            json!({ "text": out, "told": told })
+        }
+        "yes.answers" => json!(yes::answers(&strs(&x["can"]), &strs(&x["waiting"]))),
+        "yes.join" => {
+            let parts: Vec<yes::Added> = x["parts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| yes::Added { hand: p["hand"] == true, trust: trust_of(p), can: strs(&p["can"]) })
+                .collect();
+            let all = yes::join(&parts);
+            json!({ "hand": all.hand, "trust": all.trust.as_str(), "can": all.can })
+        }
+        // (what isn't said about the others means that there may be some)
+        "yes.mayPassOn" => json!(yes::may_pass_on(
+            &text(x, "answer"),
+            &text(x, "text"),
+            trust_of(x),
+            x["hand"] == true,
+            x["others"] != false
+        )),
+        "yes.saysAll" => json!(x["text"].as_str().is_some_and(yes::says_all)),
+        "yes.reached" => {
+            json!(x["text"].as_str().is_some_and(|t| yes::reached(x["seen"] == true, x["saidAll"] == true, t)))
+        }
+        "yes.seen" => seen_json(x),
         // ---------------------------------------------------------------- Home and the Mind (the PC)
         "home.items" => home_items(x),
         "home.countLine" => json!(home::count_line(x["n"].as_u64().unwrap_or(0) as usize)),

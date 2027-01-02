@@ -49,6 +49,12 @@ the JavaScript only when there is none.
 couldn't be read is NaN too, and there null means 1. The first full run of the tests found that (two orders; the JavaScript refused them and the stricter answer held). It now goes
 as "unreadable", as on the phone (`Trading.kt`), and `tradenumbers.test.mjs` puts NaN in every field of an order.
 
+## What has no JavaScript copy
+
+`only(name, args, no, read)`: Rust alone answers; when it can't, `no()` does, which never allows anything. The rules of a yes are asked this way (`renderer/yes.js`,
+`rust/crates/atlas-rules/src/yes.rs`), and `test/yes.test.mjs` runs them without Rust, with a broken one and with nonsense. Every further rule written in Rust first is asked this way too
+if it allows something.
+
 ## Proof
 
 - `desktop/test/rustrules.test.mjs`: a pretend Rust that allows everything, refuses everything, breaks, or answers nonsense, against 25 things that may

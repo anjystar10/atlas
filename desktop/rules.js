@@ -52,6 +52,8 @@ function strict(name, args, js, safer, read) {
   counts.differed++; counts.last = `${name}: the two copies didn't agree (${apart(got.out, own)})`;
   try { return safer(got.out, own); } catch { return own; }   // an answer that isn't one changes nothing
 }
+/** For what has no JavaScript copy: Rust alone answers, and when it can't, [no]() does, which never allows anything (renderer/yes.js). */
+function only(name, args, no, read) { const got = ask(name, args, read); return got ? got.out : no(); }
 /** Where two answers differ: '' when they don't, else the name of the field (never what's in it). A field that is missing, undefined or null, and a number that is
  *  NaN ("not known"), count as the same thing: JSON can't tell them apart. */
 function apart(a, b, at = 'the answer') {
@@ -76,4 +78,4 @@ const status = () => ({ loaded: !!load(), why, loadMs, ...counts });
 /** For the page (preload.js): is Rust here, and one rule call, JSON in and out. Nothing else. */
 const page = { ready: () => !!load(), call: (name, args) => { const n = load(); if (!n) throw new Error('the Rust rules are not here'); return n.call(String(name), String(args)); }, about: () => ({ why, loadMs }) };
 
-module.exports = { rule, strict, same, noNaN, whole, zone, status, check, reason, page };
+module.exports = { rule, strict, only, same, noNaN, whole, zone, status, check, reason, page };

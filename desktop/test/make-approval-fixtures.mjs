@@ -1,7 +1,10 @@
 // Writes the "approvals" part of tools/link-fixtures.json, which both apps must agree on (run after a change to
 // renderer/approvalid.js: node test/make-approval-fixtures.mjs).
 import fs from 'node:fs';
-import { sha256, detailOf, fingerprint, judge, fits, closing, answered, aboutLevel, aboutBudget, DETAIL_MAX } from '../renderer/approvalid.js';
+import { sha256, detailOf, fingerprint, judge, fits, aboutLevel, aboutBudget, DETAIL_MAX } from '../renderer/approvalid.js';
+// what a reply asks is Rust's to say (renderer/yes.js): run this with --import ./test/rust.mjs, where `npm ci` has built it
+import { closing, answers as answered } from '../renderer/yes.js';
+if (!globalThis.atlasRules) throw new Error('needs the Rust rules: see above');
 const file = new URL('../../tools/link-fixtures.json', import.meta.url), fx = JSON.parse(fs.readFileSync(file, 'utf8'));
 const waiting = { req: 'r-2', fp: 'f'.repeat(64) };
 const shown = [['Email Bob', '', 'a1'], ['Pay 500 dollars', 'amount: 500\nto: Shop “É” 😀', 'b2'], ['Run this command on your PC: del x', '', ''], ['a', 'b|1:c', 'd'], ['a|1:b', 'c', 'd'], ['', '', '']];
@@ -13,9 +16,12 @@ const answers = [{ allow: true, req: 'r-2', fp: waiting.fp }, { allow: true, req
   { allow: true, req: '', fp: '' }, { allow: false }, { allow: false, req: 'r-1', fp: 'x' }, { allow: 'true', req: 'r-2', fp: waiting.fp }, {}];
 const bob = { token: 'b', ref: 'bot:11aa', what: 'Send the email “Dinner” to Bob', detail: '' }, pay = { token: 'p', ref: 'bot:22bb', what: 'Pay 500 dollars', detail: 'to: Shop\namount: 500' }, long = { token: 'l', ref: 'chat3', what: 'Write the file a.txt', detail: 'text: ' + 'z'.repeat(700) };
 const fifty = { token: 'f', ref: 'bot:33cc', what: 'Pay 50', detail: '' };
+const cutShort = { token: 'c', ref: 'bot:44dd', what: 'Write the file b.txt', detail: 'text: hi\n…(50 more characters)' }, endless = { token: 'n', ref: 'chat5', what: 'Send the email “Long” to Bob', detail: 'y'.repeat(20001) };
 const replies = [['A bot wants to email Bob. OK? [bot:11aa]', [bob, pay], null], ['Paris.', [bob, pay], null], ['Pay 500 dollars, OK?', [bob, pay, fifty], null], ['It asks: “Pay 500 dollars”. OK?', [pay, fifty], null], ['It wants to pay the shop. [bot:22bb]', [pay, fifty], null],
   ['Shall I pay 500 dollars to Shop?', [fifty, pay], null], ['Two things: [bot:11aa] and [chat3]', [bob, long], null], ['Shall I? [bot:11aa]', [bob, pay], 'p'], ['Send the email "Dinner" to Bob?', [bob, pay], 'b'], ['- Pay 50', [fifty, pay], null],
-  ['OK?', [long], 'l'], ['OK?', [bob], 'gone'], ['', [], null], ['[chat9] x', [bob], null], ['x', [{ token: 'e', ref: 'chat1', what: '', detail: '' }], null]];
+  ['OK?', [long], 'l'], ['OK?', [bob], 'gone'], ['', [], null], ['[chat9] x', [bob], null], ['x', [{ token: 'e', ref: 'chat1', what: '', detail: '' }], null],
+  // not all of it can be shown: a yes to it, or to what stands beside it, doesn't count (V127-R4)
+  ['OK? [bot:44dd]', [cutShort], null], ['OK? [chat5]', [endless], null], ['Both? [bot:11aa] [bot:44dd]', [bob, cutShort], null]];
 const words = ['yes', 'yes, go Autopilot', 'ok ask me less', "don't ask again", 'yes give it more', 'increase its budget', 'yes, more details please', 'let the trading bot have more', 'autopilots'];
 fx.approvals = {
   closing: replies.map(([reply, items, must]) => ({ reply, items, must, out: closing(reply, items, must) })),

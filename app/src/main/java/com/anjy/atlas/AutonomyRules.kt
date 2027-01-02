@@ -295,6 +295,9 @@ object AutonomyRules {
     fun canChangeLevel(from: String, to: String, byTap: Boolean = false, consentYes: Boolean = false): Pair<Boolean, String?> =
         RustCore.rule("autonomy.canChangeLevel", RustCore.args("from" to from, "to" to to, "byTap" to byTap, "consentYes" to consentYes),
             { JSONObject(it).let { o -> o.getBoolean("ok") to (if (o.has("why")) o.getString("why") else null) } }) { canChangeLevelKt(from, to, byTap, consentYes) }
+    /** Did an action Atlas took without asking happen, going by what came back? Only then is it listed as done (autonomy.rs). Without Rust: not if it says "Error". */
+    fun worked(result: String): Boolean = RustCore.rule("autonomy.worked", RustCore.args("result" to result), { RustCore.bool(it) }) { !result.trimStart().startsWith("Error") }
+
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
     internal fun canChangeLevelKt(from: String, to: String, byTap: Boolean = false, consentYes: Boolean = false): Pair<Boolean, String?> {
         if (to !in LEVELS) return false to "unknown level"

@@ -821,13 +821,13 @@ object Bots {
             if (a.elementLabel != null && BotBrowser.inspect(app, j.id, a.tool, a.args).first != a.elementLabel) {
                 j.notes.add("The user approved: ${a.what}, but the page changed before it could be done, so it was NOT done. Read the page again; ask again if it's still needed."); persist(); return
             }
-            val out = runBrowser(j, Gemini.Call(a.tool, a.args, null))
+            val out = runBrowser(j, Gemini.Call(a.tool, a.args, null)); noteDone(a, out.text)
             j.notes.add("Approved and done: ${a.what}. Result: ${out.text.lineSequence().firstOrNull()?.take(300) ?: ""}")
             persist(); return
         }
         // >>> trading: the approved order exactly as shown (its ticket); the risk engine checks it again before it's sent
         if (a.tool in Trading.names) {
-            val out = runTrade(j, Gemini.Call(a.tool, a.args, null), approved = true)
+            val out = runTrade(j, Gemini.Call(a.tool, a.args, null), approved = true); noteDone(a, out)
             j.notes.add("Approved: ${a.what.take(200)}. Result: ${out.lineSequence().firstOrNull()?.take(300) ?: ""}")
             persist(); return
         }
@@ -836,10 +836,13 @@ object Bots {
             val now = withContext(Dispatchers.Default) { PhoneControl.labelOf(a.args.optInt("element", -1)) }
             if (now != a.elementLabel) { j.notes.add("The user approved: ${a.what}, but the screen changed before it could be done, so it was NOT done. Read the screen again; ask again if it's still needed."); persist(); return }
         }
-        val out = runTool(j, Gemini.Call(a.tool, a.args, null))
+        val out = runTool(j, Gemini.Call(a.tool, a.args, null)); noteDone(a, out)
         j.notes.add("Approved and done: ${a.what}. Result: ${out.lineSequence().firstOrNull()?.take(300) ?: ""}")
         persist()
     }
+
+    /** What went ahead without asking is listed as done only now that it is. */
+    private fun noteDone(a: Approval, out: String) { if (a.auto && AutonomyRules.worked(out)) Autonomy.noteDone(app, a.what, a.kind ?: "other") }
 
     /** A heavy job: tell the user (once) that the laptop would do it better. The bot carries on here meanwhile. */
     private fun suggestLaptop(j: BotJob, reason: String) {
@@ -868,11 +871,10 @@ object Bots {
             a.decision = when (act) { "go" -> "approved"; "deny" -> "denied"; else -> "undone" }; a.auto = act != "undone"; a.ok = ApprovalId.token(a); a.askedAt = System.currentTimeMillis()
             j.approval = a; j.current = null
             j.step(when (act) {
-                "go" -> "Did it on its own (${d.why}): ${a.what}"
+                "go" -> "Going ahead on its own (${d.why}): ${a.what}"
                 "deny" -> "Not done: you never allow ${AutonomyRules.kindLabel(a.kind).lowercase()}: ${a.what}"
                 else -> "You tapped Undo: ${a.what}"
             })
-            if (act == "go") Autonomy.noteDone(app, a.what, a.kind!!)
             // straight back in the queue: the decision is acted on at the start of its next turn, like a tapped one
             j.move(BotRules.AWAITING_APPROVAL, System.currentTimeMillis()); j.move(BotRules.QUEUED, System.currentTimeMillis())
             persistNow(); changed(); main.post { pump() }

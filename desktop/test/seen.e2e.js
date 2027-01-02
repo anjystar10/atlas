@@ -63,6 +63,16 @@ app.whenReady().then(async () => {
   await close(); await ask(LETTER); await read('#termout'); got = await spoken(); check('and so does a spoken one', got === 1, { got, over: await over(), told });
   await close(); await ask(LETTER, close); await close(); got = await spoken(); check('he closed the terminal: the one line under the Mind is not enough', got === 0, got);
   await close(); await ask(); s = await hud(); check('a short one is whole in the terminal', s.open && s.begins, s); got = await typed('#termin'); check('and his typed yes counts at once', got === 1, { got, over: await over(), told });
+  // another app has the keyboard, Atlas stands beside it
+  await close(); const aside = new BrowserWindow({ x: 1020, y: 10, width: 220, height: 120 }); aside.focus(); await sleep(700);
+  const looking = () => js("import('./onscreen.js').then((s) => s.looking())");
+  await ask(); await sleep(3600); check('another app has the keyboard: it stops looking', !(await looking()), await js('document.hasFocus()'));
+  got = await spoken(); const why = await lastText(); check('what he read there does not count', got === 0, got); check('and he is told to click on Atlas first', /Click on Atlas first/.test(why), why);
+  aside.destroy(); await front(); check('back in Atlas, it looks again or has seen it', (await looking()) || (await js("import('./onscreen.js').then((s) => s.reached(S.db.chat.at(-1)))")), null);
+  await sleep(500); got = await spoken(); check('and now his yes counts', got === 1, { got, told });
+  // Esc while Atlas speaks, the terminal opened by itself: the voice first, then the terminal
+  await close(); await ask(); const esc = () => js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })), 0");
+  await js('V.state.speaking = true, 0'); await esc(); check('Esc quiets the voice first', !(await js('V.state.speaking')) && (await hud()).open, await hud()); await esc(); check('and then closes the terminal', !(await hud()).open, await hud());
   // 3. the normal window
   await js("document.querySelector('[data-k=classic]').click(), 0"); await sleep(900); await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(600);
   await ask(LETTER); const begins = await js("(() => { const q = [...document.querySelectorAll('#chat .msg.atlas strong')].at(-1), r = q.getBoundingClientRect(), t = document.elementFromPoint(r.left + 5, r.top + r.height / 2); return !!t && (t === q || q.contains(t)); })()");

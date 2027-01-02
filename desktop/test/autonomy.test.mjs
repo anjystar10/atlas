@@ -188,3 +188,18 @@ test('LIVE limits in the risk engine: daily loss and an uncapped loss never pass
   assert.equal(R.standingCovers({ ...s, accountId: 'b' }, acct, o, 20, 20, false, st), false);
   assert.equal(R.standingCovers(s, acct, { ...o, closing: true }, 900, null, false, st), true, 'closing an allowed instrument only lowers the risk');
 });
+
+test('what Atlas did without asking is listed as done only once it is, and only if it worked', async () => {
+  const aware = await import('../renderer/aware.js'), list = [], F = JSON.parse(fs.readFileSync(new URL('../../tools/yes-fixtures.json', import.meta.url), 'utf8'));
+  for (const c of F.worked) assert.equal(A.worked(c.result == null ? null : { out: c.result }), c.out, String(c.result));
+  const was = aware.src.autonomy; aware.use({ autonomy: { decide: (_k, x) => ({ act: 'go', tier: x && x.free ? 'free' : 'small' }), noteDone: (what) => list.push(what) } });
+  try {
+    const go = (what, out) => aware.noting(async () => { assert.deepEqual(await aware.chatGate('delete', what), { go: true }); assert.equal(list.includes(what), false, 'not before it ran'); if (out instanceof Error) throw out; return { out }; });
+    await go('Delete 2 emails', 'Deleted 2 emails.'); assert.deepEqual(list, ['Delete 2 emails']);
+    await go('Delete 3 emails', 'Error: no connection.'); await assert.rejects(go('Delete 4 emails', new Error('broke off'))); await go('Delete 5 emails', 'Nothing was deleted: there is no trash folder.');
+    assert.deepEqual(list, ['Delete 2 emails']);
+    // nothing of one tool's goes along with the next
+    await aware.noting(async () => ({ out: 'Looked.' })); assert.equal(list.length, 1);
+  } finally { aware.use({ autonomy: was }); }
+  const bots = fs.readFileSync(new URL('../renderer/bots.js', import.meta.url), 'utf8'); assert.ok(bots.indexOf('noteDone(') > bots.indexOf('const r = await runTool(j, { name: a.tool'), 'a bot\'s too');
+});

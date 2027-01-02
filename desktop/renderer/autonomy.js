@@ -280,6 +280,8 @@ function canChangeLevel(from, to, { byTap = false, consentYes = false } = {}) {
   return consentYes ? { ok: true } : { ok: false, why: "only the user's own words can make Atlas ask less" };
 }
 
+/** Did an action Atlas took without asking happen, going by what came back (null: it broke off)? Only then is it listed as done. (Rust: autonomy.worked.) */
+const worked = (r) => r != null && typeof r.out === 'string' && !/^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b)/i.test(r.out);
 /** One short line for the brief, so Atlas knows how freely it may act. */
 function briefLine(policy) {
   const lv = levelOf(policy);
@@ -316,4 +318,5 @@ const afterApprovalR = (counts, suggested, kind) => rule('autonomy.afterApproval
 const expiredR = (askedAt, now, where = 'bot') => strict('autonomy.expired', () => ({ at: whole(askedAt || 0), now: whole(now), where }), () => expired(askedAt, now, where), () => true);
 const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (own.ok ? r : own));
 const briefLineR = (policy) => rule('autonomy.briefLine', () => ({ policy: held(policy) }), () => briefLine(policy));
-export { normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };
+const workedR = (r) => (r && typeof r.out === 'string' ? rule('autonomy.worked', () => ({ result: r.out }), () => worked(r)) : false);
+export { workedR as worked, normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };

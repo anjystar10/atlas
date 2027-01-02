@@ -1284,6 +1284,10 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
             return;
         }
     };
+    // listed as done without asking only now that it is
+    if a.auto && atlas_rules::autonomy::worked(Some(&r.out)) {
+        me.host.note_done(&a.what, a.kind.as_deref().unwrap_or("other"));
+    }
     let first = take(text::first_line(&r.out), 300).to_owned();
     me.with_job(id, |j| {
         if phone && bots::capability_of(&tool).0 == "trading" {
@@ -1385,7 +1389,7 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
         a.ok = askid::token_of(&a);
         a.asked_at = me.now();
         let step = match act.as_str() {
-            "go" => format!("Did it on its own ({}): {}", d.why, a.what),
+            "go" => format!("Going ahead on its own ({}): {}", d.why, a.what),
             "deny" => {
                 let what_kind = if phone {
                     atlas_rules::autonomy::kind_label(&kind).to_lowercase()
@@ -1396,9 +1400,6 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
             }
             _ => format!("You tapped Undo: {}", a.what),
         };
-        if act == "go" {
-            host.note_done(&a.what, &kind);
-        }
         let now = me.now();
         me.with_state(id, RUNNING, |j| {
             j.approval = Some(a.clone());

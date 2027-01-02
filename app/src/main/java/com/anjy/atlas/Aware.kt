@@ -109,7 +109,7 @@ object Situation {
     fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
         heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
-        heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: put(); atListen = null; naming = null
+        heardText = text; answerable = YesRules.heard(can, spoken, atListen, put()).can; atListen = null; naming = null
         told = emptyList()   // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
         return answerable
     }
@@ -118,12 +118,14 @@ object Situation {
     @Volatile internal var othersWords = false
     private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
-    @Volatile private var atListen: List<String>? = null
+    @Volatile private var atListen: YesRules.Put? = null
     /** The microphone just opened. */
     fun listening() { atListen = put() }
     /** Whether the last reply really reached him: all of what it asks was on a screen in front of him, or was said to its end (R35-R1). */
     @Volatile internal var reached: () -> Boolean = { true }
-    private fun put() = if (told.isEmpty() || reached()) told else emptyList()
+    /** Nothing newer stands below the last reply (a bot's report, the PC's own question): then a yes may be about that. */
+    @Volatile internal var newest: () -> Boolean = { true }
+    private fun put() = if (told.isEmpty()) YesRules.Put(emptyList(), false) else YesRules.put(told, newest(), reached())
     // ... and only for what Atlas's last reply put to them, word for word (R16-R10, ApprovalId.closing): "yes" to Bob's
     // email must not pay a bill that came up since, or that the reply never mentioned.
     @Volatile internal var told: List<String> = emptyList()
@@ -145,7 +147,7 @@ object Situation {
     /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
     fun notTold(p: Pending, all: List<Pending>): String? {
         val token = p.token ?: return ApprovalId.UPDATE_BOTH + " Tell the user that."
-        if (ApprovalId.answered(answerable, all.mapNotNull { it.token }) == token) return null
+        if (YesRules.answers(answerable, all.mapNotNull { it.token }) == token) return null
         naming = token
         return "their yes can't be tied to this one: your last reply didn't put it to them, or put more than one, or they hadn't been shown or told all of it yet, or something newer stands below it. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”" + if (p.detail.isEmpty()) "" else " (${p.detail.take(600)})"
     }
@@ -154,25 +156,23 @@ object Situation {
     fun wantsBudget() = ApprovalId.aboutBudget(heardText)
     fun saidAll() = Regex("\\b(all|every(thing)?|both|them)\\b", RegexOption.IGNORE_CASE).containsMatchIn(heardText)
     /**
-     * May a yes be given now? Only when the user's latest message itself says yes (Crew.consent; the same rule as
-     * aware.js), and it was heard surely enough ([HearSure]: an unsure hearing never approves anything).
+     * May a yes be given now? Only when the user's latest message itself says yes, from his own hand or voice, and it was heard
+     * surely enough ([YesRules.judge]: an unsure hearing never approves anything).
      */
     fun consent(): Crew.Consent {
-        val c = Crew.consent(heardText)
-        if (!c.yes) return c
-        if (!heardHand) return Crew.Consent(false, false, NOT_HAND)
-        if (!HearSure.mayApprove(heardTrust, heardText)) return Crew.Consent(false, false, HearSure.whyNot(heardTrust))
-        return Crew.Consent(true, c.always && HearSure.mayAlways(heardTrust), c.why)
+        val j = judged()
+        return Crew.Consent(j.yes, j.always, if (j.no == YesRules.No.HAND) NOT_HAND else j.why)
     }
+    private fun judged() = YesRules.judge(heardText, heardHand, heardTrust)
     /** The user's message says yes, but wasn't heard surely enough to count. */
-    fun unsureYes(): Boolean = Crew.consent(heardText).yes && !HearSure.mayApprove(heardTrust, heardText)
+    fun unsureYes(): Boolean = judged().no == YesRules.No.UNSURE
     /** Their yes was unsure: Atlas's reply will name [p], so a clear yes to it can count. */
     fun askAgain(p: Pending): String {
         naming = p.token
-        return "Error: not allowed: ${HearSure.whyNot(heardTrust)}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
+        return "Error: not allowed: ${judged().why}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
     }
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-    fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand || othersWords) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
+    fun unsureAnswer(t: String): Boolean = !YesRules.mayPassOn(t, heardText, heardTrust, heardHand, othersWords)
     /** Why not, for Atlas to say. */
     fun notPassedOn(): String = if (heardHand && !othersWords) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
     private const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."

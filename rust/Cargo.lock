@@ -601,6 +601,7 @@ version = "0.0.1"
 dependencies = [
  "atlas-core",
  "atlas-engines",
+ "atlas-rules",
  "regex",
  "serde",
  "serde_json",

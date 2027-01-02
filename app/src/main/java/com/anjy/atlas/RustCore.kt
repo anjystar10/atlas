@@ -75,6 +75,9 @@ object RustCore {
         return try { read(out) } catch (t: Throwable) { fellBack(rule, t); kotlin() }
     }
 
+    /** For what has no Kotlin copy: Rust alone answers, and when it can't, [no] does, which never allows anything ([YesRules]). */
+    inline fun <T> only(rule: String, args: JSONObject, read: (String) -> T, no: () -> T): T = rule(rule, args, read, no)
+
     /** The same for the typed exports. */
     inline fun <T> typed(rule: String, rust: () -> T, kotlin: () -> T): T {
         if (!enabled) return kotlin()
