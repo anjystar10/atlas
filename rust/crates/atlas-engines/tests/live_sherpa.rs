@@ -161,19 +161,23 @@ fn live_vad_stt_tts_and_kws_end_to_end() {
         lexicon_path: String::new(),
         provider: "cpu".to_owned(),
         num_threads: 2,
-        noise_scale: 0.667,
-        noise_scale_w: 0.8,
+        // no random variation: the same speech every run (with it, "Good morning Atlas" was once heard as "Morning Apples")
+        noise_scale: 0.0,
+        noise_scale_w: 0.0,
         length_scale: 1.0,
     })
     .unwrap();
-    let synth = tts.synthesize("Good morning Atlas", 0, 1.0).unwrap();
+    let synth = tts.synthesize("Good morning. Your meeting has moved to Thursday afternoon.", 0, 1.0).unwrap();
     let synth_rms = rms(&synth.samples);
     println!("TTS: {} samples @ {} Hz, rms={synth_rms:.4}", synth.samples.len(), synth.sample_rate);
     assert!(synth.sample_rate > 0 && synth.samples.len() > 2_000 && synth_rms > 0.01);
     let tts_16k = resample_linear(&synth.samples, synth.sample_rate, 16_000);
     let tts_tx = stt.transcribe(&tts_16k, 16_000).unwrap();
     println!("TTS->STT: {:?}", tts_tx.text);
-    assert!(tts_tx.text.to_lowercase().contains("atlas"), "unexpected TTS round-trip transcript: {:?}", tts_tx.text);
+    let back = tts_tx.text.to_lowercase();
+    for word in ["morning", "meeting", "moved", "thursday", "afternoon"] {
+        assert!(back.contains(word), "{word:?} is missing from the TTS round-trip transcript: {:?}", tts_tx.text);
+    }
 
     // 4. KWS binding smoke check on official human speech clip (test_wavs/0.wav) + negative (atlas-voice.wav).
     // Note (P5-R7): "LIGHT UP" only verifies the Rust/C FFI wrapper deterministically; it does NOT prove Atlas's
