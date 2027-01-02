@@ -128,6 +128,26 @@ What is sent, in tokens of Nemotron 3 Ultra (its own tokenizer), with 8 reminder
 
 Choosing, in Rust: 122 shared cases and more in `tools/fast-fixtures.json`, each checked against what must be sent, what must not, or that everything goes.
 
+## The next largest saving
+
+What is known of the chain for a spoken question, after this work:
+
+| Link | PC | Phone | Where the number is from |
+|---|---|---|---|
+| Making sure he has finished | 0.9 s for a whole question, else 1.1 to 2.8 s | 1.1 to 2.8 s, **unchanged** | the rules in the code |
+| Writing it down | not known | not known | Me, Voice shows it |
+| The service until its first word | not known | not known | Me, Voice shows it |
+| Fable's first sound after the first sentence | about 0.9 s | about 0.6 s | simulated |
+
+**Of the links whose size is known, the phone's wait is the largest.** The laptop can end it early because it hears by itself; the phone would have to send his words out before he has finished. An engine that hears on the phone
+(sherpa-onnx) is written and tested in CI, but not in the app. With it the phone could follow the same rule (`fast.rs silence`): about 0.4 s less at the starting pace, more for somebody who pauses long, and nothing leaves the phone. Cost: a larger app or a
+download, memory, and his yes to both.
+
+**On the PC: the writing down itself.** A whole question is written down twice, early to see that it's whole and again at the end. Using the early words saves one whole pass. It was turned down before because a soft "not that one" in the pause could
+be lost (R34-R12); where nothing waits for his OK it can't approve anything, but it could still change what he meant. It needs a check that the pause was really silent, and its own review.
+
+**First, one evening of his own numbers.** If "the service's first sign" is over about 1.5 s, NVIDIA is the largest link and none of the above beats it: then it's Quick Answers, or another service, and that is his choice.
+
 ## Not done / Next
 
 1. **Nothing here ran against the real NVIDIA.** Its own share (the time from the last byte of the request to the first word) can't be known from here: Me, Voice shows it as "the service's first sign".
