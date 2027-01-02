@@ -248,7 +248,8 @@ object TradeRules {
     private const val ASKED = " Atlas's checks of this order didn't agree on everything, so it asks you. Look at it closely before you approve."
     /** Any difference at all, or a field that is missing, and it is refused or he is asked; it counts against his plan if either says the plan covers it. */
     private fun stricter(rust: Verdict, own: Verdict): Verdict {
-        fun near(a: Double?, b: Double?) = a == b || (a != null && b != null && abs(a - b) <= 1e-9 * max(1.0, abs(b)))
+        // (a value nobody can know is NaN here and null in Rust's JSON: the same thing)
+        fun near(x: Double?, y: Double?): Boolean { val a = x?.takeIf { it.isFinite() }; val b = y?.takeIf { it.isFinite() }; return if (a == null || b == null) a == null && b == null else abs(a - b) <= 1e-9 * max(1.0, abs(b)) }
         val what = when {
             rust.ok != own.ok -> "yes or no"
             !own.ok -> return own
@@ -256,7 +257,7 @@ object TradeRules {
             rust.needsApproval != own.needsApproval || rust.coveredByPlan != own.coveredByPlan || rust.coveredByLimits != own.coveredByLimits -> "whether he is asked"
             !near(rust.estUsd, own.estUsd) || !near(rust.worstCaseUsd, own.worstCaseUsd) -> "its value"
             rust.summary != own.summary -> "its words"
-            else -> return own
+            else -> return rust
         }
         RustCore.differs("trade.check", "the two copies didn't agree on $what")
         return when (what) {

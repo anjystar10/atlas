@@ -130,9 +130,9 @@ class SettingsFilesTest {
 
     @Test fun aLiveOrderWithoutACoverAsksWhateverRustSays() {
         val covers = listOf("nothing" to (null to null), "a plan that is over" to (hisPlan("{\"expiresAt\":1000}") to null), "a plan he never confirmed" to (hisPlan("{\"confirmed\":false}") to null),
-            "a plan that is used up" to (hisPlan("{\"used\":5}") to null), "a plan that can't be read" to (hisPlan("{\"maxOrders\":\"many\"}") to null), "a plan for another coin" to (hisPlan("{\"symbols\":[\"ETHUSDT\"]}") to null),
+            "a plan that is used up" to (hisPlan("{\"used\":5}") to null), "a plan without its number of orders" to (hisPlan("{\"maxOrders\":null}") to null), "a plan for another coin" to (hisPlan("{\"symbols\":[\"ETHUSDT\"]}") to null),
             "limits that are over" to (null to hisLimits("{\"expiresAt\":1000}")), "limits without an end" to (null to hisLimits("{\"expiresAt\":null}")), "limits that are off" to (null to hisLimits("{\"enabled\":false}")),
-            "limits that can't be read" to (null to hisLimits("{\"maxOrderUsd\":\"all\"}")), "limits too small" to (null to hisLimits("{\"maxOrderUsd\":5}")))
+            "limits without an amount" to (null to hisLimits("{\"maxOrderUsd\":null}")), "limits too small" to (null to hisLimits("{\"maxOrderUsd\":5}")))
         for ((what, c) in covers) for ((says, wrong) in listOf<Pair<String, (JSONObject) -> Unit>>("no question" to free,
             "his plan covers it" to says { free(it); it.put("coveredByPlan", true) }, "his limits cover it" to says { free(it); it.put("coveredByLimits", true) })) {
             live(c.first, c.second); rustSays(wrong); asks("$what, and Rust says: $says")
