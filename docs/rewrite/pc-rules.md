@@ -45,6 +45,10 @@ So Rust can make Atlas refuse or ask more, never less. Each rule's `safer` stand
 Four more are strict only to be counted, and keep the JavaScript's answer: `money`, `planText`, `home.items`, and `addStop`, whose own list always holds the stop. Everything else uses `rule()`: Rust's answer,
 the JavaScript only when there is none.
 
+**What Rust is asked matters as much as what it answers.** JSON has no NaN. In an order NaN means "not given", so it goes as null; but a contract's size that
+couldn't be read is NaN too, and there null means 1. The first full run of the tests found that (two orders; the JavaScript refused them and the stricter answer held). It now goes
+as "unreadable", as on the phone (`Trading.kt`), and `tradenumbers.test.mjs` puts NaN in every field of an order.
+
 ## Proof
 
 - `desktop/test/rustrules.test.mjs`: a pretend Rust that allows everything, refuses everything, breaks, or answers nonsense, against 25 things that may

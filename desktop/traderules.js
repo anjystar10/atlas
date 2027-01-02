@@ -448,7 +448,9 @@ const { strict, same, noNaN } = require('./rules');
 const DIFFER = "Nothing was sent: Atlas's two checks of this didn't agree. Try again, or do it in your broker's own app.";
 /** What the check looks at in an account: never its connection. */
 const acct = (a) => (a ? { id: a.id, name: a.name, mode: a.mode, limits: a.limits } : a);
-const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst, market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan),
+/** A contract size that is there but couldn't be read (NaN) must reach Rust as that, not as "none", which means 1: then an order of a contract worth $420,000 would count as $21,000. */
+const instOf = (i) => (i && Number.isNaN(i.pointValue) ? { ...i, pointValue: 'unreadable' } : i);
+const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst: instOf(inst), market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan),
   (r, own) => (!own.ok ? own : !r.ok && Array.isArray(r.reasons) && r.reasons.length ? r : r.ok && same(r.order, own.order) ? { ...own, needsApproval: r.needsApproval || own.needsApproval, coveredByPlan: r.coveredByPlan && own.coveredByPlan, coveredByLimits: r.coveredByLimits && own.coveredByLimits } : { ok: false, reasons: [{ code: 'differ', text: DIFFER }] }));
 const floorToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => floorTo(value, step), () => null, (o) => o.floor);
 const roundToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => roundTo(value, step), () => null, (o) => o.round);
