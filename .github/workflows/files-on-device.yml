@@ -7,6 +7,7 @@ on:
   push:
     branches: ['v127-release*', 'fix-own-folder', 'v124', 'atlas-one*', 'atlas-netguard*', 'atlas-fast*', 'self-settings']
     paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'tools/ci/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt', 'app/src/main/java/com/anjy/atlas/SettingsRules.kt']
+# No test in here reaches the internet: docs/rewrite/netguard.md says how, and what each layer covers.
 permissions:
   contents: read
 # a newer push to the same branch replaces the runs of the older one (never on main or v08)

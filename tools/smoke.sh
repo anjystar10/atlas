@@ -235,7 +235,8 @@ if adb logcat -d -b crash | grep -q "(atlas-hotword)"; then
   sleep 15
   N=$(adb logcat -d -b crash | grep -c "Fatal signal.*(atlas-hotword)")
   adb shell "cat /data/data/$PKG/files/atlas-state.json" | grep -o '"wakeWord":[a-z]*' > "$OUT/wakeword-after-crash.txt"
-  log "wake word engine crashes: $N (it runs in its own process, which may not restart the microphone in the background, so it should stop at 1); setting now: $(cat "$OUT/wakeword-after-crash.txt")"
+  log "wake word engine crashes: $N (it runs in its own process; after the second Atlas leaves it off and says so: HotwordService.kt); setting now: $(cat "$OUT/wakeword-after-crash.txt")"
+  [ "$N" -le 2 ] || { log "it went on after the second crash"; HEY="crashing again and again"; }
   shot hey-atlas-after-guard
 fi
 if adb shell pidof $PKG >/dev/null; then log "main app still running after the wake word engine: yes"; else log "main app still running after the wake word engine: NO"; fi
@@ -258,5 +259,5 @@ adb logcat -d > "$OUT/logcat.txt"
 grep -E "AndroidRuntime|FATAL|$PKG|Atlas" "$OUT/logcat.txt" | head -600 > "$OUT/logcat-atlas.txt"
 if crashed; then log "RESULT: CRASHED"; exit 1; fi
 if [ "$CANARY" != pass ]; then log "RESULT: NO CRASHES, BUT THE SECRET CANARY FAILED (smoke-out/canary.txt)"; exit 1; fi
-if [ "$HEY" != pass ]; then log "RESULT: NO CRASHES, BUT HEY ATLAS WAS NOT TRIED (its model wasn't ready, its switch wasn't found, or its engine never started)"; exit 1; fi
+if [ "$HEY" != pass ]; then log "RESULT: NO CRASHES, BUT HEY ATLAS WAS NOT TRIED ($HEY: its model wasn't ready, its switch wasn't found, its engine never started, or it wouldn't stop crashing)"; exit 1; fi
 log "RESULT: NO CRASHES"
