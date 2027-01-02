@@ -171,8 +171,7 @@ function tail(text, max = 12000) {
 // The functions above are the JavaScript copies; what the rest of the app gets is below: Rust first, the copy when Rust can't.
 // Whether a command runs without asking, and where a file may go, decide what Atlas may do alone: both copies answer, and the stricter holds.
 const { rule, strict } = require('./rules');
-// (Rust is asked as if the project had no environment of its own; that changes only the words of one reason)
-const checkCommandR = (command, o = {}) => strict('projects.check', () => ({ cmd: String(command || '') }), () => checkCommand(command, o), (r, own) => (own.ask ? own : r.ask ? r : { ask: true, why: "it couldn't be read clearly", category: 'command' }));
+const checkCommandR = (command, o = {}) => strict('projects.check', () => ({ cmd: String(command || ''), venv: !!o.hasVenv }), () => checkCommand(command, o), (r, own) => (own.ask ? own : r.ask ? r : { ask: true, why: "it couldn't be read clearly", category: 'command' }));
 const relPathR = (p) => strict('projects.relPath', () => ({ p: String(p == null ? '' : p) }), () => relPath(p), () => null);
 const projectNameR = (s) => rule('projects.name', () => ({ p: String(s || '') }), () => projectName(s));
 const FILES = ['package.json', 'Cargo.toml', 'go.mod', 'gradlew', 'gradlew.bat', 'pyproject.toml', 'requirements.txt', 'setup.py', 'tests', 'test'];

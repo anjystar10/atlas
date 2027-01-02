@@ -45,7 +45,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Part | What runs it |
 |---|---|
-| **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For what approves, limits or moves money both answer and the stricter one holds |
+| **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For most of what approves, limits or moves money both answer and the stricter one holds; [pc-rules.md](pc-rules.md) lists what Rust answers alone |
 | ...everything else in it: screens, chat, AI calls, voice, bots, sync and links themselves, storage, trading, email, files | **JavaScript.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
 | ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
@@ -59,8 +59,9 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | What a bot may use, its budget and money, a new or changed bot's record | both |
 | An order against his limits, what the AI asked for, plans, trading hours, sizes, which order protects a position, the stop across devices | both. Sending the order is JavaScript, as before |
 | Whether a project command asks first, where a file may go, who an email goes to, which download may be installed, a message from the phone, remote clicks | both |
-| Schedules, triggers, group chats, times in words, bot templates, plans as text | Rust |
-| Clean wording, tidy cards, attachments, email text and search, updates and "what's new", what's around, Home's list, the Mind's parts | Rust |
+| How often a trigger may fire; a new bot made from a template | both |
+| Schedules, triggers, group chats (and how long bots may go on answering each other), what a bot has used today, times in words, which template fits, a bot's plan as text | Rust |
+| Clean wording, tidy cards, attachments, email text and search, updates (whether one is newer than his) and "what's new", what's around, the Mind's parts | Rust |
 | Sync's small rules: what wins, what's new, in what portions, shared settings | Rust |
 
 Not moved, though both have them: a record's fingerprint (`canonical`: once for every record at every sync, each a trip into Rust and back);

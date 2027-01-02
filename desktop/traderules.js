@@ -446,12 +446,26 @@ function protectsPosition(order, positions) { return guardOf(order, positions) !
 // These rules hold his money: both copies answer every time, and if they ever differ the stricter answer holds, or nothing is sent (rules.js, strict).
 const { strict, same, noNaN } = require('./rules');
 const DIFFER = "Nothing was sent: Atlas's two checks of this didn't agree. Try again, or do it in your broker's own app.";
+const ASKED = " Atlas's two checks of this order didn't agree on everything, so it asks you. Look at it closely before you approve.";
 /** What the check looks at in an account: never its connection. */
 const acct = (a) => (a ? { id: a.id, name: a.name, mode: a.mode, limits: a.limits } : a);
 /** A contract size that is there but couldn't be read (NaN) must reach Rust as that, not as "none", which means 1: then an order of a contract worth $420,000 would count as $21,000. */
 const instOf = (i) => (i && Number.isNaN(i.pointValue) ? { ...i, pointValue: 'unreadable' } : i);
-const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst: instOf(inst), market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan),
-  (r, own) => (!own.ok ? own : !r.ok && Array.isArray(r.reasons) && r.reasons.length ? r : r.ok && same(r.order, own.order) ? { ...own, needsApproval: r.needsApproval || own.needsApproval, coveredByPlan: r.coveredByPlan && own.coveredByPlan, coveredByLimits: r.coveredByLimits && own.coveredByLimits } : { ok: false, reasons: [{ code: 'differ', text: DIFFER }] }));
+/**
+ * Two answers about one order that aren't the same. Only asked when something in them differs or is missing, whatever it is, so there is no list of fields to
+ * keep complete: the order is refused, or he is asked. Never "it may go".
+ * - A yes needs both, and the very same order in both. Anything else sends nothing.
+ * - Both yes, but anything at all differs (what covers it, whether he's asked, its value, its words, a field left out or a new one): he is asked.
+ * - It counts against his plan if either copy says the plan covers it, so a plan never covers more orders than he approved.
+ */
+const stricterCheck = (r, own) => {
+  if (own.ok !== true) return own;
+  const x = r && typeof r === 'object' ? r : {}, why = x.ok === false && Array.isArray(x.reasons) ? x.reasons.filter((q) => q && typeof q.code === 'string' && typeof q.text === 'string' && q.text) : [];
+  if (why.length) return { ok: false, reasons: why };
+  if (x.ok !== true || !same(x.order, own.order)) return { ok: false, reasons: [{ code: 'differ', text: DIFFER }] };
+  return { ...own, needsApproval: true, coveredByPlan: own.coveredByPlan === true || x.coveredByPlan === true, coveredByLimits: own.coveredByLimits === true && x.coveredByLimits === true, summary: own.summary + ASKED };
+};
+const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst: instOf(inst), market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan), stricterCheck);
 const floorToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => floorTo(value, step), () => null, (o) => o.floor);
 const roundToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => roundTo(value, step), () => null, (o) => o.round);
 const moneyR = (x) => strict('trade.money', () => ({ x: Number(x) }), () => money(x), (_r, own) => own);
