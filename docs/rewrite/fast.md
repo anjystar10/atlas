@@ -118,6 +118,12 @@ What is sent, in tokens of Nemotron 3 Ultra (its own tokenizer), with 8 reminder
 - Three questions in a row, and two with 20 s between them: **one line, already before this work.** The gain is only for the first question and after a minute's pause.
 - A plain question: 6,969 letters of instructions and 4,820 of tools (9), against 11,250 and 14,978 (31 tools, before connections and bots are added).
 
+### Not measured
+
+- **Gathering** (item 5): the phone's check prints its times, but no workflow keeps them, and there is no "before" to hold them against.
+- **The end of speech:** the rule and its exceptions are tested, and that the whole recording is written down afresh. The wait itself was not timed in the running app: 1.3 s to 0.9 s is what the rule says.
+- **The phone over a network like his:** the bench is the PC's. On the phone only the number of lines and the sizes were measured.
+
 ### What is asked of it
 
 Choosing, in Rust: 122 shared cases and more in `tools/fast-fixtures.json`, each checked against what must be sent, what must not, or that everything goes.
@@ -127,5 +133,5 @@ Choosing, in Rust: 122 shared cases and more in `tools/fast-fixtures.json`, each
 1. **Nothing here ran against the real NVIDIA.** Its own share (the time from the last byte of the request to the first word) can't be known from here: Me, Voice shows it as "the service's first sign".
 2. Whether NVIDIA's own address remembers the beginning of a request isn't documented. Two questions in a row in Me, Voice would show it.
 3. The phone's engine for AI calls (Rust) speaks HTTP/2, the Kotlin one only HTTP/1.1: the switch "New Engine for Thinking" is his. The line is opened ahead in whichever one is on.
-4. Hearing and voice services in the cloud get the kept-open line on the PC, but it isn't opened ahead for them.
+4. Cloud hearing and cloud voices still use the old lines: since the incident of 2 January only the AI's calls take the new one. His own case (Fable and the laptop's hearing) doesn't need them.
 5. The bots still send everything: their wait isn't one he sits through.
