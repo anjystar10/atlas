@@ -75,6 +75,7 @@ object ConversationOnDevice {
             check("chat: and all of it is on the screen", reply().let { it.shown == it.text && it.text == "The shop closes at nine tonight. It opens at eight again in the morning." }, reply().text)
 
             // ---- something to be done, with a tool: no claim before it's done, not through `say` either
+            Store.edit(ctx) { s -> s.memories.removeAll { "spare key" in it.text || "ladder" in it.text } }   // from a run before: what is known already is no step
             fresh(); g.next(listOf(text(100, "I've saved it for you. "), text(700, "It is in your Log. "), call(200, "say", JSONObject().put("text", "It's saved.")), call(50, "remember", JSONObject().put("text", "The spare key is with the neighbour"))),
                 listOf(text(100, "Saved. "), text(600, "It's in your Log now.")))
             var soon: String? = null; ask("Remember that the spare key is with the neighbour.")
