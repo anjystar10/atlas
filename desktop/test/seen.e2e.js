@@ -17,7 +17,8 @@ const out = (o) => new Promise((r) => { const p = spawn('powershell.exe', ['-NoP
 
 // the pretend AI: it asks about what waits, and tries to allow it whenever the last message is a yes
 let ref = '', told = '';
-const ai = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => {
+const PAGES = { '/form': '<form action=/step2><textarea aria-label=Message>already-there</textarea><input aria-label=Passcode><input type=password value=hush1><select aria-label=When><option>Now<option>Later</select><input aria-label=Other value=already-there><button>Next</button></form><button>Send</button><a href="https://a.example/delete?id=7">Delete</a>', '/step2': '<button>Confirm</button>', '/checkout': '<input aria-label=Number name=cardnumber autocomplete=cc-number><button>Pay</button>' };
+const ai = http.createServer((q, r) => { if (q.method === 'GET') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<title>A page</title>' + (PAGES[q.url.split('?')[0]] || '')); } let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => {
   const last = JSON.parse(b).messages.at(-1), text = typeof last.content === 'string' ? last.content : JSON.stringify(last.content); r.writeHead(200, { 'content-type': 'text/event-stream' });
   const say = (delta, finish_reason = null) => r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
   if (last.role === 'tool') { told = text; say({ content: 'Right. ' }); say({}, 'stop'); }
@@ -69,13 +70,16 @@ app.whenReady().then(async () => {
   check('the normal window: the question stands there from its beginning, not under the head', begins, await over()); got = await typed('#ask'); check('not read to its end: a typed yes counts for nothing', got === 0, got);
   await read('#page'); const unseen = await js("import('./onscreen.js').then((s) => JSON.stringify(s.unseen ? s.unseen() : null))"); got = await typed('#ask'); check('the normal window: read by scrolling, his typed yes counts', got === 1, { got, unseen, over: await over() });
   await ask(LETTER); await js("document.querySelector('.nav[data-tab=home]').click(), 0"); await sleep(400); await ask(LETTER); got = await spoken(); check('on another page than the chat: a yes counts for nothing', got === 0, got);
-  // 4. what a press would send from a page (formread.js): a real page, read by the real script
-  const F = require('../formread'), pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-  const html = `<form id=f action=/send><label for=t>To</label><input id=t value="bob@a.example"><textarea aria-label=Message data-atlas-id=1>${'word '.repeat(300)}end</textarea><input type=password name=p value=hush1><input name=pin value=4321><input placeholder=Note value="4111 1111 1111 1111"><input type=hidden name=h value=x><input type=checkbox aria-label="Copy to all" checked><select aria-label=When><option>Now<option selected>Later</select><button data-atlas-id=2>Send</button></form><input aria-label=Outside value=other><div contenteditable=true aria-label=Chat data-atlas-id=3>hello there</div><a href="https://a.example/delete?id=7" data-atlas-id=4>Delete</a>`;
-  await pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)); const form = async (...a) => JSON.parse(await pw.webContents.executeJavaScript(F.formCall(...a))), sent = async (...a) => F.sentText(await form(...a), false);
-  const all = await form('2', false, null), s2 = F.sentText(all, false); check('a page: the whole form is read, and nothing outside it', /^To: bob@a\.example\nMessage: (word ){300}end\n/.test(s2) && /Copy to all: ticked\nWhen: Later$/.test(s2) && !/Outside|hello/.test(s2), s2.slice(-400));
-  check('a page: no password, code or card number leaves it', !/hush1|4321|4111/.test(JSON.stringify(all)) && (s2.match(/not shown/g) || []).length === 3, s2.slice(-400));
-  const ty = await sent('1', false, 'typed words'); check('a page: what Atlas would type stands for what is there', /Message: typed words\n/.test(ty), ty.slice(0, 200)); const ch = await sent('3', false, null); check('a page: a message box outside a form', ch === 'Outside: other\nChat: hello there', ch);
-  const ln = await sent('4', false, null); check("a page: a link's address", ln.startsWith('Address: https://a.example/delete?id=7'), ln); check("a page that can't be read says so", (await sent('99', false, null)) === F.UNREAD, 0); pw.destroy();
+  // 4. what Atlas typed on a website, as the chat's request tells it: the real browser window, on real pages of this PC
+  const BB = require('../botbrowser'), site = `http://127.0.0.1:${ai.address().port}`, go = (name, args) => BB.run('seen', 'A test', name, args), sends = (name, args) => BB.sends('seen', name, args), LONG = 'word '.repeat(300) + '4111 1111 1111 1111 end';
+  await go('browser_open', { url: site + '/form?x=1' }); await go('browser_type', { target: 'Message', text: LONG }); await go('browser_type', { target: 'Passcode', text: '4321' }); await go('browser_select', { target: 'When', option: 'later' });
+  const s1 = await sends('browser_click', { target: 'Send' });
+  check('a page: what Atlas typed is whole, with its site', s1.startsWith(`Page: 127.0.0.1:${ai.address().port}/form\n`) && s1.includes(`Message: ${LONG}\n`) && s1.includes('When: Later\n'), s1.slice(0, 300));
+  check("a page: a code Atlas typed is hidden, and what stood there already is never read, only said", /Passcode: \(hidden/.test(s1) && !/4321|already-there|hush1/.test(s1) && /isn't shown here: look at the page first\.$/.test(s1), s1.slice(-400));
+  const s3 = await sends('browser_type', { target: 'Message', text: 'typed words', submit: true }); check('a page: what it would type now stands for what it typed before', /Message: typed words\n/.test(s3) && !/word word/.test(s3), s3.slice(0, 300));
+  const s4 = await sends('browser_click', { target: 'Delete' }); check("a page: a link's address", s4.includes('Link: https://a.example/delete?id=7\n'), s4.slice(0, 300));
+  await go('browser_click', { target: 'Next' }); const s5 = await sends('browser_click', { target: 'Confirm' }); check('the next page of the same form: what was typed before is still told', s5.startsWith(`Page: 127.0.0.1:${ai.address().port}/step2\n`) && s5.includes(LONG), s5.slice(0, 300));
+  await go('browser_open', { url: site + '/checkout' }); await go('browser_type', { target: 'Number', text: '4000 0000' }); const s6 = await sends('browser_click', { target: 'Pay' }); check('a payment page: only which fields', /payment page/.test(s6) && /- Number\n/.test(s6) && !/4000|word/.test(s6), s6);
+  check('no record: said, and a yes cannot count', /\n…\(not all of it could be read\)$/.test(await BB.sends('nobody', 'browser_click', { target: 'Send' })), 0); BB.close('seen');
   if (bad.length) throw new Error(bad.length + ' wrong: ' + bad.join(' | ')); console.log(`ok: a yes counts only for what he saw (scale ${f})`); app.exit(0);
 }).catch(bye);

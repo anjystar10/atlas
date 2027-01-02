@@ -415,7 +415,7 @@ async function approveTool(a) {
   const r = await ask.run(); return { ...r, step: r.step || 'Did: ' + ask.what.slice(0, 60) };
 }
 
-const UNREAD = "Atlas couldn't read what is filled in on this page.\n…(not all of it could be read)";   // (as formread.js)
+const LOST = "Atlas typed something on this site that it has no full record of.\n…(not all of it could be read)";   // (as typed.js)
 async function webTool(a) {
   const br = src.browser; if (!br) return { out: "Error: the browser isn't available here." };
   const tool = WEB[a.action]; if (!tool) return { out: 'Error: unknown web action.' };
@@ -432,8 +432,8 @@ async function webTool(a) {
     if (mode === 'deny') return { out: `Error: the user's standing choice is never to allow this kind of action (${what.slice(0, 80)}). Tell them; they can change it in Me → Bot Permissions.` };
     if (mode === 'allow' && src.autonomy && (await look()).what !== what) return { out: "The page changed while waiting, so I didn't do it. Read it again." };
     if (mode !== 'allow') {
-      // everything the press would send from the page, so that his yes is to that and nothing else
-      const sends = async () => { const s = br.sends ? await br.sends(CHAT_JOB, tool, args) : null; return typeof s === 'string' ? s : UNREAD; }, detail = await sends();
+      // what Atlas typed on this site, in full, so that his yes is to that
+      const sends = async () => { const s = br.sends ? await br.sends(CHAT_JOB, tool, args) : null; return typeof s === 'string' ? s : LOST; }, detail = await sends();
       const ref = addAsk(what, async () => {
         approvedKind(kind);
         // the page must still show what they agreed to

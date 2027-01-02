@@ -182,7 +182,7 @@ object BotBrowser {
     fun close(why: String) {
         val v = web ?: return
         Log.i(TAG, "closing: $why")
-        web = null; owner = null; loading = false; synchronized(started) { pageDownloads = 0 }
+        web = null; owner = null; loading = false; typed = BrowserRules.Typed(); synchronized(started) { pageDownloads = 0 }
         try { (v.parent as? android.view.ViewGroup)?.removeView(v); v.stopLoading(); v.loadUrl("about:blank"); v.removeAllViews(); v.destroy() } catch (e: Exception) { Log.w(TAG, "close", e) }
         ctxWrap = null
         main.removeCallbacks(idleCheck)
@@ -415,41 +415,29 @@ object BotBrowser {
         }
     }
 
-    /** What a press would send from the page (ONE-S2). The same script as the PC's formread.js, which says more about it. */
-    internal const val FORM_JS = """function(id,focused,typed){
- try{
-  function at(x,n){ return (x&&x.getAttribute&&x.getAttribute(n))||''; }
-  function one(s){ return String(s||'').replace(/\s+/g,' ').trim(); }
-  function labels(x){ var t=''; try{ if(x.labels) for(var i=0;i<x.labels.length;i++) t+=' '+(x.labels[i].innerText||x.labels[i].textContent||''); }catch(_){} return one(t); }
-  function name(x){ return one(at(x,'aria-label')||labels(x)||at(x,'placeholder')||at(x,'title')||at(x,'name')).slice(0,80)||'Text'; }
-  function rich(x){ return !!x.isContentEditable||at(x,'contenteditable')=='true'||at(x,'contenteditable')===''&&x.hasAttribute&&x.hasAttribute('contenteditable'); }
-  function card(v){ var m=String(v).match(/\d(?:[ -]?\d){12,18}/g)||[]; for(var k=0;k<m.length;k++){ var d=m[k].replace(/\D/g,''),s=0; for(var i=0;i<d.length;i++){ var n=+d[d.length-1-i]; if(i%2){ n*=2; if(n>9) n-=9; } s+=n; } if(s%10==0) return true; } return false; }
-  function secret(x,v){ if((x.type||'').toLowerCase()=='password'||/^cc-|one-time-code|password/i.test(at(x,'autocomplete'))) return true;
-   return /pass.?word|card.?num|cc-?(num|number|csc|exp)|\bcvv|\bcvc|\bcsc\b|security.?code|\biban\b|\bpin\b|\botp\b/i.test([at(x,'name'),x.id||'',at(x,'placeholder'),at(x,'aria-label'),labels(x)].join(' '))||card(v); }
-  function value(x){ var ty=(x.type||'').toLowerCase(); if(ty=='checkbox'||ty=='radio') return x.checked?'ticked':'';
-   if(x.tagName=='SELECT'){ var o=[]; for(var i=0;i<x.options.length;i++) if(x.options[i].selected) o.push(one(x.options[i].text)); return o.join(', '); }
-   if(ty=='file'){ var f=[]; for(var j=0;x.files&&j<x.files.length;j++) f.push(x.files[j].name); return f.join(', '); }
-   return rich(x)?(x.innerText||x.textContent||''):(x.value||''); }
-  var e=focused?document.activeElement:(id?document.querySelector('[data-atlas-id="'+id+'"]'):null);
-  if(!e||e.tagName=='IFRAME'||e.tagName=='FRAME') return JSON.stringify({ok:false});
-  var form=e.form||(e.closest&&e.closest('form'))||null, all=document.querySelectorAll('input,textarea,select,[contenteditable]'), out=[], mine=false;
-  for(var i=0;i<all.length;i++){ var x=all[i], its=x.form||(x.closest&&x.closest('form'))||null; if(its!==form) continue;
-   if(x.tagName=='INPUT'&&/^(hidden|submit|button|image|reset)$/i.test(x.type||'')) continue;
-   if(!/^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName)&&(!rich(x)||(x.parentElement&&x.parentElement.isContentEditable))) continue;
-   var me=typed!==null&&(x===e||(x.contains&&x.contains(e))), v=me?typed:value(x); if(me) mine=true; if(!String(v).trim()) continue;
-   var s=secret(x,v); out.push({label:name(x),value:s?'':String(v),secret:s,typed:me}); }
-  if(typed!==null&&!mine&&String(typed).trim()){ var t=secret(e,typed); out.push({label:name(e),value:t?'':String(typed),secret:t,typed:true}); }
-  var a=e.tagName=='A'?e:(e.closest&&e.closest('a[href]')), href=a&&/^https?:/i.test(a.href||'')?a.href:'';
-  return JSON.stringify({ok:true,href:href,fields:out});
- }catch(err){ return JSON.stringify({ok:false}); }
+    /** What Atlas typed in this window, by field (BrowserRules.Typed), and the script that names a field: the same as the PC's typed.js. */
+    private var typed = BrowserRules.Typed()
+    internal const val FIELD_JS = """function(id,n){
+ var e=document.querySelector('[data-atlas-id="'+id+'"]'); if(!e) return 'null';
+ function at(k){ return e.getAttribute(k)||''; }
+ if(!at('data-atlas-typed')) e.setAttribute('data-atlas-typed',n);
+ var l=e.labels&&e.labels[0]?(e.labels[0].innerText||e.labels[0].textContent||''):'';
+ l=(at('aria-label')||l||at('placeholder')||at('title')||at('name')).replace(/\s+/g,' ').trim().slice(0,80);
+ var kind=e.tagName=='INPUT'&&(e.type=='password'||/^cc-|one-time-code|password/i.test(at('autocomplete'))||/pass|pwd|card|cvv|cvc|cvn|csc|iban|code|\bpin\b|otp|secret|token/i.test([at('name'),e.id,at('placeholder'),l].join(' ')));
+ return JSON.stringify({key:at('data-atlas-typed'),label:l||'Text',secret:kind});
 }"""
-    internal fun formCall(id: String?, focused: Boolean, typed: String?) = "($FORM_JS)(${if (id == null) "null" else JSONObject.quote(id)},$focused,${if (typed == null) "null" else JSONObject.quote(typed)})"
-    /** ... by [name] with [args], on the page as it is now. */
-    suspend fun sends(ctx: Context, jobId: String, name: String, args: JSONObject): BrowserRules.Sent {
-        val v = if (live(jobId)) web!! else return BrowserRules.sent(null)
-        val press = name == "browser_press"
-        val id = if (press) null else eval(v, findJs(args.optString("target")))?.takeIf { it.optBoolean("found") }?.optString("id") ?: return BrowserRules.sent(null)
-        return BrowserRules.sent(eval(v, formCall(id, press, when (name) { "browser_type" -> args.optString("text"); "browser_select" -> args.optString("option"); else -> null })))
+    private suspend fun field(v: WebView, id: String): BrowserRules.Field? = eval(v, "($FIELD_JS)(${JSONObject.quote(id)},${JSONObject.quote("${++typed.n}")})")?.let { BrowserRules.Field(it.optString("key"), it.optString("label"), it.optBoolean("secret")) }
+    private val LOGIN = BrowserRules.Field("login", "Your saved sign-in", true)
+    /** What the chat's request for [name] says besides its sentence: what Atlas typed on this site, in full, and where it goes. And whether what it would type now is hidden. */
+    suspend fun sends(jobId: String, name: String, args: JSONObject, pay: Boolean): Pair<String, Boolean> {
+        val lost = BrowserRules.LOST to true; val v = if (live(jobId)) web!! else return lost
+        val f = if (name == "browser_press" || name == "browser_fill_login") null else eval(v, findJs(args.optString("target")))?.takeIf { it.optBoolean("found") } ?: return lost
+        val next = when (name) {
+            "browser_type", "browser_select" -> (field(v, f!!.optString("id")) ?: return lost) to args.optString(if (name == "browser_type") "text" else "option")
+            "browser_fill_login" -> LOGIN to args.optString("entry")
+            else -> null
+        }
+        return typed.sent(site(), BrowserRules.page(v.url ?: ""), f?.takeIf { !it.isNull("href") }?.optString("href") ?: "", next, pay) to (next?.first?.secret == true)
     }
 
     fun site(): String = web?.url?.let { BrowserRules.host(it) } ?: ""
@@ -520,6 +508,7 @@ object BotBrowser {
                 val r = eval(v, Vault.fillJs(e.username, e.password))
                 if (r?.optBoolean("ok") != true) return Out("Error: couldn't find the sign-in fields on this page. Open the sign-in page (it may be a step further, e.g. after entering the username).", "No sign-in fields here")
                 delay(200)
+                typed.put(site(), LOGIN, e.name)
                 Out("Filled the saved sign-in “${e.name}”: username ${if (r.optBoolean("user")) "filled" else "not found"}, password ${if (r.optBoolean("pass")) "filled" else "not found (it may be on the next step)"}. Now click the sign-in / next button.\n\n" + read(v, BrowserRules.ACTION_CHARS),
                     "Filled your saved sign-in for ${e.site}")
             }
@@ -540,6 +529,7 @@ object BotBrowser {
                 val f = eval(v, findJs(target))
                 if (f == null || !f.optBoolean("found")) return Out("Error: “${target.take(60)}” isn't on the page. Read the page again and use a number from the latest list.", "Couldn't find the field")
                 if (f.optBoolean("password")) return Out("That's a password field: never type passwords. Use ask_user to ask the user to sign in in the bot's browser.", "Sign-in needed", waitForUser = "Please sign in on ${site()} in the bot's browser, then tap Hand Back.")
+                typed.put(site(), field(v, f.optString("id")) ?: return Out("Error: “${target.take(60)}” isn't on the page any more. Read the page again.", "Couldn't find the field"), text)   // before it's typed: with Enter the page may be gone afterwards
                 val r = eval(v, typeJs(f.optString("id"), text, args.optBoolean("submit", false)))
                 if (r?.optBoolean("ok") != true) return Out("Error: couldn't type there (${r?.optString("why") ?: "no answer"}). Pick a text field from the list.", "Couldn't type there")
                 settle(v, before)
@@ -549,11 +539,13 @@ object BotBrowser {
                 val target = args.optString("target")
                 val f = eval(v, findJs(target))
                 if (f == null || !f.optBoolean("found")) return Out("Error: “${target.take(60)}” isn't on the page. Read the page again.", "Couldn't find the dropdown")
+                val put = field(v, f.optString("id")); val host = site()
                 val r = eval(v, selectJs(f.optString("id"), args.optString("option")))
                 if (r?.optBoolean("ok") != true) {
                     val opts = r?.optJSONArray("options")?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } }
                     return Out("Error: ${r?.optString("why") ?: "couldn't choose that"}.${opts?.let { " The options are: $it" } ?: ""}", "Couldn't choose that")
                 }
+                put?.let { typed.put(host, it, r.optString("value")) }
                 settle(v, before)
                 Out("Chose “${r.optString("value")}”.\n\n" + read(v, BrowserRules.ACTION_CHARS), "Chose “${r.optString("value").take(30)}”")
             }

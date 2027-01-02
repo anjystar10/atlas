@@ -4,7 +4,7 @@
 // the user must do themselves (passwords, CAPTCHAs). Sending, posting, buying, deleting and similar wait for the user's
 // OK: `check()` says which actions need it, and the bot's approval gate (bots.js) asks before running them.
 'use strict';
-const { formCall, sentText, UNREAD } = require('./formread');
+const { fieldCall, Typed, LOST } = require('./typed');
 const { BrowserWindow, session, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -288,7 +288,7 @@ function ensure(jobId, title) {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) setImmediate(() => { if (!win.isDestroyed()) win.loadURL(url).catch(() => {}); }); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (ev, url) => { if (!/^(https?:|about:blank|data:)/i.test(url)) ev.preventDefault(); });
   win.webContents.on('will-redirect', (ev, url) => { if (!/^(https?:|about:blank)/i.test(url)) ev.preventDefault(); });
-  e = { win, title: t, folder: folderFor(jobId, t), downloads: [], created: Date.now(), closing: false };
+  e = { win, title: t, folder: folderFor(jobId, t), downloads: [], created: Date.now(), closing: false, typed: new Typed() };
   jobs.set(jobId, e);
   win.loadURL('about:blank').catch(() => {});
   return e;
@@ -389,6 +389,7 @@ async function run(jobId, title, name, args = {}) {
     case 'browser_fill_login': {
       const r = await require('./vault').fillLogin(wc, args.entry);
       if (/^Error/.test(r.out)) return r;
+      e.typed.put(hostOf(wc), LOGIN, args.entry);
       await sleep(250);
       const s = await summary(e);
       return { ...s, out: r.out + '\n\n' + s.out, step: r.step };
@@ -419,7 +420,8 @@ async function run(jobId, title, name, args = {}) {
     case 'browser_type': {
       const d = await js(wc, DESCRIBE(target, true)); if (!d.found) return notFound();
       if (d.password) return { out: 'Passwords are never typed by Atlas Bot. Call browser_handover so the user signs in themselves, then carry on.' };
-      const text = String(args.text ?? '');
+      const text = String(args.text ?? ''), put = await fieldOf(e, d.id); if (!put) return notFound();
+      e.typed.put(hostOf(wc), put, text);   // before it's typed: with Enter the page may be gone afterwards
       const f = await js(wc, FOCUS_JS(target));
       if (!f.ok) return { out: `Couldn't put the cursor in [${d.id}] "${d.label}". Read the page again and try another field.` };
       if (text) wc.insertText(text); else wc.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' }), wc.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' });
@@ -434,7 +436,9 @@ async function run(jobId, title, name, args = {}) {
       return { ...s, step: `Typed into “${(d.label || d.kind).slice(0, 40)}”${args.submit ? ' and pressed Enter' : ''}` };
     }
     case 'browser_select': {
+      const was = await js(wc, DESCRIBE(target, false)), put = was.found ? await fieldOf(e, was.id) : null, host = hostOf(wc);
       const r = await js(wc, SELECT_JS(target, String(args.option ?? '')));
+      if (r.ok && put) e.typed.put(host, put, r.chose);
       if (!r.ok) return { out: r.why === 'not found' ? notFound().out : r.why === 'not a dropdown' ? `[${target}] isn't a dropdown: click it instead.` : `There's no option like "${args.option}". The options are: ${(r.options || []).join(' | ')}` };
       await settle(wc, 300);
       const s = await summary(e, `Chose "${r.chose}".`);
@@ -499,6 +503,7 @@ async function run(jobId, title, name, args = {}) {
       const f = inFolder(e, args.file);
       if (!f) return { out: `That file isn't in the job folder (${e.folder}). Only files there can be uploaded.` };
       const no = own.readRefusal(f); if (no) return { out: 'Error: ' + no };
+      e.typed.put(hostOf(wc), await fieldOf(e, d.id), args.file);
       const dbg = wc.debugger;
       try {
         if (!dbg.isAttached()) dbg.attach('1.3');
@@ -547,18 +552,21 @@ async function check(jobId, title, name, args = {}) {
   return what ? { what, riskText: riskText(d && d.label, sig, d) } : null;
 }
 
-/** What [name] would send from the page, in full, for the chat's request (formread.js). A page that can't be read says so, and then a yes doesn't count. */
+const hostOf = (wc) => { try { return new URL(wc.getURL()).host; } catch { return ''; } };
+/** The field [id] on the page, for the record of what Atlas types (typed.js); null: it's gone. */
+const fieldOf = async (e, id) => JSON.parse(await js(e.win.webContents, fieldCall(id, ++e.typed.n)));
+const LOGIN = { key: 'login', label: 'Your saved sign-in', secret: true };
+/** What the chat's request for [name] says besides its sentence: what Atlas typed on this site, in full, and where it goes (typed.js). */
 async function sends(jobId, name, args = {}) {
-  if (name === 'browser_upload') return `File: ${String(args.file || '')}`;
-  if (!['browser_click', 'browser_type', 'browser_press', 'browser_select'].includes(name)) return '';
-  const e = jobs.get(jobId); if (!e || !e.win || e.win.isDestroyed()) return UNREAD;
-  const wc = e.win.webContents, press = name === 'browser_press';
+  const e = jobs.get(jobId); if (!e || !e.win || e.win.isDestroyed()) return LOST;
+  const wc = e.win.webContents, press = name === 'browser_press', login = name === 'browser_fill_login';
   try {
-    const sig = await js(wc, PAGE_SIGNALS(press ? null : args.target, press)); let id = null;
-    if (!press) { const d = await js(wc, DESCRIBE(args.target, false)); if (!d.found) return UNREAD; id = d.id; }
-    const typed = name === 'browser_type' ? String(args.text ?? '') : name === 'browser_select' ? String(args.option ?? '') : null;
-    return sentText(JSON.parse(await js(wc, formCall(id, press, typed))), !sig || moneyRisk(name, sig));
-  } catch { return UNREAD; }
+    const u = new URL(wc.getURL()), sig = await js(wc, PAGE_SIGNALS(press || login ? null : args.target, press));
+    const d = press || login ? null : await js(wc, DESCRIBE(args.target, false)); if (d && !d.found) return LOST;
+    const text = { browser_type: args.text, browser_select: args.option, browser_upload: args.file }[name];
+    const next = login ? { f: LOGIN, text: String(args.entry || '') } : text == null ? null : { f: await fieldOf(e, d.id), text };
+    return e.typed.sent({ host: u.host, page: u.host + u.pathname, link: d ? d.href : '', next, pay: !sig || moneyRisk(name, sig) });
+  } catch { return LOST; }
 }
 
 function info(jobId) {

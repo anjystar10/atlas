@@ -100,8 +100,8 @@ object ApprovalId {
     }
     private val REF = Regex("\\[((?:bot|phone|laptop):[A-Za-z0-9_-]*|chat\\d+)\\]")
     /**
-     * All of a request is shown, whatever its length. Only one longer than this, or one whose detail was cut or couldn't be read before it
-     * came here ([detailOf], BrowserRules.UNREAD), isn't whole, and then a yes doesn't count (V127-R4, ONE-S2).
+     * All of a request is shown, whatever its length. Only one longer than this, or one whose detail was cut or couldn't be told before it
+     * came here ([detailOf], BrowserRules.LOST), isn't whole, and then a yes doesn't count (V127-R4, ONE-S2).
      */
     private const val ALL = 20_000
     private val CUT = Regex("\\n…\\((?:\\d+ more characters|not all of it could be read)\\)$")

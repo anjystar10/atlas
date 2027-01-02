@@ -153,29 +153,33 @@ object BrowserRules {
         }
     }
 
-    // ---------------------------------------------------------------- what a press would send (ONE-S2; the PC's formread.js)
+    // ---------------------------------------------------------------- what Atlas typed on a site (ONE-S2, S6 to S8; the PC's typed.js)
 
-    /** The actions that can send what is filled in on a page. */
-    val sending = setOf("browser_click", "browser_type", "browser_press", "browser_select")
-    class Field(val label: String, val value: String, val secret: Boolean)
-    /** [fields]: null when the page couldn't be read. [typedSecret]: what would be typed looks like a password, a code or a card number, or that can't be told. */
-    class Sent(val href: String, val fields: List<Field>?, val typedSecret: Boolean)
-    fun sent(o: JSONObject?): Sent {
-        val a = o?.takeIf { it.optBoolean("ok") }?.optJSONArray("fields") ?: return Sent("", null, true)
-        val f = (0 until a.length()).map { a.getJSONObject(it) }
-        return Sent(o.optString("href"), f.map { Field(it.optString("label"), it.optString("value"), it.optBoolean("secret")) }, f.any { it.optBoolean("typed") && it.optBoolean("secret") })
-    }
+    /** The chat's requests that say what was typed. */
+    val sending = setOf("browser_click", "browser_type", "browser_press", "browser_select", "browser_fill_login")
+    class Field(val key: String, val label: String, val secret: Boolean)
     /** Its end tells ApprovalId.closing that this isn't all of it, so a yes doesn't count. */
-    const val UNREAD = "Atlas couldn't read what is filled in on this page.\n…(not all of it could be read)"
-    /** What [s] adds to the request. [pay]: money may change hands here, so no value is shown, only which fields are filled in. */
-    fun sentText(s: Sent, pay: Boolean): String {
-        val f = s.fields ?: return UNREAD
-        val parts = if (s.href.isEmpty()) emptyList() else listOf("Address: ${s.href}")
-        return (parts + when {
-            f.isEmpty() -> emptyList()
-            pay -> listOf("Filled in, but not shown here, because this is a payment page and it could be a card number or a code:") + f.map { "- ${it.label}" }
-            else -> f.map { "${it.label}: " + if (it.secret) "(not shown: it looks like a password, a code or a card number)" else it.value }
-        }).joinToString("\n")
+    const val LOST = "Atlas typed something on this site that it has no full record of.\n…(not all of it could be read)"
+    /** The site and the page, without what stands behind "?". */
+    fun page(url: String) = url.substringAfter("://").substringBefore('?').substringBefore('#')
+    /** What Atlas itself typed, by field. Nothing already on a page is ever read for this. Kept per site until the window closes: a form can go over several pages. */
+    class Typed(private var rows: List<Row> = emptyList()) {
+        class Row(val host: String, val f: Field, val text: String)
+        var n = 0; private val lost = mutableSetOf<String>()
+        fun put(host: String, f: Field, text: String) {
+            rows = rows.filter { it.host != host || it.f.key != f.key } + Row(host, f, text)
+            if (rows.size > 60) { lost.add(rows[0].host); rows = rows.drop(1) }
+        }
+        /** What the request says. [next]: what the action itself types, and where. [pay]: money may change hands here, so only the fields' names. */
+        fun sent(host: String, page: String, link: String, next: Pair<Field, String>?, pay: Boolean): String {
+            val t = Typed(rows); next?.let { t.put(host, it.first, it.second) }
+            val r = t.rows.filter { it.host == host && it.text.isNotBlank() }; val out = mutableListOf("Page: $page")
+            if (link.startsWith("http:", true) || link.startsWith("https:", true)) out.add("Link: $link")
+            if (r.isNotEmpty() && pay) { out.add("Typed by Atlas, but hidden, because this is a payment page and it could be a card number or a code:"); r.forEach { out.add("- ${it.f.label}") } }
+            else r.forEach { out.add("${it.f.label}: ${if (it.f.secret) "(hidden: this is a field for a password, a card or a code)" else it.text}") }
+            out.add("Anything else already on this page isn't shown here: look at the page first."); if (host in lost || host in t.lost) out.add(LOST)
+            return out.joinToString("\n")
+        }
     }
 
     // ---------------------------------------------------------------- money: actions that must always ask

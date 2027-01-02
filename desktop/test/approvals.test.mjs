@@ -49,7 +49,7 @@ async function jobAsking(...asks) {
 }
 const yesTo = (m) => ({ tid: m.tid, allow: true, req: m.req, fp: A.fingerprint(m.what, m.detail, m.action) });
 
-const { UNREAD } = createRequire(import.meta.url)('../formread.js');
+const { LOST } = createRequire(import.meta.url)('../typed.js');
 test('shared with the phone: hashes, what is shown, and what each answer means', () => {
   const F = JSON.parse(fs.readFileSync(new URL('../../tools/link-fixtures.json', import.meta.url), 'utf8')).approvals;
   for (const c of F.sha256) assert.equal(A.sha256(c.text), c.hex);
@@ -62,8 +62,8 @@ test('shared with the phone: hashes, what is shown, and what each answer means',
   // all of it is shown, or it can't be allowed (V127-R4, ONE-S2)
   const one = (detail, ref = 'chat1') => A.closing('OK?', [{ token: 'x', ref, what: 'Send the email', detail }], 'x');
   const letter = Array.from({ length: 400 }, (_, i) => `line ${i + 1}`).join('\n'); assert.ok(one(letter).text.endsWith('line 400')); assert.deepEqual(one(letter).told, ['x']);
-  for (const [d, ref, says] of [['z'.repeat(20001), 'chat1', /doesn't count.*can't be allowed from the chat/], [A.detailOf('send_sms', { text: 'y'.repeat(7000) }, 'x'), 'bot:1', /doesn't count.*on its card/], [UNREAD, 'chat1', /doesn't count/]]) { const r = one(d, ref); assert.deepEqual(r.told, [], ref); assert.match(r.text, says); }
-  assert.deepEqual(A.closing('OK?', [{ token: 'x', ref: 'chat1', what: 'Send the email', detail: UNREAD }, { token: 'y', ref: 'chat2', what: 'Pay 50', detail: '' }], 'x').told, []);
+  for (const [d, ref, says] of [['z'.repeat(20001), 'chat1', /doesn't count.*can't be allowed from the chat/], [A.detailOf('send_sms', { text: 'y'.repeat(7000) }, 'x'), 'bot:1', /doesn't count.*on its card/], [LOST, 'chat1', /doesn't count/]]) { const r = one(d, ref); assert.deepEqual(r.told, [], ref); assert.match(r.text, says); }
+  assert.deepEqual(A.closing('OK?', [{ token: 'x', ref: 'chat1', what: 'Send the email', detail: LOST }, { token: 'y', ref: 'chat2', what: 'Pay 50', detail: '' }], 'x').told, []);
   // a link's address is there to be read, in the request and in the AI's own words for it (ONE-S5)
   const drawn = (t) => renderMarkdown(t).replace(/<[^>]+>/g, '');
   assert.match(drawn(one('See [my site](https://a.example/x_y_z).').text), /\[my site\]\(https:\/\/a\.example\/x_y_z\)\./); assert.match(drawn(A.closing('- Open [this](https://a.example)', [{ token: 'x', ref: 'chat1', what: 'Open [this](https://a.example)', detail: '' }]).text), /https:\/\/a\.example/);
