@@ -39,7 +39,7 @@ export async function run(name, args, { task, ask, doing = '', status = () => {}
     for (;;) {
       if (stopped()) return { error: 'Stopped.' };
       const r = await host.screen(op, { ...more, task, waited: Date.now() - from, ...typing() });
-      if (!r || !r.wait) return r || { error: "Atlas couldn't do that." };
+      if (!r || !r.wait) { if (said) status(doing); return r || { error: "Atlas couldn't do that." }; }
       if (r.say !== said) status(said = r.say);
       await sleep(400);
     }
