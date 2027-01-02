@@ -5507,3 +5507,50 @@ All of the change read; nothing run by me. **CI, looked up by me:** Compile chec
 
 REVIEWED fix-voice-delay-phone dbfffffcd0efecb683f538a1a5440b56246fec11: 2 open (R35-R12 low; R35-R10's rest, low, accepted)
 Verdict: **ship**, as a test copy and as a release.
+
+## R31 and R32 together: 0.12.7 (`duet-v127`), 2027-01-02
+
+Full pass at `ed2e24355666d9e6db8d3fec0c7130c24c2c4aa2`, against `origin/main` (0.12.6, `5cfd745f`). All changed product code, the changed tests, workflows, changelog and notes were read. **By reading and CI only, on purpose:** nothing was run on his laptop, and no new ways around the check were looked for.
+
+**CI, looked up by me:** green on this commit: Compile check 52839153228 (all Android unit tests; on Windows all 680 PC tests, `realhand.test` among them), Real hand on device 52839153251 and Files on device 52844372339 (Android 13 and 14). "Real hand" on Windows is green on `573caaa8` (52829478024). Nothing under `desktop/` and nothing in that workflow differs between the two commits, so **no new run is needed**.
+
+### The earlier findings
+- **R31-R1 (high): closed.** A yes needs a press that Windows itself calls hardware, in that place, just now. No answer means no. It holds for cards, sheets, Atlas's own question boxes, Bots, Me and typed yeses. The tests failed before the fix (52617220087), and in the real app at two scales every kind of made press is refused (52829478024), while No counts from anywhere.
+- **R31-R2 (medium): closed.** The rule that he went there himself now holds for every control that needs his hand, with tests on Bots, on Me and in a sheet. Failed first in 52625221327.
+- **R31-R3 (low): closed.** Each change in typed text is tied to its own key or paste.
+- **R32: closed.** A notification's yes only opens the question; any other press that isn't his finger leads to the PIN page or to nothing. Failed first in 52626501688.
+- **Nothing of 0.12.6 is lost:** `main`'s tip and the dropped-voice fix (`5c7470c3`) are both inside, and no file was removed.
+
+### R31-R4 (low): a harmless answer in a question box is refused too
+- `desktop/realhand.js:140`, `desktop/main.js:173`. Only a box's Cancel is free. In "Atlas can't read … (file)" Cancel means Try Again, so **Quit Atlas** needs his hand, and is refused when the check isn't running or over Remote Desktop.
+- Fix: let a box name the answers that only make Atlas do less. Status: open.
+
+### R31-R5 (low): with the native part gone, the message leaves him without a way to mend it
+- `desktop/realhand.js:47`, `desktop/selfhost.js:134`. It says "install it again", but not from where, and the app's own Install button is refused for the same reason. He hears of it only when he presses a yes. An unsigned file can be taken away by antivirus, so this can happen.
+- Fix: say it once at start and in Me, with the download address. His phone and voice still answer. Status: open.
+
+### R31-R6 (low): a slow tap into the chat box on a touch screen may not count as going there
+- `desktop/realhand.js`, `focusin` in `filter()`: the keyboard has to arrive within 200 ms of the touch. With a mouse it does at once; with a finger it comes when the finger lifts. A yes typed after a longer touch then approves nothing, until he taps the box again. By reading; not tried.
+- Fix: count from when the finger lifts, and say "click the box first" in the reply. Status: open.
+
+### R32-R1 (low): a screen-dimmer app refuses every yes on the phone, and the test list says it won't
+- `RealHand.kt` `judge()`, `docs/process/TEST-0.12.7.md` step 9. A dimmer app that covers the whole screen is also over his finger, so each Allow says "Another app is showing something over Atlas … Close it". Android's own dimming is no window and is fine. A bubble elsewhere is fine. By reading.
+- It fails closed and says what to do, so low. Fix: correct step 9, and add a line to the changelog. Status: open.
+
+### R32-R2 (low): three removals and two starts on the phone don't ask whose hand it was
+- `VaultUi.kt` Delete (a saved sign-in, gone at once, with no question), `TradingUi.kt:114` and `ConnectionsUi.kt` Remove; `BotActivity.kt:263` Resume and `BotExtrasActivity.kt:171` Test Run. Older than this branch. None is an approval, and a bot still asks before anything risky. On the PC all of these are covered.
+- Fix: the usual "Delete This?" sheet for the three, `RealHand.guard` for the two. Status: open.
+
+### R32-R3 (low): Allow pressed through "Control Phone" from the laptop now asks for the PIN on the phone itself
+- Right by the rule, but a change he isn't told about: the changelog names only the other direction, and the comment in `linkwire.js` (`viewPhone`) still says the phone takes these as his own taps. Fix: one line in the changelog, and the comment. Status: open.
+
+### R32-R4 (low): when the PIN page closes by itself, nothing is said
+- `RealHand.kt` `prove()`, `onAuthenticationError`. If Android ends the page, nothing is allowed and Atlas is silent. Not tried from the floating panel, where Atlas isn't the app in front. Fix: a short message for every end except his own Cancel. Status: open.
+
+### R32-R5 (low): his test list misses two things
+- `TEST-0.12.7.md`: a floating window or split screen on the OPPO (the phone's notes ask for it, the list doesn't), and one No on the PC. Otherwise fair and short. Fix: two lines. Status: open.
+
+**Not verified:** what Windows says about his real mouse, touchpad, touch screen, pen or keyboard (no machine has ever seen it; the code refuses if it isn't "hardware"); his OPPO phone; a question box answered by key; a real screen reader; two screens; antivirus.
+
+REVIEWED duet-v127 ed2e24355666d9e6db8d3fec0c7130c24c2c4aa2: 8 open (all low: R31-R4 to R6, R32-R1 to R5)
+Verdict: **ship as a test copy now. As a release: after his own-hand checks (TEST-0.12.7.md) all pass, with step 9 corrected.** If one of them refuses him, it doesn't go out.
