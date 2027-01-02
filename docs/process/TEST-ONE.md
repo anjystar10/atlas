@@ -2,7 +2,7 @@
 
 > **NOT READY: no copy of this version may be made for him yet (2027-01-02).** Two things stand in the way:
 >
-> **LIVE-R1, high:** a spot pair that isn't priced in dollars is measured as if it were, in Rust, Kotlin and JavaScript, so his trading limits are wrong for it. The fix is being made for 0.12.7 on `v127-quote`.
+> **0.12.7's final commit** isn't joined yet. (LIVE-R1, the limits of pairs not priced in dollars, is fixed and joined.)
 >
 > **KEPT-R1:** if a damaged data file is set aside and the database opens again, sync can take what is missing for something he deleted, and
 > delete it on both devices. The fix is being made on `atlas-one-kept2`. Take this box out only when both are joined, reviewed and green.

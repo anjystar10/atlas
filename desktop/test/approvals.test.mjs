@@ -11,6 +11,7 @@ import * as Y from '../renderer/yes.js';   // whose yes it is, and to what: Rust
 const relay = createRelay(), notes = [], CODE = 'ATLS-ABCD-EFGH-JKMN-PQRS-TVWX';
 let script = [], opened = [];
 globalThis.window = { atlasHost: {
+  botBrowser: { check: async () => null, sends: async () => '', run: async () => ({ out: 'nothing' }), close: async () => true, info: async () => ({ open: false }) },   // (a bot is offered its tools only when Atlas has a browser as it starts)
   read: async () => null, write: async () => true, on() {}, show() {}, notify: (t, b) => { notes.push([t, b]); return true; }, pc: async () => ({ out: 'ran' }),
   fetch: async (url, o) => {
     const b = JSON.parse(o.body || '{}'), fn = (/\/rpc\/(\w+)$/.exec(url) || [])[1];
@@ -49,6 +50,19 @@ async function jobAsking(...asks) {
 }
 const yesTo = (m) => ({ tid: m.tid, allow: true, req: m.req, fp: A.fingerprint(m.what, m.detail, m.action) });
 
+test("a bot's press on a website says what Atlas typed there, and isn't done when that changed since his yes (ONE-S9)", async () => {
+  let says = 'What Atlas typed for this:\nMessage: I agree\nIt presses: Send'; const asked = [], ran = [], bb = window.atlasHost.botBrowser, was = { ...bb }, what = 'Click “Send” on a.example';
+  Object.assign(bb, { check: async (_id, _t, name) => (name === 'browser_click' ? { what, riskText: 'send' } : null), sends: async (id, name, args, earlier) => { asked.push([name, args.target, earlier]); return says; }, run: async (_id, _t, name) => { ran.push(name); return { out: 'done', step: name === 'browser_type' ? 'Typed into “Message”' : 'Clicked “Send”' }; }, close: async () => {}, info: async () => ({ open: false }) });
+  try {
+    const tid = 't' + ++n, click = { call: 'browser_click', args: { target: '4' } }; script = [{ call: 'browser_type', args: { target: '3', text: 'I agree' } }, click, click, { call: 'finish', args: { report: 'Done.' } }, { call: 'verdict', args: { ok: true } }];
+    await phone.send(me, 'task', { tid, text: 'Answer them ' + n }); await until(() => got.some((m) => m.k === 'task_ack' && m.tid === tid), 'the job started'); const id = got.find((m) => m.k === 'task_ack' && m.tid === tid).jobId;
+    const waits = (but) => until(() => { const j = bots.job(id); return j.state === B.S.AWAITING_APPROVAL && j.approval && j.approval.req !== but && !j.approval.decision && { ...j.approval }; }, 'it asks');
+    const first = await waits(); assert.equal(first.what, what); assert.equal(first.detail, says, 'on its card, and in the chat'); assert.deepEqual(asked[0], ['browser_click', '4', true], 'it says that something was typed in this job');
+    assert.equal(aware.pending().find((p) => p.ref === 'bot:' + id).detail, says); await until(() => got.some((m) => m.k === 'task_approval' && m.tid === tid && m.detail === says), 'the phone gets it too');
+    says += '\nAmount: 500'; assert.equal(bots.approve(id, true, false, null, B.tokenOf(bots.job(id).approval)), true); const second = await waits(first.req); assert.deepEqual(ran, ['browser_type'], 'what he allowed is not what it would send now'); assert.equal(second.detail, says);
+    assert.equal(bots.approve(id, true, false, null, B.tokenOf(bots.job(id).approval)), true); await until(() => ran.includes('browser_click'), 'it is pressed'); await until(() => B.FINAL.has(bots.job(id).state), 'the job ends');
+  } finally { Object.assign(bb, was); }
+});
 test('shared with the phone: hashes, what is shown, and what each answer means', () => {
   const F = JSON.parse(fs.readFileSync(new URL('../../tools/link-fixtures.json', import.meta.url), 'utf8')).approvals;
   for (const c of F.sha256) assert.equal(A.sha256(c.text), c.hex);
