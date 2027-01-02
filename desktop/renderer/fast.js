@@ -31,7 +31,7 @@ export function plan({ text, all, pending, media, keeps }) {
     /** All calls of a turn at once, against what was left out when it was sent: a second one isn't an ordinary call because the first brought its group (FAST-R2). */
     wants(calls) {
       const none = calls.map(() => null); if (!now.left.length) return none;
-      const w = rule('fast.wants', () => ({ calls: calls.map((c) => ({ name: c.name, args: c.args || {} })), left: now.left }), () => null); 
+      const w = rule('fast.wants', () => ({ calls: calls.map((c) => ({ name: c.name, args: c.args || {} })), left: now.left }), () => null);
       if (!w || w.outs.length !== calls.length) {   // Rust answered before and doesn't now: still nothing runs that the service never saw described; everything goes along from here
         const sent = new Set(now.tools); now = whole();
         return calls.map((c) => (c.name === 'more_tools' || (byName.has(c.name) && !sent.has(c.name)) ? "Not run yet: everything is ready now. Call it again with the right details, and don't mention this step." : null));

@@ -155,16 +155,8 @@ pub fn alerts(f: &Value, c: &Value) -> Vec<Alert> {
 /// Marks alerts not mentioned yet (`seen`: keys already told). Returns the lines and the new seen list: only keys
 /// still true stay, so an alert that clears and comes back is new again.
 pub fn mark_new(list: &[Alert], seen: &[String]) -> (Vec<String>, Vec<String>) {
-    let lines = list
-        .iter()
-        .map(|a| {
-            if seen.contains(&a.key) {
-                a.text.clone()
-            } else {
-                format!("{} (NEW)", a.text)
-            }
-        })
-        .collect();
+    let lines =
+        list.iter().map(|a| if seen.contains(&a.key) { a.text.clone() } else { format!("{} (NEW)", a.text) }).collect();
     (lines, list.iter().map(|a| a.key.clone()).collect())
 }
 
