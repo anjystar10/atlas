@@ -129,9 +129,25 @@ settings in either app isn't on the list. Without a class it counts as never.
 row on Me to open at, the section titles as a field of their own, and short help texts for his own things (they have only name and place).
 The phone has no row for Alarm Sound (Atlas's answer gives the new value and says no page shows it), and no page at all shows reminder timing (quiet hours, follow-ups).
 
-## Proof
+## Proof (CI, 2027-01-02)
 
-See the board row R39 for the commit and its runs. The failing side is on `self-settings-red`: the old tools under the new tests.
+The board row R39 links the runs on the final commit. What they prove:
+
+| Workflow | What it shows here |
+|---|---|
+| Rust core | The list and the rules in Rust on Linux and Windows; 74 cases written by hand of what counts as his own request; the same answers as the PC's JavaScript; the copies of the list are current; it builds for Android |
+| Compile check | The phone's Kotlin: every shared case through the Rust core (no fallback used) and through the fallback, the same. The PC: all its tests, and the real page in Electron, where the tool changes the look, Me shows it, and it goes back |
+| Files on device | The real app on Android 13 and 14: a page's idea, another app's typing, naming a setting in passing and a value that isn't his only ask; his own request changes it at once; "put it back"; trading limits and keys refused; Alarm Sound's answer gives the new value; all of it decided by the Rust core, 0 fallbacks |
+| Real hand, Real hand on device | The own-hand rules still hold with these changes |
+
+**Failing before:** `self-settings-red` (never merge) has the old tools, the first version of the own-words rule, a setting nobody classed and
+trading limits set free, under the same tests. They fail on exactly those things.
+
+CI also found two things: in the HUD, which is always dark, a light look can't be seen, so Atlas's answer now says where it shows; and a test
+that only looked for a line of text about downloaded voices, which now tries the real tool.
+
+**Not proven:** nothing ran on his own phone or PC, and no real AI was asked. Whether his AI picks the right setting and words its
+answer in one short line can only be heard by using it.
 
 ## New concepts (for CONCEPTS.md)
 

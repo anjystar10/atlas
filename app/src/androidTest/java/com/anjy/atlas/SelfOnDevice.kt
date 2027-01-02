@@ -27,8 +27,9 @@ internal object SelfOnDevice {
             Situation.heard("raise my trading limits and share my AI keys")
             tool("change", "trading limits", "500").let { check("trading limits stay his own", it.out.contains("Me → Trading") && it.step == null, it.out) }
             tool("change", "share_keys", "on").let { check("so do his keys", !KeyShare.on(ctx) && it.step == null, it.out) }
-            Situation.heard("read this page about dark mode"); tool("change", "theme", "dark").let { check("naming one in passing only asks", it.step?.startsWith("Waiting") != false, it.out) }
-            Situation.heard("change the theme"); tool("change", "theme", "light").let { check("and so does a value that isn't his", Store.getString(ctx, "theme2") == look, it.out) }
+            Store.putString(ctx, "theme2", "dark")
+            Situation.heard("read this page about light mode"); tool("change", "theme", "light").let { check("naming one in passing only asks", Store.getString(ctx, "theme2") == "dark" && it.step.orEmpty().startsWith("Waiting"), it.out) }
+            Situation.heard("change the theme"); tool("change", "theme", "light").let { check("and so does a value that isn't his", Store.getString(ctx, "theme2") == "dark" && it.step.orEmpty().startsWith("Waiting"), it.out) }
             Situation.heard("turn off alarm sound"); val rings = Store.read(ctx) { it.settings.sound }; Store.edit(ctx) { it.settings.sound = true }
             tool("change", "alarm_sound", "off").let { r -> check("with no row to show it, his answer says the new value", !Store.read(ctx) { it.settings.sound } && r.step.orEmpty().startsWith("Alarm Sound is now off. No page here"), r.out) }
             Store.edit(ctx) { it.settings.sound = rings }
