@@ -71,7 +71,6 @@ jobs:
       # and no way out of it: Electron's own network, the page's and a session's
       - run: npx electron --no-sandbox test/netguard.e2e.js
         working-directory: desktop
-        env: { ATLAS_GUARD_LOG: '' }
       # real shortcuts, read by the real Electron
       - run: npm run test:shortcut
         working-directory: desktop

@@ -15,12 +15,15 @@ const unsent = (e) => /^(?:CERT_|SSL_|PROXY_|TUNNEL_|NO_SUPPORTED_PROXIES|MANDAT
 /** A program on this PC (Ollama, a stand-in of the tests). */
 const here = (url) => { try { return /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(new URL(url).hostname); } catch { return true; } };
 
+/** Electron's app, where there is one (the tests run without). */
+const electron = () => { try { return require('electron').app; } catch { return null; } };
+
 /**
  * [session]: Electron's `session` module; [node]: the fetch that stands behind it, looked up at each call: a test that keeps the app off the internet
  * replaces it, and must not be gone around. For the same reason this line is off altogether on made-up data ([off]: netguard.js).
  * Only a request that says so takes it ([pick], opts.line: the calls to the AI). Sync, the Device Link and everything else stay with Node's fetch.
  */
-function make(session, node = (...a) => globalThis.fetch(...a), off = require('./netguard').wanted()) {
+function make(session, node = (...a) => globalThis.fetch(...a), off = require('./netguard').wanted(!!(electron() && electron().isPackaged))) {
   let ses = null, tried = false;
   const line = () => {
     if (off) return null;

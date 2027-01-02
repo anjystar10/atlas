@@ -15,12 +15,14 @@ object NoInternet {
     val tried = CopyOnWriteArrayList<String>()
     /** The update check and the page that says whether there is a connection: refused too, but no surprise. */
     private val expected = listOf("github.com", "githubusercontent.com")
+    /** What the run has to answer for, or null. */
+    fun failure(): String? = tried.distinct().takeIf { it.isNotEmpty() }?.let { "tried to reach the internet: $it" }
     fun hold() {
         ProxySelector.setDefault(object : ProxySelector() {
             override fun select(uri: URI): List<Proxy> {
                 val h = uri.host ?: ""
                 if (h == "localhost" || h == "127.0.0.1" || h == "[::1]") return listOf(Proxy.NO_PROXY)
-                if (expected.none { h == it || h.endsWith(".$it") }) tried.add(h)
+                if (!h.endsWith(".invalid") && expected.none { h == it || h.endsWith(".$it") }) tried.add(h)
                 return listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 9)))
             }
             override fun connectFailed(uri: URI?, sa: SocketAddress?, e: java.io.IOException?) {}

@@ -3,7 +3,7 @@
 // At the end each file says if the JavaScript had to step in, and fails if the two copies ever gave different answers.
 import { createRequire } from 'node:module';
 import { isMainThread } from 'node:worker_threads';
-createRequire(import.meta.url)('../netguard.js').install();   // (no test reaches the internet, whatever it forgets to replace)
+await import('./offline.mjs');   // no test reaches the internet, whatever it forgets to replace
 const R = createRequire(import.meta.url)('../rules.js');
 if (R.page.ready()) globalThis.atlasRules = R.page;
 else if (process.platform === 'win32' && process.env.CI && process.env.ATLAS_RULES !== 'js') throw new Error('the Rust rules are not here: ' + R.status().why);

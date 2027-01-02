@@ -64,15 +64,18 @@ pub fn only_this_machine() {
     ONLY_HERE.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Is this a test run that must not reach the internet? `CI` is set on every GitHub machine and on no phone; `ATLAS_GUARD=off` is for a job that
-/// must download.
+/// Is this a test run that must not reach the internet? Never by itself on a phone: there only [`only_this_machine`] does it, which nothing in the app
+/// calls. Elsewhere on a GitHub machine, or with `ATLAS_GUARD=on` (Gradle's unit tests); `ATLAS_GUARD=off` is for a job that must download.
 fn guarded() -> bool {
-    static CI: OnceLock<bool> = OnceLock::new();
+    static RUN: OnceLock<bool> = OnceLock::new();
     ONLY_HERE.load(std::sync::atomic::Ordering::SeqCst)
-        || *CI.get_or_init(|| {
-            let is = |k: &str, v: &str| std::env::var(k).is_ok_and(|x| x.eq_ignore_ascii_case(v));
-            (is("CI", "true") || is("CI", "1")) && !is("ATLAS_GUARD", "off")
-        })
+        || *RUN.get_or_init(|| !cfg!(target_os = "android") && test_run(|k| std::env::var(k).ok()))
+}
+
+fn test_run(var: impl Fn(&str) -> Option<String>) -> bool {
+    let is = |k: &str, v: &str| var(k).is_some_and(|x| x.eq_ignore_ascii_case(v));
+    let github = is("CI", "true") && is("GITHUB_ACTIONS", "true") && var("GITHUB_RUN_ID").is_some();
+    !is("ATLAS_GUARD", "off") && (github || is("ATLAS_GUARD", "on"))
 }
 
 fn here(host: &str) -> bool {
@@ -80,12 +83,19 @@ fn here(host: &str) -> bool {
     h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Said aloud, and noted in the file `ATLAS_GUARD_LOG` names: CI fails when it holds anything.
+/// An address somebody could really have: not one of those set aside for tests (RFC 2606, RFC 5737).
+fn real(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    let set_aside = ["invalid", "test", "example"].iter().any(|x| h == *x || h.ends_with(&format!(".{x}")));
+    !set_aside && !["192.0.2.", "198.51.100.", "203.0.113."].iter().any(|x| h.starts_with(x))
+}
+
+/// Said aloud, and a real address is noted in the file `ATLAS_GUARD_LOG` names: CI fails when it holds anything.
 #[allow(clippy::print_stderr)]
 fn refused(host: &str) {
     eprintln!("[netguard] REFUSED {host}");
     tracing::error!(target: "atlas::http", host, "a test tried to reach the internet: refused");
-    if let Some(f) = std::env::var_os("ATLAS_GUARD_LOG") {
+    if let Some(f) = std::env::var_os("ATLAS_GUARD_LOG").filter(|_| real(host)) {
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
             let _ = writeln!(f, "{host}");
@@ -434,6 +444,25 @@ pub fn check(resp: reqwest::Response, service: &str) -> Result<reqwest::Response
 mod tests {
     use super::*;
     use crate::{Kind, rt};
+
+    /// His installed app: one variable left behind by some other program doesn't shut it off from the world.
+    #[test]
+    fn the_guard_needs_all_of_githubs_marks_or_its_own() {
+        let with =
+            |vars: &[(&str, &str)]| test_run(|k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned()));
+        assert!(
+            !with(&[])
+                && !with(&[("CI", "true")])
+                && !with(&[("CI", "true"), ("GITHUB_ACTIONS", "true")])
+                && !with(&[("GITHUB_RUN_ID", "1")])
+        );
+        let github = [("CI", "true"), ("GITHUB_ACTIONS", "true"), ("GITHUB_RUN_ID", "1")];
+        assert!(
+            with(&github)
+                && with(&[("ATLAS_GUARD", "on")])
+                && !with(&[github[0], github[1], github[2], ("ATLAS_GUARD", "off")])
+        );
+    }
 
     /// Whatever way a request is built, a guarded run keeps it on this machine. (The names can't exist: nobody is reached should this fail.)
     #[test]

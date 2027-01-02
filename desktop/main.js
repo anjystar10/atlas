@@ -4,7 +4,7 @@
 // the floating orb, and controlling the PC (see pc.js).
 'use strict';
 const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage, utilityProcess } = require('electron');
-require('./netguard').install(app);   // first: on made-up data, and in CI, nothing here reaches the internet
+require('./netguard').install(app);   // first: a test's app reaches nothing but this machine. Never on his PC
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');

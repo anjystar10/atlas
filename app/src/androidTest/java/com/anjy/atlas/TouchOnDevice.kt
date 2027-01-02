@@ -42,9 +42,9 @@ object TouchOnDevice {
                 page.dispatchTouchEvent(event(MotionEvent.ACTION_UP, Triple(0, 520f, 705f)))
             } catch (t: Throwable) { failed = t }
         }
-        val ok = failed == null && drags == 2 && releases == 1
+        val ok = failed == null && drags == 2 && releases == 1 && NoInternet.failure() == null
         on.finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
-            putString("stream", "\n" + (if (ok) "TOUCH ON DEVICE OK" else "TOUCH ON DEVICE FAILED") + "  (drags $drags, releases $releases, ${failed ?: "no crash"})")
+            putString("stream", "\n" + (if (ok) "TOUCH ON DEVICE OK" else "TOUCH ON DEVICE FAILED") + "  (drags $drags, releases $releases, ${failed ?: "no crash"}, ${NoInternet.failure() ?: "nothing tried to reach the internet"})")
         })
     }
 }

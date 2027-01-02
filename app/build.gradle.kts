@@ -176,15 +176,34 @@ android.sourceSets.getByName("main").jniLibs.srcDir(rustApkLibDir)
 tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(uniffiKotlin) }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(stripRustLibs) }
 tasks.withType<Test>().configureEach {
-    // no test reaches the internet, whatever it forgets to replace: every address but this machine goes to a door nobody opens (Java's side; Rust's
-    // refuses by itself in CI: atlas-core http.rs)
-    for (p in listOf("http", "https")) { systemProperty("$p.proxyHost", "127.0.0.1"); systemProperty("$p.proxyPort", "9") }
-    systemProperty("http.nonProxyHosts", "localhost|127.*|[::1]")
     // CI shows why a test failed (the assertion's message), not just where
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     dependsOn(rustHostBuild)
     // the generated bindings load the library from here (UniFFI's override), not from the APK's jniLibs
     systemProperty("uniffi.component.atlas_ffi.libraryOverride", rustHostLib.path)
+    // No test reaches the internet, whatever it forgets to replace, and the task fails if one tried (R42). Java's requests go to a door that opens to nobody and
+    // writes down who was asked for; Rust's are refused inside it (atlas-core http.rs), which writes to the same list. This machine stays within reach.
+    val asked = layout.buildDirectory.file("netguard.txt").get().asFile
+    environment("ATLAS_GUARD", "on"); environment("ATLAS_GUARD_LOG", asked.path)
+    val door = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+    for (p in listOf("http", "https")) { systemProperty("$p.proxyHost", "127.0.0.1"); systemProperty("$p.proxyPort", door.localPort.toString()) }
+    systemProperty("http.nonProxyHosts", "localhost|127.*|[::1]")
+    outputs.upToDateWhen { false }   // (the door's number is another one every time)
+    doFirst {
+        asked.parentFile.mkdirs(); asked.delete()
+        Thread {
+            while (!door.isClosed) try {
+                door.accept().use { s ->
+                    s.soTimeout = 2_000; val line = s.getInputStream().bufferedReader().readLine() ?: ""
+                    // "CONNECT host:443 HTTP/1.1" or "GET http://host/… HTTP/1.1"
+                    val host = line.substringAfter(' ').substringBefore(' ').substringAfter("://").substringBefore('/').substringBeforeLast(':').lowercase()
+                    if (host.isNotEmpty() && !Regex("(.*\\.)?(invalid|test|example)|192\\.0\\.2\\..*").matches(host)) synchronized(door) { asked.appendText(host + "\n") }
+                    s.getOutputStream().write("HTTP/1.1 403 Not in a test\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                }
+            } catch (_: java.io.IOException) {}
+        }.apply { isDaemon = true }.start()
+    }
+    doLast { door.close(); if (asked.exists() && asked.length() > 0) throw GradleException("A test tried to reach the internet: " + asked.readLines().distinct()) }
 }
 
 val onnxVersion = "1.31.1"
