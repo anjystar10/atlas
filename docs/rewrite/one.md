@@ -137,6 +137,15 @@ the AI call, so they can't tell which engine answered, and the emulator checks t
 (`YesRules.kt`) and the PC (`yes.js`) ask it and have no copy of their own: **without Rust nothing is a yes**, and he can still press Allow on a card.
 A request is written into the chat whole, however long; if it can't be (over 20,000 letters, or cut before it came), a yes to it doesn't count (V127-R4).
 
+**How a request is shown is one source too** (ONE-S1 to S5):
+- `closing` says where in the reply the question begins: the first request the app added, or the reply's top when the AI asked in its own words. Neither app looks for it in the text, because a letter can hold the
+  same words. From there on both apps draw the request as written, not as Markdown, so a link shows its whole address.
+- `detail_of` gives all that the sentence leaves out, for every tool. Each app has to hand it over: on the phone it doesn't compile without it, on the PC it throws, and a test lists the places that ask.
+- On a website `form_script` reads what the form (or, outside any form, every box on the page) holds, in both browsers, and `form_detail` words it. Passwords and card details are named, not shown, because the chat is
+  saved. What can't be read makes a yes not count. What stands inside another site's frame or a component that hides its inside isn't read, and isn't noticed.
+- An action is listed under "Done without asking" only by the tool's own line (`autonomy::listed`). A tool that brings no line isn't listed, even if it worked.
+- Without Rust one sentence says so, in the app's own words: in the reply, at `/approve`, for an answer to a bot, and when Atlas starts.
+
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
 
 ## Proof
