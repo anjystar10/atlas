@@ -5894,6 +5894,66 @@ Verdict: **nothing of mine holds the phone or today's PC app back any more.** St
 Open at `d2def762`: 2 (ONE-R7 medium, ONE-R8 low). No REVIEWED line while ONE-R7 is open. **R10-R15 stays open.**
 Verdict: **merge it. It is good to build on, with stand-in data only.** It changes nothing on the phone or in today's PC app.
 
+### Fourth pass, `atlas-one-win-hand` at `c22a675008f01dac35381147a1e7a2bab0f370df`, 2027-01-03 (`fe56aed1..c22a6750` only)
+
+**CI, looked up by me:** atlas-win 53283236335, Desktop integrations 53283240405, Rust core 53283215719, Compile check 53283215473 and Real hand 53283215248, all green on this commit, first try.
+**Red, half of it seen:** run 53283245753 failed only on the test that reads the source for who may say "typed by him", and stopped there. Run 53304138097, with only the rule itself switched off, was still going when I wrote this. So the window's own test wasn't yet seen failing.
+
+| Finding | Now | Why |
+|---|---|---|
+| ONE-R7 his words in the chat | **Closed for the app's side** | The chat's box and the HUD's line are followed, and a message is `Typed` only if every word, the press and the way there are his. Ask Again never is. Anything else goes as `Unproven`, which is also what it is when nobody says |
+| ONE-R8 no real keyboard | **Closed** | Such words come on a card, "Send This as Your Answer?". The message names Tab now |
+
+**The questions asked:**
+- **Can a message be `Typed` without being his?** On Windows I found no new way. The known ones stay: a program with Windows' "UI access" right, and his own Ctrl+V of what another program copied. One of the three ideas on the empty chat page counts as typed once he presses it; they are fixed sentences in the app. On Linux nobody can tell whose a press is, and the notes say so.
+- **The card shows and sends the same words.** They are copied when it opens, and others get a new card with its own 0.7 seconds. Only spaces at the two ends are cut. Its button is the shared yes button: seen long enough, nothing over it, a device's press, and only for that question.
+- **Is he ever stuck?** No: Send works by touch or click too, then the card. Two small things: ONE-R9.
+
+### ONE-R9 (low): two things about the card
+- From a bot's conversation the card doesn't say what was asked; on a mission's page it does (`bots.slint`, the `Sheet` with `w-field`).
+- A long answer scrolls inside the card, and Send It stands at its end. With Tab and Enter he can press it without having scrolled there. Other sheets with long text have the same.
+- Fix: show the question in both; the yes button counts only while it is inside the visible part (`in-view`). Status: open.
+
+**What is left of R10-R15**
+- **Before his ten clicks: nothing in the code.** Needed is a build for him: no run keeps one. It should be a release build, so that the tests' switches are off.
+- **After them, before anything real is connected:**
+  1. The chat's service asks `Whose::judge` and `yes::put` before a message allows anything, and says why when it doesn't.
+  2. The bots' service refuses an answer to a request, question or step that has passed.
+  3. His decision about a see-through window another program may lay over a request: Windows doesn't show it to Atlas.
+- R10-R15 itself can be closed when his clicks are right. Its rule was about presses; the three points above belong to the day of connecting.
+
+**His ten clicks** (made-up data: nothing is sent, bought or changed). The app is a program of its own, "Atlas Native". Start it with `atlas.exe --classic --demo --page trade`; for 9 and 10 with `atlas.exe --hud --demo`.
+
+*One round:* press **Stop All Trading**. Wait a second. Press **Turn Trading Back On**. A question opens: read it, then press **Turn Trading Back On** in it. Right is: "Trading is back on". A round is two yeses.
+
+| Yes | With | How |
+|---|---|---|
+| 1, 2 | mouse | one round |
+| 3, 4 | mouse | one round, holding each press for about a second |
+| 5, 6 | the laptop's touchpad | one round |
+| 7, 8 | keyboard | one round: Tab until the ring is on the button, then Enter |
+| 9 | mouse, in the HUD | read the card about Ada, press **ALLOW**. Right is: "Sent (mock: nothing left this PC)" |
+| 10 | keyboard, in the HUD | close Atlas and start it again. Press Tab until the ring is on **ALLOW**, then Enter |
+
+Then two that must **not** count: a quick double click on **Turn Trading Back On** must not turn trading back on by itself (the question may open, or close again); and in the HUD, started again, **DENY** must work at once and never allow.
+If a calm press does nothing, or Atlas says "Nothing was allowed" or "That didn't count", note the number and the words. That is what the list is for.
+An answer in words can't be tried yet: in the made-up data no bot is waiting for one. Adding one is small, and worth doing in the same build.
+
+### R31-R7 (low, today's PC app): in a bot's own conversation nobody asks who wrote the answer
+- `desktop/renderer/crewui.js:181` (`send`) and `threads.js:109`, the mission page (`app.js:417`) and the HUD's card (`hud.js:171`). All end in `bots.answer(id, text)`, which takes no word about whose hand it was.
+- **What is guarded:** the press on Send or Enter has to be his own, in a box he went to himself. So another program can only put words in the box and wait until he sends them, in front of his eyes.
+- **What it can do:** give a bot another half of its budget for today, if the bot had stopped for that; or tell a bot something as his answer. It can't pay, send, delete or trade: each of those still asks by itself.
+- **Why low:** his own press is needed, he sees the words, and little follows. But the phone does refuse the budget case (`Bots.kt`, `answer(.., his)`), and the PC's chat checks both.
+- **Smallest fix:** the three places ask `host.hand.typed(true) === true` at the press and pass it on, `threads.post` too. `bots.answer(id, text, his)` refuses only when the bot waits for more budget, the words aren't a no, and `his` isn't true; then it says what the chat says. An ordinary answer goes as now. Careful: a draft the page brings back after it redraws counts as not his, so the message must say "empty the box and type it again".
+- **0.12.7 has it** (`c0e1d3ff`), and so does 0.12.6. It needn't hold 0.12.7 back. Its change list says "every way to say yes", also for what lets Atlas do more, so fix it there if that build is made again anyway, else in the next. Status: open. By reading.
+
+**Not verified:** his own hand, dictation, a touch keyboard, a Yoruba keyboard, a screen reader; the red run that was still going.
+
+Open at `c22a6750`: 1 in the new app (ONE-R9, low), and R31-R7 (low) in today's PC app.
+
+REVIEWED atlas-one-win-hand c22a675008f01dac35381147a1e7a2bab0f370df: 1 open (ONE-R9, low)
+Verdict: **merge it, with stand-in data only.** R10-R15 stays open until his ten clicks are right.
+
 ### Fourth pass, `atlas-one` at `fe56aed1382f525f7b1b962d8bc65644a081764e`, 2027-01-02 (the joins and the builder's own commits since `111c97c8`)
 
 Read: what was decided by hand in all six merges, `90a64e78`, `4df019cc`, `89d23179`, `eb67685c`, `8abd3a65`, and how each fact reaches `yes.rs` on the phone. The joined branches were reviewed before and weren't read again. By reading and CI only; I ran nothing.
