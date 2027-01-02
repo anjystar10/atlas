@@ -1,59 +1,21 @@
 name: Compile check
 
-# Fast feedback for work branches: compiles the Kotlin and runs the unit tests (no native build, no APK).
+# Red on purpose: only the PC's two checks for lost files (test/settingsfile.test.mjs) on the code before the fix.
 on:
   push:
-    branches-ignore: [main, apk-builds, smoke-results, deep-results, 'deep/**']
-
-env:
-  LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
-
-# a newer push to the same branch replaces the runs of the older one (never on main or v08)
-concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/v08' }}
+    branches: [atlas-one-kept3-red]
 
 jobs:
-  check:
+  pc:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: ggml-org/llama.cpp
-          ref: ${{ env.LLAMA_CPP_REF }}
-          path: llama.cpp
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Accept SDK licences, install the NDK
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" --install "ndk;29.0.13113456" "cmake;3.31.6" > /dev/null
-      - name: Compile, and fetch what the tests need (one test, with the network still there)
-        run: ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest --tests com.anjy.atlas.NoInternetTest 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
-      - name: Test, on a machine without the internet
-        run: CARGO_NET_OFFLINE=true bash tools/ci/offline.sh ./gradlew --no-daemon --offline :app:testDebugUnitTest --tests com.anjy.atlas.LostFilesSyncTest --tests com.anjy.atlas.RustLostFilesSyncTest 2>&1 | tee -a build.log; exit ${PIPESTATUS[0]}
-      - name: Times and levels the tests measured (simulated)
-        if: always()
-        run: cat app/build/measured.txt || true
-      - name: Errors
-        if: failure()
-        run: |
-          grep -E "^e: |error:|What went wrong" -A3 build.log | head -120
       - uses: actions/setup-node@v4
-        if: always()
         with:
           node-version: 22
-      - name: The PC's half
-        if: always()
+      # the test file only looks up where Electron is; its program isn't needed
+      - run: npm ci --ignore-scripts
         working-directory: desktop
-        run: node --no-warnings --test --test-name-pattern="a conversation made anew here|what is said on both devices|holds up nothing|a missing file is told|every file whose" test/synclost.test.mjs test/settingsfile.test.mjs
-      - name: The Rust engine
-        if: always()
-        working-directory: rust
-        run: cargo test -p atlas-sync --test engine --locked --no-fail-fast
+      - run: node --no-warnings --test --test-name-pattern="a missing file is told|every file whose" test/settingsfile.test.mjs
+        working-directory: desktop
