@@ -6662,3 +6662,50 @@ Open at `cfacdcbf`: in this difference 1 (LIVE-R2, low). Older, found on the way
 
 REVIEWED atlas-one-live2 cfacdcbf3920751d955c0c32c90ff18538e4e2e4: 1 open (low), 0 high, 0 medium in this difference
 Verdict: **ship: join it into `atlas-one`.** It is stricter than what is there and makes nothing worse. LIVE-R1 isn't this branch's fault and is in the apps as they are; fix it before the next release, and before he relies on pre-approved LIVE limits or plans on Bybit.
+
+## 0.12.7, a lost file never reads as "deleted", second pass (`v127-threads2`), 2027-01-02
+
+Pass at `3eaa2309`, from `cd0e433f`. I read the whole change, with the code it touches on both devices. By reading only: I ran nothing, and no run had finished when I wrote this.
+
+| Finding | Now | Why |
+|---|---|---|
+| V127-T1 | **Closed by reading** | While sync catches up, a conversation that is on both sides is joined by message id, in time order, and the joined one goes up, on phone and PC. If Atlas is closed in between, it does the same again with the same result |
+| V127-T2 | **Closed by reading** | The chat is read whole or not at all. Damaged: kept aside and sync brings it back. Unread: nothing is written, no picture is deleted, and what is said meanwhile is put after the old messages once it reads |
+| V127-T3 | **Closed by reading** | An unread `bots.json` stays where it is and is tried again; a damaged one is named on Home, with what may have been half done |
+| V127-T4 | **Closed on the phone** | Records of a file that can't be read are put by, and what comes after them, a trading stop too, is taken in the same sync. Of each record the newest is kept. The PC: V127-T8 |
+| V127-T5 | Open (low), on the board | |
+| V127-T6 | **Closed by reading** | The changelog is true as written, a full disk is named, and a note added while the file comes back is kept. One sentence: V127-T9 |
+
+**Also judged:**
+- **No sending back and forth.** The joined conversation goes up once. The other device joins the same messages and notes the result as sent. Both starting over at once: V127-T10.
+- **With 0.12.6 on the other side:** it joins by message id too, so nothing is lost or doubled, either way round. A phone still on 0.12.6 keeps its old fault until it is updated.
+- **A healthy update** moves, sends and announces nothing. Pictures: the same are kept as before.
+- **Chat messages that can't be taken in** are tried again with the next ordinary sync, once each; that starts no sync of its own and holds nothing up.
+- **Looking again at most every 2 seconds** happens only when something uses the file. There is no timer, so it costs nothing while Atlas is idle.
+- **Refusing to open a saved chat meanwhile** is right: the one he is in would be in neither file.
+- **No key and nothing he wrote is in the messages,** only what the file is about and the copy's name (`chat.json.<time>`).
+
+### V127-T7 (low): an empty or cut-off chat file still takes its pictures with it
+- `Conversation.kt`, `keptPictures`: it keeps the pictures whose names are in the kept copy. A copy that is empty, or cut before them, doesn't name them, so those older than 6 hours go at the next save. Nothing in Atlas could show them any more, but they can't be had back either.
+- `ChatArchive.kt`, `mediaPaths` (older): a saved chat that can't be read at that moment doesn't count, and its pictures go, though the chat is whole.
+- Fix: while there is a damaged copy of the chat, delete no attachment older than it; and when a saved chat can't be read, delete nothing. Status: open.
+
+### V127-T8 (low): the PC still stops at a file it waits for
+- `desktop/renderer/sync.js`, `takeIn` (`blocked`): while the PC asks him about a file it can't read, later records, a trading stop from the phone too, wait for his answer. The question is on his screen, so he knows.
+- Fix: as on the phone. Status: open.
+
+### V127-T9 (low): small things while a file can't be read
+- Me → Your Devices says that the records put by "need a newer Atlas" and to update. That isn't so here (`MainActivity.kt:2877`, `Sync.kt` `parkedCount`).
+- New Chat then starts an empty chat, and the old messages come back into it once the file reads.
+- Fix: count only kinds this Atlas doesn't know; remember New Chat, or refuse it like opening a saved chat. Status: open.
+
+### V127-T10 (low, older): two devices that write in one conversation before they have synced
+- `Sync.kt` and `sync.js`, `takeIn`: outside the catching up, the newer copy still goes up without the other's new message (`mineWins`). The other device then joins both, but notes that as sent and doesn't send it back. So the first one doesn't show that message until something new is said there. Two devices that start over at the same moment can end the same way. Nothing is lost: one device has it all, and the next message brings it.
+- Fix: join conversations always, not only while catching up, and send the joined one when it has more than what came. It only grows to the same set of messages, so it ends by itself. Status: open.
+
+**Tests:** they run the real sync and real files, for both ways round in T1, the pictures and the unread files. None has a trading stop behind a blocked record (a memory stands in for it, by the same path), an empty chat file, or two devices that start over at once.
+
+**CI:** 53310106099, 53310106094, 53310106702, 53310110885 (the fix), 53310105906 (red) and 53308442865 (the base) were all queued. The last time the phone's tests didn't compile, so this verdict is worth nothing for a release until they have run.
+
+REVIEWED v127-threads2 3eaa2309: 5 open, all low (V127-T5, T7 to T10). By reading.
+Verdict: **ship after** green runs on this commit, and a red run that fails for the right reasons.
