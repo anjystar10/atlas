@@ -27,7 +27,8 @@ So for these rules Rust can make Atlas refuse or ask more, never less than the J
 | | `guardOf`, `protectsPosition` | the order is left alone: yes, then unsure, then no |
 | | `stopIdOf`, `stopRecord`, `stopFromOther` | a stop either one sees counts |
 | | `rollDay` | the higher starting equity (the larger loss) and the higher number of orders; no number if either has none |
-| | `heldMatch` | none is matched |
+| | `heldMatch` | "couldn't tell which position he means; it may still be open", never "none" (LIVE-R5) |
+| | `room`: one more position, counting the orders still on their way | no |
 | `renderer/crew.js` | `consent`, `userSaid`, `refused` | yes only if both; a no from either is a no |
 | | `allows`, `moneyAllowed`, `dryRunSkips` | not allowed; skipped |
 | | `budgetCheck`, `cleanBudget`, `agentSlice` | the smaller budget; for `budgetCheck` and `agentSlice`, what isn't a number above 0 leaves the JavaScript's |
@@ -72,6 +73,12 @@ For everything else the phone takes Rust's answer whole, or Kotlin's whole.
 
 **On both devices** the cover is asked about again in the moment the order is counted, by the settings as they are then (`tradecore.js` and `Trading.kt`, `send`; PC-R11). If another order took the plan's last place, or he turned his
 limits off, nothing is sent and he is asked.
+
+**Two at once, on both devices** (`send`, `reserve`, `takePlace`):
+
+- A close takes its place in the plan before it goes out, in memory, so two never share the last one; a refused one gives it back (LIVE-R2).
+- Orders sent since his positions were read count as positions, by a rule of Rust's (`trade.room`), so two at once never pass the most he allows (LIVE-R3). A market order that the broker took but doesn't show as a position yet isn't seen by an order that begins after its answer.
+- A refused order gives its place back only to the plan it was counted against, not to one he confirmed meanwhile (LIVE-R4).
 
 The unit tests put a pretended Rust in by a class of the same name in their own folder (`RustStandIn`). The app has no way to (PC-R10). "Only in debug builds" would not have been enough: **the APK he installs is a debug build**.
 

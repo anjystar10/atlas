@@ -44,7 +44,7 @@ class SettingsFilesTest {
     private val connections get() = File(dir, "connections.json")
 
     private val broker = object : Trading.Broker {
-        override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"BTCUSDT","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1"}""") }
+        override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"${if (symbol == "ETHUSDT") symbol else "BTCUSDT"}","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1"}""") }
         override fun quote(symbol: String): JSONObject { onRead?.invoke(); return JSONObject(price()) }
         override fun account() = JSONObject().put("equity", equity).put("positions", JSONArray(positions)).put("orders", JSONArray(open))
         override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }
@@ -183,8 +183,45 @@ class SettingsFilesTest {
             assertTrue(what, trade("trade_close", "{}", ticket = r.ticket).out!!.startsWith("Sent")); assertEquals(what, 1, placed)
         }
     }
+    private fun used() = JSONObject(trading.readText()).getJSONObject("plans").getJSONObject("a").getInt("used")
+    private val sells = """{"symbol":"BTCUSDT","side":"sell","type":"market","qty":"0.001","closing":true}"""; private val closing = """{"symbol":"BTCUSDT"}"""
+    /** LIVE-R2: two closes at once never share the last place in a plan, and one the broker refuses gives it back. */
+    @Test fun twoClosesNeverShareTheLastPlaceInAPlan() {
+        toClose = JSONObject(sells); var other: Trading.Res? = null
+        live(hisPlan("{\"maxOrders\":1}")); onPlace = { onPlace = null; other = trade("trade_close", closing) }
+        val r = trade("trade_close", closing); assertTrue("${r.out}", r.out!!.startsWith("Sent"))
+        assertTrue("the second asks: ${other!!.out}", other!!.need != null && other!!.ticket != null); assertEquals(1, placed); assertEquals(1, used())
+        live(hisPlan("{\"maxOrders\":1}")); onPlace = { throw Trading.TradeError("no.") }
+        assertTrue(trade("trade_close", closing).out!!.contains("still open")); onPlace = null; assertEquals("nothing was closed: the place is free again", 0, used())
+        assertTrue(trade("trade_close", closing).out!!.startsWith("Sent")); assertEquals(1, used())
+    }
+    /** LIVE-R3: orders on their way count as positions, so two at once never pass the most he allows. */
+    @Test fun ordersOnTheirWayCountAsPositions() {
+        val eth = order.replace("BTCUSDT", "ETHUSDT")
+        fun one() { live(hisPlan("{\"symbols\":[],\"maxOrders\":9}")); trading.writeText(trading.readText().replace("\"maxOrdersPerDay\":3", "\"maxOrdersPerDay\":9,\"maxOpenPositions\":1")); restart() }
+        var other: Trading.Res? = null
+        one(); onPlace = { onPlace = null; other = trade(args = eth) }; val r = trade(); assertTrue("${r.out}", r.out!!.startsWith("Sent"))
+        assertTrue("still on its way: ${other!!.out}", other!!.out.orEmpty().contains("may already be 1 open positions")); assertEquals(1, placed); assertEquals(1, ordersToday())
+        // the broker had answered the first before the second was counted, but the second had read the positions before that
+        one(); meanwhile { other = trade() }; val late = trade(args = eth); assertTrue(other!!.out!!.startsWith("Sent")); assertTrue("${late.out}", late.out.orEmpty().contains("may already be 1")); assertEquals(1, placed)
+        // one after the other, or after one that was refused: no new refusal
+        assertTrue(trade(args = eth).out!!.startsWith("Sent"))
+        one(); onPlace = { onPlace = null; throw Trading.TradeError("no.") }; trade(); assertTrue(trade(args = eth).out!!.startsWith("Sent"))
+    }
+    /** LIVE-R4: an order the broker refuses gives its place back to its own plan, never to the next one. */
+    @Test fun aRefusedOrderGivesItsPlaceBackToItsOwnPlan() {
+        toClose = JSONObject(sells)
+        for ((tool, args) in listOf("trade_order" to order, "trade_close" to closing)) {
+            live(hisPlan("{\"id\":\"A\",\"used\":2}"))
+            onPlace = {
+                val d = JSONObject(trading.readText()); d.getJSONObject("plans").put("a", JSONObject(hisPlan("{\"id\":\"B\",\"used\":1,\"maxOrders\":1}"))); trading.writeText(d.toString()); set(Trading::class.java, "data", d)
+                throw Trading.TradeError("no.")
+            }
+            trade(tool, args); assertEquals(tool, 1, used())
+            live(hisPlan("{\"id\":\"A\",\"used\":2}")); onPlace = { throw Trading.TradeError("no.") }; trade(tool, args); assertEquals("$tool: its own plan gets it back", 2, used()); onPlace = null
+        }
+    }
     @Test fun ordinaryOrdersGetNoNewQuestionAndCountAgainstTheirPlan() {
-        fun used() = JSONObject(trading.readText()).getJSONObject("plans").getJSONObject("a").getInt("used")
         for (engine in listOf("the app's own", "a pretended Rust")) {
             RustStandIn.pretend = null; if (engine != "the app's own") rustSays {}; RustCore.differed.set(0)
             live(hisPlan()); assertEquals("ok", trade(prepare = true).out); assertTrue(engine, trade().out!!.startsWith("Sent")); assertEquals(1, placed); assertEquals(engine, 1, used())

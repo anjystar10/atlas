@@ -125,6 +125,17 @@ object TradeRules {
         return rest.isEmpty() || rest in QUOTES || MONTH.matches(rest)
     }
 
+    /**
+     * Is there room for an order in [symbol], counting the orders sent since his positions were read? Each of those may be a position by now (LIVE-R3).
+     * [open]: the symbols he holds; [going]: those of the orders; [most]: how many positions the account allows. None on their way: check() has already asked.
+     */
+    fun room(open: List<String>, going: List<String>, symbol: String, most: Int): Boolean =
+        RustCore.rule("trade.room", RustCore.args("open" to JSONArray(open), "going" to JSONArray(going), "symbol" to symbol, "most" to most), { RustCore.bool(it) }) { roomKt(open, going, symbol, most) }
+    internal fun roomKt(open: List<String>, going: List<String>, symbol: String, most: Int): Boolean {
+        val more = going.distinct().filter { it !in open }
+        return more.isEmpty() || symbol in open || symbol in more || open.size + more.size < most
+    }
+
     fun inHours(h: Hours?, minuteOfDay: Int, isoDay: Int): Boolean {
         if (h == null) return true
         if (h.days.isNotEmpty() && isoDay !in h.days) return false

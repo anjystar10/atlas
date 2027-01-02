@@ -72,6 +72,8 @@ const store = {
     if (d[CLOSED]) return false;
     data = d; try { settings.write(d); return true; } catch { return false; }
   },
+  /** In memory only, without waiting for the disk: a close that is on its way. count() saves it. */
+  hold(d) { if (!d[CLOSED]) data = d; },
   /** Why the settings can't be used just now (a sentence), or null. */
   problem() { this.get(); return problem ? WHY[problem] : null; },
   /**

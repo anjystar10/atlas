@@ -207,6 +207,7 @@ class TradeRulesTest {
             assertEquals(c.toString(), if (c.isNull("floor")) null else c.getString("floor"), TradeRules.floorTo(v, c.opt("step")))
             assertEquals(c.toString(), if (c.isNull("round")) null else c.getString("round"), TradeRules.roundTo(v, c.opt("step")))
         }
+        for (c in all("room")) { fun l(k: String) = c.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) } }; assertEquals(c.toString(), c.getBoolean("out"), TradeRules.room(l("open"), l("going"), c.getString("symbol"), c.getInt("most"))) }
         for (c in all("sendable")) assertEquals(c.toString(), c.getBoolean("out"), TradeRules.sendable(c.getJSONObject("o")))
     }
 

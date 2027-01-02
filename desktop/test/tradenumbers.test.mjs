@@ -19,6 +19,7 @@ test('the case a random test found: a close of 1e306 coins is refused, never siz
 test('the shared fixtures (TradeRulesTest.kt and trade.rs check the same)', () => {
   for (const c of fx.numbers) { const x = T.numberOf(c.v); assert.deepEqual([Number.isNaN(x) ? null : x + 0, T.usable(x), T.sane(x)], [c.out, c.usable, c.sane], JSON.stringify(c.v)); }
   for (const c of fx.rounding) assert.deepEqual([T.floorTo(c.value, c.step), T.roundTo(c.value, c.step)], [c.floor, c.round], JSON.stringify(c));
+  assert.ok(fx.room.length > 9); for (const c of fx.room) assert.equal(T.room(c.open, c.going, c.symbol, c.most), c.out, JSON.stringify(c));
   for (const c of fx.sendable) assert.equal(T.sendable(c.o), c.out, JSON.stringify(c.o));
   for (const c of fx.guards) assert.deepEqual([T.guardOf(c.order, c.positions), T.protectsPosition(c.order, c.positions)], [c.out, c.out !== 'no'], JSON.stringify(c));
   for (const c of fx.cases) {

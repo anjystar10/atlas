@@ -18,7 +18,7 @@ for (const k of Object.keys(require.cache)) if (/[\\/](rules|traderules|projectr
 const load = Module._load; Module._load = function (r, ...rest) { return String(r).endsWith('atlas_rules.node') ? { call: (rule, json) => (rule === 'consent.userSaid' && json === '{"text":"no"}' ? '"no"' : call(rule, json)) } : load.call(this, r, ...rest); };
 const main = require('../rules.js'), TR = require('../traderules.js'), PR = require('../projectrules.js'), MT = require('../mailtext.js');
 const page = await import('../renderer/rules.js'), A = await import('../renderer/autonomy.js'), X = await import('../renderer/botx.js'), C = await import('../renderer/crew.js'), W = await import('../renderer/aware.js'), P = await import('../renderer/plain.js'), L = await import('../renderer/linkcore.js'), U = await import('../renderer/updates.js'), T = await import('../renderer/trigrules.js');
-const B = await import('../renderer/bottemplates.js'), H = await import('../renderer/homelist.js'), { S } = await import('../renderer/bots.js'), { createTrading } = require('../tradecore.js'), { TEMPLATES } = B;
+const B = await import('../renderer/bottemplates.js'), H = await import('../renderer/homelist.js'), { S } = await import('../renderer/bots.js'), { createTrading } = require('../tradecore.js'), { BrokerError } = require('../brokers.js'), { TEMPLATES } = B;
 assert.equal(main.status().loaded, true);
 
 const INST = { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1 }, MARKET = { bid: 99.9, ask: 100, last: 100 };
@@ -212,6 +212,54 @@ test('PC-R12: a close the two copies do not agree on asks him, with the order of
   answer = only('trade.check', own); assert.equal(TR.check({ ...CLOSE, qty: 'x' }, INST, MARKET, ACCOUNT, STATE, null).ok, false);
 });
 
+/** Trading on a made-up broker that takes any symbol; [at](what, order) happens as it places ('place') or reads the account ('account'). */
+function desk(data, at, more = {}) {
+  const store = { now: data }, placed = [];
+  const tr = createTrading({ store: { get: () => store.now, set: (d) => { store.now = d; }, ...(more.hold ? { hold: (d) => { store.now = d; }, count: (d) => { store.now = d; store.saved = d; return true; } } : {}) }, secretFor: () => ({}), audit() {}, now: () => 1000, local: () => ({ day: 'd', minuteOfDay: 600, isoDay: 2 }),
+    makeBroker: () => ({ inst: async (s) => ({ ...INST, symbol: s, base: s.slice(0, -4), quote: 'USDT' }), quote: async () => MARKET, account: async () => { await at('account'); return { equity: 1000, positions: [] }; },
+      closeOrder: async (s) => (more.close ? more.close(s) : { ...CLOSE, symbol: s }), place: async (o) => { await at('place', o); placed.push(o); return { id: 'x' }; } }) });
+  return { tr, store, placed };
+}
+const ANY = { ...ACCOUNT, limits: { ...ACCOUNT.limits, symbols: [] } }, WIDE = { ...PLAN, symbols: [], sides: [], expiresAt: 1e13 }, no = () => { throw new BrokerError('Bybit said: no.', 'refused'); };
+const kinds = (rs) => [rs.filter((r) => /^Sent/.test(r.out || '')).length, rs.filter((r) => r.need && r.ticket).length];
+test('LIVE-R2: two closes at once never share the last place in a plan, and one the broker refuses gives it back', async () => {
+  answer = away;
+  for (const hold of [true, false]) {
+    const w = desk({ accounts: [ANY], plans: { a: { ...WIDE, maxOrders: 1 } } }, () => {}, { hold });
+    const both = await Promise.all(['BTCUSDT', 'ETHUSDT'].map((symbol) => w.tr.run('trade_close', { symbol })));
+    assert.deepEqual([...kinds(both), w.placed.length, w.store.now.plans.a.used], [1, 1, 1, 1], JSON.stringify(both)); if (hold) assert.equal(w.store.saved.plans.a.used, 1, 'and it is saved');
+    const x = desk({ accounts: [ANY], plans: { a: { ...WIDE, maxOrders: 1 } } }, (what) => what === 'place' && no(), { hold });
+    assert.match((await x.tr.run('trade_close', { symbol: 'BTCUSDT' })).out, /no\..*still open/); assert.equal(x.store.now.plans.a.used, 0, 'nothing was closed: the place is free again');
+  }
+});
+test('LIVE-R3: orders on their way count as positions, so two at once never pass the most he allows', async () => {
+  answer = away; const one = { ...ANY, limits: { ...ANY.limits, maxOpenPositions: 1, maxOrdersPerDay: 9 } }, buy = (w, symbol) => w.tr.run('trade_order', { symbol, side: 'buy', notional: 20 });
+  const w = desk({ accounts: [one], plans: { a: { ...WIDE, maxOrders: 9 } } }, () => {}), both = await Promise.all([buy(w, 'BTCUSDT'), buy(w, 'ETHUSDT')]);
+  assert.equal(w.placed.length, 1, JSON.stringify(both)); assert.match(both.find((r) => !/^Sent/.test(r.out)).out, /may already be 1 open positions/); assert.equal(w.store.now.days.a.ordersToday, 1);
+  // the broker had answered the first before the second was counted, but the second had read the positions before that
+  let first = null; const late = desk({ accounts: [one], plans: { a: { ...WIDE, maxOrders: 9 } } }, async (what) => { if (what === 'account' && !first) { first = 'on its way'; first = await buy(late, 'BTCUSDT'); } });
+  assert.match((await buy(late, 'ETHUSDT')).out, /may already be 1/); assert.match(first.out, /^Sent/); assert.equal(late.placed.length, 1);
+  // one after the other, in the same symbol, or after one that was refused: no new refusal
+  assert.match((await buy(late, 'ETHUSDT')).out, /^Sent/); assert.match((await buy(late, 'ETHUSDT')).out, /^Sent/);
+  const same = desk({ accounts: [one], plans: { a: { ...WIDE, maxOrders: 9 } } }, () => {}); assert.deepEqual(kinds(await Promise.all([buy(same, 'BTCUSDT'), buy(same, 'BTCUSDT')])), [2, 0]);
+  let refuse = true; const after = desk({ accounts: [one], plans: { a: { ...WIDE, maxOrders: 9 } } }, (what) => what === 'place' && refuse && no()); await buy(after, 'BTCUSDT'); refuse = false; assert.match((await buy(after, 'ETHUSDT')).out, /^Sent/);
+});
+test('LIVE-R4: an order the broker refuses gives its place back to its own plan, never to the next one', async () => {
+  answer = away;
+  for (const [tool, args] of [['trade_order', BUY], ['trade_close', { symbol: 'BTCUSDT' }]]) {
+    const w = desk({ accounts: [ANY], plans: { a: { ...WIDE, id: 'A', maxOrders: 5, used: 2 } } }, (what) => { if (what !== 'place') return; w.store.now = { ...w.store.now, plans: { a: { ...WIDE, id: 'B', maxOrders: 1, used: 1 } } }; no(); });
+    await w.tr.run(tool, args); assert.equal(w.store.now.plans.a.used, 1, tool);
+    const x = desk({ accounts: [ANY], plans: { a: { ...WIDE, id: 'A', maxOrders: 5, used: 2 } } }, (what) => what === 'place' && no()); await x.tr.run(tool, args); assert.equal(x.store.now.plans.a.used, 2, tool + ': its own plan gets it back');
+  }
+});
+test('LIVE-R5: when the copies differ on which position he means, he never reads that there is none', async () => {
+  for (const wrong of [{ none: true }, { at: 1 }, null, {}]) {
+    answer = only('trade.held', wrong);
+    const w = desk({ accounts: [ANY] }, () => {}, { close: () => ({ ...TR.heldMatch('BTC', HELD), held: ['BTCUSDT', 'ETHUSDT'] }) }), r = await w.tr.run('trade_close', { symbol: 'btc' });
+    assert.match(r.out, /couldn't tell which position BTC is.*may still be open/, JSON.stringify(wrong)); assert.doesNotMatch(r.out, /no open position/); assert.equal(w.placed.length, 0);
+  }
+});
+
 // ------------------------------------------------------------------ PC-R2: every combined rule against a Rust that allows too much
 //
 // One or more for each: [run] the rule as the app does, [loose] what a wrong Rust could say (its JSON), [as] how that reads as an answer, and [looser](x, own):
@@ -243,6 +291,7 @@ const CASES = {
   'traderules.planOf': [{ run: () => TR.planOf({ ...ASKPLAN, max_orders: 'x' }, ACCT, 0), loose: [{ plan: { maxOrders: 9 } }], looser: (x) => !!x.plan }, { run: () => TR.planOf(ASKPLAN, ACCT, 0), loose: [() => { const p = copy(alone(() => TR.planOf(ASKPLAN, ACCT, 0))); p.plan.maxOrders = 99; return p; }], looser: (x, own) => !!x.plan && !main.same(x, own) }],
   'traderules.planText': [{ run: () => TR.planText({ ...PLAN }, 'L', 0), loose: ['Covers nothing.'], looser: (x, own) => x !== own }],
   'traderules.rollDay': [{ run: () => TR.rollDay({ day: 'd', dayStartEquity: 1000, ordersToday: 2 }, 'd', 1000), loose: [{ day: 'd', dayStartEquity: 1, ordersToday: 0 }], looser: (x) => !(x.ordersToday >= 2) || (x.dayStartEquity != null && x.dayStartEquity < 1000) }],
+  'traderules.room': [{ run: () => TR.room([], ['ETHUSDT'], 'BTCUSDT', 1), loose: [true], looser: yes }],
   'traderules.heldMatch': [{ run: () => TR.heldMatch('BTC', HELD), loose: [{ at: 1 }], looser: (x) => x.at !== undefined && x.at !== 0 }, { run: () => TR.heldMatch('SOL', HELD), loose: [{ at: 0 }], looser: (x) => x.at !== undefined }],
   'traderules.guardOf': [{ run: () => TR.guardOf({ symbol: 'NQZ6', side: 'sell' }, LONG), loose: ['no'], looser: (x) => x !== 'yes' && x !== 'unsure' }],
   'traderules.protectsPosition': [{ run: () => TR.protectsPosition({ symbol: 'NQZ6', side: 'sell' }, LONG), loose: [false], looser: not }],
