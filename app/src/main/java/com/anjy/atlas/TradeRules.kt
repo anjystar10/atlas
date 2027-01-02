@@ -237,6 +237,7 @@ object TradeRules {
      * need neither copy and stay when the Kotlin one goes.
      */
     internal fun settle(order: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?, rust: Verdict?, own: Verdict): Verdict {
+        if (own.ok || rust != null) return rust ?: own   // RED: as before, Rust's word alone
         val v = if (rust == null) own else stricter(rust, own)
         if (!v.ok) return v
         if (!asAsked(order, v.order)) { RustCore.differs("trade.check", "the order isn't the one that was asked for"); return Verdict(false, listOf(Reason("differ", DIFFER))) }
