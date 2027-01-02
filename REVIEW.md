@@ -6376,7 +6376,7 @@ Read: all of the guard's part of `1048f7b3..75471841`, and `desktop.yml` whole. 
 - *`npm ci`* now also builds the Rust rules, and a failed build stops the job. The same step is green in `pc-rules.yml`.
 - *`npm test`, the installer's build:* as in the green runs.
 - *The pictures:* now on made-up data with its mark. Opening Me, and the packed app on made-up data, left the guard's list empty elsewhere. The PC tools have not been tried together with made-up data; a fault there is printed and stops nothing.
-- *"Answers from Rust":* the same script as in `pc-rules.yml`. Of ten runs I looked at, one needed a second try for the known installer crash; six in a row, which would stop the release, is very unlikely.
+- *"Answers from Rust":* the same script as in `pc-rules.yml`. Of nine runs I looked at, one needed a second try for the known installer crash; six in a row, which would stop the release, is very unlikely.
 - *The guard's last step:* now after every start of the app and before publishing. It stops a release only if a real address other than GitHub's was asked for.
 - *Publishing:* unchanged.
 
