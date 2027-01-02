@@ -115,11 +115,14 @@ open class SyncLostTest {
             Store.edit(ctx) { Engine.forget(it, bye, System.currentTimeMillis()) }; Thread.sleep(3)
             var seen = 0; killed = false; onFiles = { if (++seen >= n) throw Error("killed") }   // and nothing works from then on
             try { Sync.runOnce(ctx) } catch (e: Error) { if (e.message != "killed") throw e; killed = true }
+            val d1 = try { place.readText() } catch (e: Exception) { "$e" }; val d2 = try { File(dir, "botx.json").readText() } catch (e: Exception) { "$e" }; val app1 = System.identityHashCode(BotExtras::class.java.getDeclaredField("app").apply { isAccessible = true }.get(null))
             Thread.sleep(3); startAgain(); fromPc("memory", "p1", memory("p1", "two")); Thread.sleep(3); sync(3)
+            if (BotExtras.skills.map { it.getString("id") } != listOf("s1")) BotExtras.diag("STEP $n ${javaClass.simpleName} ctx=${System.identityHashCode(ctx)} appThen=$app1 deleted=${deleted()} PLACE $d1 BOTX $d2 NOW ${File(dir, "botx.json").readText()}", true)
             assertEquals("step $n", listOf("mine", "one", "one", "one", "one", "two"), memories()); assertEquals("step $n", listOf("s1"), BotExtras.skills.map { it.getString("id") }); assertEquals("step $n", listOf("Gym"), Store.read(ctx) { s -> s.tasks.map { it.title } })
             assertEquals("step $n", listOf("memory:$bye"), deleted()); assertEquals("step $n", "two", inCloud("memory:p1").getString("text"))
         }
         assertTrue("too few steps ($n): is it still killed where it should be?", n > 10)
+        BotExtras.diag("DONE ${javaClass.simpleName} steps=$n", true)
     }
 
     /** A file that can't be written: the sync stops, and its place doesn't say it has what isn't saved. */

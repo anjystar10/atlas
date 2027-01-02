@@ -412,7 +412,15 @@ object BotExtras {
     private fun uid() = UUID.randomUUID().toString()
     private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else List(length()) { optJSONObject(it) }.filterNotNull()
 
+    /** Only for the finding: who uses this beside the test's own thread. */
+    internal fun diag(what: String, always: Boolean = false) {
+        val t = Thread.currentThread(); if (!always && t.name.startsWith("Test worker")) return
+        val at = t.stackTrace.drop(3).filter { "atlas" in it.className }.take(9).joinToString(" < ") { "${it.fileName}:${it.lineNumber} ${it.methodName}" }
+        try { java.io.File("build").mkdirs(); synchronized(diagLock) { java.io.File("build/measured.txt").appendText("DIAG ${System.currentTimeMillis()} [${t.name}] $what loaded=$loaded app=${if (::app.isInitialized) System.identityHashCode(app) else 0} skills=${skills.size} $at\n") } } catch (_: Throwable) {}
+    }
+    private val diagLock = Any()
     fun init(ctx: Context) {
+        diag("init ctx=${System.identityHashCode(ctx.applicationContext)}")
         if (loaded) { recovered(); return }
         synchronized(lock) {
             if (loaded) return
@@ -434,6 +442,7 @@ object BotExtras {
     /** He deleted it here: noted once that is saved, so it stays deleted even if sync's place is lost before the next sync (SY-R2). Call before [persist]. */
     private fun gone(kind: String, id: String) = then.add { if (::app.isInitialized) try { Sync.noteDeleted(app, kind, listOf(id)) } catch (e: Exception) { Log.w(TAG, "noting a deletion (${SecretStore.why(e)})") } }
     private fun persist() {
+        diag("persist")
         if (closed) return   // it couldn't be read: never written over
         val (taken, d) = synchronized(lock) {
             then.take() to JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
