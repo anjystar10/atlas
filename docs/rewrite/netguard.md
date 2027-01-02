@@ -28,7 +28,7 @@ Each refusal is printed; a real address also fails the run, in every workflow wi
 ## His installed apps
 
 - **PC:** no variable turns it on. Only a folder that carries the file `MADE-UP-DATA` does, and then Atlas opens that folder, never his, and the page says "Test mode: made-up data, no internet". `ATLAS_DATA` naming any other folder, or his own, and
-  Atlas doesn't start.
+  Atlas doesn't start: a Windows message says why, that his data is safe, and what to remove. The test copy carries a solid amber bar, and "TEST" on the orb.
 - **Phone:** Rust looks at no variable there, and nothing in the app calls the switch (`NoInternetTest`).
 - **Any build of Rust for release** ignores the variables.
 
@@ -36,6 +36,16 @@ Each refusal is printed; a real address also fails the run, in every workflow wi
 
 `tools/smoke.sh` pressed "Link a New Device" on purpose and waited for the live project, after every phone build. In the twelve runs the reviewer read the button was missed each time. That step is gone; the two-device tests cover it
 against a stand-in. The deep test asked the real Gemini once with a made-up key; now that request finds no network.
+
+## Scripts that could hurt a real device
+
+`offline-emulator.sh`, `smoke.sh` and `deep.sh` first ask `tools/ci/only-emulator.sh`: the name adb gives the device and what Android says of its hardware must both say emulator. `offline.ps1` needs six signs of a machine GitHub lends for one
+job before it touches the firewall.
+
+## Hey Atlas in the smoke test
+
+Atlas is cut off there, so its wake word model can't be downloaded in the app. The script fetches the same file on the CI machine first, checks it against `HotwordFiles.MODEL_SHA256` and puts it in place. The run fails if the model isn't ready, the switch
+isn't found, or the engine never starts. **What is no longer tried:** the app's own download of the model.
 
 ## Left open
 

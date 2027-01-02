@@ -17,6 +17,7 @@ mkdir -p "$OUT"
 APK=${APK:-$(ls apk/*.apk | head -1)}
 log() { echo "== $(date +%T) $*" | tee -a "$OUT/steps.txt"; }
 
+bash tools/ci/only-emulator.sh || exit 2   # (it replaces Atlas's data)
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break; sleep 2; done
 adb shell settings put global window_animation_scale 0

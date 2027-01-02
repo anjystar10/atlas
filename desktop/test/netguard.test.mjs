@@ -66,3 +66,17 @@ test('every test that Node or Electron runs, here and in CI, is behind it', () =
   for (const f of fs.readdirSync(dir)) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); if (/win-unpacked\\Atlas\.exe/.test(t)) assert.ok(t.includes('ATLAS_DATA') && t.includes(MARK), f); }
   const ps = fs.readFileSync(path.join(root, 'scripts', 'check-rules.ps1'), 'utf8'); assert.ok(ps.split('$env:ATLAS_DATA =').length === 2 && ps.includes(MARK), 'check-rules.ps1');
 });
+test('a start that is refused tells him why, and that his data is safe; a test copy is plain to see in both themes', () => {
+  const { tellHim } = createRequire(import.meta.url)('../netguard.js'), said = [], show = (...a) => said.push(a.join(' '));
+  assert.equal(tellHim(show, {}), true); assert.equal(tellHim(show, { CI: 'true', GITHUB_ACTIONS: 'true' }), true, 'left-over variables never keep it from him'); assert.equal(tellHim(show, { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), false); assert.equal(said.length, 2);
+  assert.match(said[0], /ATLAS_DATA/); assert.match(said[0], /Your data is safe/); assert.equal(tellHim(() => { throw new Error('no window'); }, {}), false);
+  assert.ok(fs.readFileSync(path.join(root, 'netguard.js'), 'utf8').includes('tellHim(); process.exit(88); }'), 'the refused start uses it');
+  const css = fs.readFileSync(path.join(root, 'renderer', 'style.css'), 'utf8'), bar = /#testmode \{([^}]*)\}/.exec(css)[1], hex = (k) => new RegExp(`(?:^|[ ;])${k}: #([0-9A-F]{6})`, 'i').exec(bar)[1];
+  const light = (h) => { const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  assert.ok((light(hex('background')) + 0.05) / (light(hex('color')) + 0.05) > 7, 'its own colours, the same in every theme'); assert.ok(!/var\(|opacity/.test(bar));
+});
+test('what switches a network off or replaces data first makes sure of the machine', () => {
+  const sh = (f) => fs.readFileSync(path.join(root, '..', 'tools', f), 'utf8'), before = (t, ask, act) => { const a = t.indexOf(ask), b = t.search(act); assert.ok(a > 0 && b > 0 && a < b, ask); };
+  before(sh('ci/offline-emulator.sh'), 'only-emulator.sh', /^adb shell/m); before(sh('smoke.sh'), 'bash tools/ci/only-emulator.sh || exit 2', /^(?:adb root|adb shell|if ! adb install)/m); before(sh('deep.sh'), 'bash tools/ci/only-emulator.sh || exit 2', /^(?:adb root|adb shell)/m);
+  const ps = sh('ci/offline.ps1'); before(ps, '$missing.Count) { throw', /^(?:Set|New)-NetFirewall/m); for (const k of ['GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'GITHUB_RUN_ID', 'RUNNER_TEMP', 'runneradmin']) assert.ok(ps.includes(k), k);
+});

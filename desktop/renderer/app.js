@@ -1283,7 +1283,7 @@ async function main() {
   // >>> HUD mode: on by default on the PC; the normal window is a click (Exit HUD) or Ctrl+Alt+H away, and its HUD button leads back
   KEPT.bar({ retry: voice.retryKept, send: (words) => submit(true, words), toast });   // a recording that couldn't be written down waits here
   // a test's copy of the installed app says so (netguard.js): his own never shows this
-  host.info().then((i) => { if (i && i.testMode) document.body.appendChild(h('<div id="testmode" role="status" style="position:fixed;left:12px;bottom:6px;z-index:99999;pointer-events:none;font:600 12px Segoe UI,sans-serif;color:#ffb4b4">Test mode: made-up data, no internet</div>')); }).catch(() => {});
+  host.info().then((i) => { if (i && i.testMode) document.body.appendChild(h('<div id="testmode" role="status">Test mode: this is made-up data, not yours, and there is no internet</div>')); }).catch(() => {});
   HUD.init({ submit: (spoken, text, att, can) => submit(spoken, text, att, can, true), newChat, sheet, toast, classicListen: classicListening, restoreTheme: applyTheme, afterExit: () => render() });
   // <<< HUD mode
   lookForLocal(true).then(() => { if (HUD.isOn() && !local.asked) { local.asked = true; askLocal(false); } }).catch(() => {});

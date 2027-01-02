@@ -55,6 +55,11 @@ function door(app) {
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1 , EXCLUDE [::1]');
 }
 
+const REFUSED_TITLE = "Atlas can't start this way", REFUSED_TEXT = 'Your data is safe: nothing of it was opened or changed.\n\nAtlas was started with ATLAS_DATA set. That is a setting for testing Atlas on made-up data, left behind by a test or another program.\n\n' +
+  'To start Atlas as usual: open Windows Settings, search for “environment variables”, choose “Edit environment variables for your account”, delete ATLAS_DATA, then restart Windows and open Atlas again.';
+/** A message of Windows' own (not on a GitHub machine, where nobody could close it). [show]: Electron's dialog.showErrorBox, which may be used this early. */
+function tellHim(show = (t, c) => require('electron').dialog.showErrorBox(t, c), env = process.env) { if (yes(env.GITHUB_ACTIONS) && env.RUNNER_ENVIRONMENT === 'github-hosted') return false; try { show(REFUSED_TITLE, REFUSED_TEXT); return true; } catch { return false; } }
+
 let on = false, installed = false;
 /** As the first thing the process does. [app]: Electron's. Returns whether it holds. */
 function install(app = null) {
@@ -63,7 +68,7 @@ function install(app = null) {
   let made = false;
   if (installed && app) {
     const what = installedWith(process.env.ATLAS_DATA, path.join(app.getPath('appData'), 'Atlas'));
-    if (what === 'refused') { console.error(`ATLAS_DATA must name a folder of made-up data, with the file ${MARK} in it. Atlas didn't start.`); process.exit(88); }
+    if (what === 'refused') { console.error(`[netguard] ${REFUSED_TITLE} ${REFUSED_TEXT}`); tellHim(); process.exit(88); }
     made = what === 'made-up';
   }
   if (!wanted(installed, process.env, made)) return on;
@@ -83,4 +88,4 @@ function install(app = null) {
 const testMode = () => on && installed;
 /** Does it hold in this process? (fastnet.js keeps its own line shut then) */
 const holds = () => on;
-module.exports = { install, wanted, installedWith, testMode, holds, asked, local, real, MARK };
+module.exports = { install, wanted, installedWith, testMode, tellHim, holds, asked, local, real, MARK };

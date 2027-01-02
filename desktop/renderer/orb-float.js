@@ -24,3 +24,5 @@ host.on('orb-state', (st) => {
   }
   orb.setState(st.listening ? 'listening' : st.energy ? 'thinking' : 'idle'); orb.setLevel((st.level || 0) * 4);
 });
+// a test's copy of the installed app (netguard.js): its little window says so too
+host.info().then((i) => { if (!i || !i.testMode) return; const t = document.createElement('div'); t.textContent = 'TEST'; Object.assign(t.style, { position: 'fixed', left: 0, right: 0, bottom: 0, textAlign: 'center', font: '700 12px/16px Segoe UI, sans-serif', color: '#1A1405', background: '#FFB020', pointerEvents: 'none' }); document.body.appendChild(t); }).catch(() => {});
