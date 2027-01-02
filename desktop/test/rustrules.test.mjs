@@ -99,6 +99,11 @@ test('the state a rule keeps is changed where it stands', () => {
   assert.equal(C.missionDefaults(j), j); assert.equal(j.keep, keep); assert.deepEqual(j.plan, [{ text: 'a', depth: 0 }]); assert.equal(j.bot, 'sp');
   assert.equal(T.dedupe({ seen: {} }, 'k', 5).fresh, true);
 });
+test('the same answer is the same across JSON, and a difference names its field, not what is in it', () => {
+  assert.ok(main.same({ estUsd: NaN, a: undefined, n: -0 }, { estUsd: null, n: 0 })); assert.ok(!main.same({ ok: true }, { ok: 'true' })); assert.ok(!main.same({ x: 0 }, {})); assert.ok(!main.same([1, 2], [1]));
+  answer = (r) => (r === 'trade.symbol' ? 'sk-secret' : null); TR.symbolAllowed('ETHUSDT', 'ETH');
+  assert.equal(main.status().last, "trade.symbol: the two copies didn't agree (the answer)");
+});
 test('why Rust is missing is told without the folders of his PC', () => {
   assert.equal(main.reason(new Error('\\\\?\\C:\\Users\\Some One\\AppData\\Atlas\\atlas_rules.node is not a valid Win32 application.\r\n more')), 'atlas_rules.node is not a valid Win32 application.');
   assert.equal(main.reason(new Error("Cannot find module './rulecore/build/atlas_rules.node'\nRequire stack:")), "Cannot find module './rulecore/build/atlas_rules.node'");

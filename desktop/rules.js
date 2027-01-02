@@ -49,16 +49,20 @@ function rule(name, args, js, read) { const got = ask(name, args, read); return 
 function strict(name, args, js, safer, read) {
   const own = js(), got = ask(name, args, read);
   if (!got || same(got.out, own)) return own;
-  counts.differed++; counts.last = `${name}: the two copies didn't agree`;
+  counts.differed++; counts.last = `${name}: the two copies didn't agree (${apart(got.out, own)})`;
   try { return safer(got.out, own); } catch { return own; }   // an answer that isn't one changes nothing
 }
-/** The same answer? A field that is missing, undefined or null counts as the same thing: JSON can't tell them apart. */
-function same(a, b) {
-  if (a == null || b == null) return a == null && b == null;
-  if (typeof a !== 'object' || typeof b !== 'object') return Object.is(a, b) || a === b;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => same(a[k], b[k]));
+/** Where two answers differ: '' when they don't, else the name of the field (never what's in it). A field that is missing, undefined or null, and a number that is
+ *  NaN ("not known"), count as the same thing: JSON can't tell them apart. */
+function apart(a, b, at = 'the answer') {
+  const none = (v) => v == null || v !== v;
+  if (none(a) || none(b)) return none(a) && none(b) ? '' : at;
+  if (typeof a !== 'object' || typeof b !== 'object') return a === b ? '' : at;
+  if (Array.isArray(a) !== Array.isArray(b)) return at;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = apart(a[k], b[k], String(k)); if (d) return d; }
+  return '';
 }
+const same = (a, b) => !apart(a, b);
 /** Asks every case of [text] (one JSON line each: {rule, args, out}, out being what the JavaScript says) through the same door as the app, and counts. */
 function check(text) {
   const cases = text.split('\n').filter(Boolean).map((l) => JSON.parse(l)), wrong = [], before = counts.rust, t = performance.now();
