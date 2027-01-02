@@ -7,172 +7,85 @@
   "how": "phone",
   "model": "small.onnx",
   "finish": "DEFAULT",
-  "times": 3
+  "times": 5
  },
- "x-plain": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "LIGHT",
-  "all": {}
- },
- "x-open": {
+ "B": {
   "how": "new",
   "model": "small.onnx",
   "finish": "OPEN",
-  "all": {}
- },
- "x-focus": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {},
-  "focus": true
- },
- "x-row120": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {},
-  "row": 120
- },
- "x-row200": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {},
-  "row": 200
- },
- "x-push15": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
+  "times": 5,
+  "tune": 1,
   "all": {
-   "push": 1.5
+   "range": 1.25
+  },
+  "glad": {
+   "range": 1.45,
+   "shift": 1.16,
+   "speed": 1.02
+  },
+  "sad": {
+   "range": 0.9,
+   "shift": 0.9,
+   "speed": 0.88
+  },
+  "ask": {
+   "range": 1.2,
+   "shift": 1.06
   }
  },
- "x-push22": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {
-   "push": 2.2
-  }
- },
- "x-range13": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {
-   "range": 1.3
-  }
- },
- "x-range16": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {
-   "range": 1.6
-  }
- },
- "x-range20": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "all": {
-   "range": 2.0
-  }
- },
- "x-full": {
+ "C": {
   "how": "new",
   "model": "full.onnx",
   "finish": "OPEN",
-  "all": {}
- },
- "x-full16": {
-  "how": "new",
-  "model": "full.onnx",
-  "finish": "OPEN",
+  "times": 5,
+  "tune": 1,
   "all": {
-   "range": 1.6
+   "range": 1.25
+  },
+  "glad": {
+   "range": 1.45,
+   "shift": 1.16,
+   "speed": 1.02
+  },
+  "sad": {
+   "range": 0.9,
+   "shift": 0.9,
+   "speed": 0.88
+  },
+  "ask": {
+   "range": 1.2,
+   "shift": 1.06
+  }
+ },
+ "x-half": {
+  "how": "new",
+  "model": "small.onnx",
+  "finish": "OPEN",
+  "times": 5,
+  "tune": 0.6,
+  "all": {
+   "range": 1.25
+  },
+  "glad": {
+   "range": 1.45,
+   "shift": 1.16,
+   "speed": 1.02
+  },
+  "sad": {
+   "range": 0.9,
+   "shift": 0.9,
+   "speed": 0.88
+  },
+  "ask": {
+   "range": 1.2,
+   "shift": 1.06
   }
  },
  "x-fullplain": {
   "how": "new",
   "model": "full.onnx",
   "finish": "LIGHT",
+  "times": 5,
   "all": {}
- },
- "x-moodB": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "focus": true,
-  "all": {
-   "range": 1.6
-  },
-  "glad": {
-   "range": 1.7,
-   "shift": 1.1,
-   "speed": 1.03
-  },
-  "sad": {
-   "range": 1.25,
-   "shift": 0.93,
-   "speed": 0.9
-  },
-  "ask": {
-   "range": 1.7,
-   "shift": 1.05
-  }
- },
- "x-moodC": {
-  "how": "new",
-  "model": "full.onnx",
-  "finish": "OPEN",
-  "focus": true,
-  "all": {
-   "range": 1.6
-  },
-  "glad": {
-   "range": 1.7,
-   "shift": 1.1,
-   "speed": 1.03
-  },
-  "sad": {
-   "range": 1.25,
-   "shift": 0.93,
-   "speed": 0.9
-  },
-  "ask": {
-   "range": 1.7,
-   "shift": 1.05
-  }
- },
- "x-moodpush": {
-  "how": "new",
-  "model": "small.onnx",
-  "finish": "OPEN",
-  "focus": true,
-  "all": {
-   "range": 1.6,
-   "push": 1.4
-  },
-  "glad": {
-   "range": 1.7,
-   "shift": 1.1,
-   "speed": 1.03,
-   "push": 1.4
-  },
-  "sad": {
-   "range": 1.25,
-   "shift": 0.93,
-   "speed": 0.9,
-   "push": 1.4
-  },
-  "ask": {
-   "range": 1.7,
-   "shift": 1.05,
-   "push": 1.4
-  }
  }
 }

@@ -54,7 +54,7 @@ jobs:
       - name: D, another voice
         shell: bash
         run: |
-          for v in Hugh Alfie Teddy Spencer Toby Edwin Reuben; do PYTHONUTF8=1 python tools/fablelab/phonon.py out/d-$v $v 3; done
+          for v in Teddy Toby; do PYTHONUTF8=1 python tools/fablelab/phonon.py out/d-$v $v 5; done
           du -sh ~/.cache/huggingface/hub/* || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -74,5 +74,12 @@ jobs:
           pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip install -q "setuptools<81" librosa soundfile jiwer faster-whisper resemblyzer praat-parselmouth
       - run: python tools/fablelab/measure.py out measured.json
+      - name: The files he hears
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q pyloudnorm && python tools/fablelab/master.py out samples
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: samples, path: samples, retention-days: 30 }
       - uses: actions/upload-artifact@v4
         with: { name: measured, path: measured.json, retention-days: 14 }
