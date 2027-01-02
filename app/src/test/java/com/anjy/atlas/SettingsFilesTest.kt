@@ -410,12 +410,12 @@ class SettingsFilesTest {
     /** R26-R9: the last look before sending. A number the rules let through by mistake never reaches a broker. */
     @Test fun aNumberTheRulesLetThroughByMistakeIsNeverSent() {
         trading.writeText("""{"accounts":[$account]}"""); val a = Trading.accounts(ctx).single()
-        val assessed = Class.forName("com.anjy.atlas.Trading\$Assessed").declaredConstructors.single { it.parameterCount == 3 }.apply { isAccessible = true }
+        val assessed = Class.forName("com.anjy.atlas.Trading\$Assessed").declaredConstructors.single { it.parameterCount == 5 }.apply { isAccessible = true }
         val send = Trading::class.java.declaredMethods.single { it.name == "send" }.apply { isAccessible = true }
         fun go(more: String): String {
             val o = JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"market","qty":"0.0002","closing":false}"""); JSONObject("{$more}").let { m -> for (k in m.keys()) o.put(k, m.get(k)) }
             val v = TradeRules.Verdict(true, order = o)
-            return try { send.invoke(Trading, ctx, a, v, assessed.newInstance(v, JSONObject(price()), broker), null) as String } catch (e: java.lang.reflect.InvocationTargetException) { (e.cause as Trading.TradeError).message!! }
+            return try { send.invoke(Trading, ctx, a, v, assessed.newInstance(v, JSONObject(price()), broker, broker.inst(""), JSONObject()), null, false) as String } catch (e: java.lang.reflect.InvocationTargetException) { (e.cause as Trading.TradeError).message!! }
         }
         for (bad in listOf("\"qty\":\"Infinity\"", "\"qty\":\"1e+21\"", "\"qty\":\"0\"", "\"type\":\"limit\",\"price\":\"5x\"", "\"stopLoss\":\"NaN\"")) go(bad).let { assertTrue("$bad: $it", it.contains("nothing was sent")) }
         assertEquals(0, placed); assertTrue(go("").startsWith("Sent")); assertEquals(1, placed)
