@@ -27,7 +27,7 @@ vers = sorted((d for d in root.iterdir() if (d / 'report.json').exists()), key=l
 for d in vers:
     rep = json.load(open(d / 'report.json')); r = res[d.name] = {k: rep[k] for k in ('settings', 'loadMs', 'peakMb')}; r['lines'] = {}
     for k, text in lines.items():
-        m = one(d / f'{k}.wav'); heard = ' '.join(s.text for s in asr.transcribe(str(d / f'{k}.wav'), beam_size=5)[0])
+        m = one(d / f'{k}.wav'); heard = ' '.join(s.text for s in asr.transcribe(librosa.load(d / f'{k}.wav', sr=16000)[0], beam_size=5)[0])
         e = enc.embed_utterance(preprocess_wav(d / f'{k}.raw.wav')); refs.setdefault(k, e)
         m |= {'heard': heard.strip(), 'wer': round(jiwer.wer(' '.join(norm(text)), ' '.join(norm(heard))), 2), 'sameVoice': round(float(e @ refs[k]), 3), **{x: rep['lines'][k][x] for x in ('firstMs', 'wholeMs', 'secs', 'sounds')}}
         fs = [x for c in rep['lines'][k]['f0'] for x in c if x > 50]
