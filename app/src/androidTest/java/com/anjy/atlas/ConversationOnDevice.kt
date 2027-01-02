@@ -116,6 +116,17 @@ object ConversationOnDevice {
             fresh(); g.next(listOf(text(1200, "The shop closes at nine tonight. "), text(300, "Good night."))); ask("When does the shop close?"); SystemClock.sleep(300); main { Conversation.hush() }
             check("chat: hushed before its first word, it stays silent", idle() && !until(1_500) { said.isNotEmpty() } && reply().text.contains("nine"), said.toList())
 
+            // ---- a yes typed while Atlas works goes later, with its own proof of whose hand it was (R32), not with that of the words that go along with it
+            // (before anything waits for his OK: then nothing is said early, and these would come after the reply, each as a message of its own)
+            /** Did what he [added] go as one message, having waited, and does its yes count as his own? null: it didn't wait, so this shows nothing. */
+            fun waited(vararg added: Pair<String, Boolean>): Boolean? { fresh(); g.next(listOf(text(100, "The car is due for a service in May. "), text(1800, "It has done forty thousand miles.")), listOf(text(100, "All right."))); ask("When is the car due?")
+                until(10_000) { said.isNotEmpty() }; SystemClock.sleep(400); val busy = main { added.all { (w, his) -> Conversation.busy.also { Conversation.interject(ctx, w, typed = true, byHand = his) } } && Conversation.busy }
+                val sent = until(12_000) { g.asked.size == 2 }; val yes = main { Situation.consent().yes }; val one = main { Conversation.messages.filter { it.fromUser }.map { it.text } }.let { it.size == 2 && it[1] == added.joinToString(". ") { a -> a.first } }; quiet(); return yes.takeIf { busy && sent && one } }
+            waited("yes" to true).let { check("chat: a yes he typed while Atlas was talking is still his when it goes", it == true, it) }
+            waited("yes" to false).let { check("chat: one that another app typed isn't, though it goes later", it == false, it) }
+            waited("yes" to false, "yes, go ahead" to true).let { check("chat: nor does it borrow his hand from what he typed after it", it == false, it) }
+            waited("yes" to true, "and the tyres" to false).let { check("chat: and his own yes doesn't vouch for what another app added to it", it == false, it) }
+
             // ---- it asks for his OK (R35-R1)
             fresh(); val ref = ChatAsk.add("Pay the gym £20") { "paid" }; val token = ChatAsk.list().last().token; first = 1500
             g.next(listOf(text(100, "I wrote to Bob. "), text(300, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); idle()
@@ -133,13 +144,7 @@ object ConversationOnDevice {
             first = 100; check("chat: a typed yes, by his own hand, to what he heard to its end: it's done", typedYes(true, true) == 1, paid.get())
             check("chat: the same, but another app typed it: it isn't", typedYes(false, true) == 0, paid.get()); first = 1500
             check("chat: by his own hand, but he had neither seen nor heard it: it isn't", typedYes(true, false) == 0, paid.get()); first = 100
-            // a yes that had to wait goes with its own proof, not with that of the words sent along with it, or after it
-            fun waited(vararg added: Pair<String, Boolean>): Boolean { fresh(); g.next(listOf(text(100, "The car is due for a service in May. "), text(1800, "It has done forty thousand miles.")), listOf(text(100, "All right."))); ask("When is the car due?")
-                until(10_000) { said.isNotEmpty() }; SystemClock.sleep(400); for ((w, his) in added) main { Conversation.interject(ctx, w, typed = true, byHand = his) }
-                val sent = until(12_000) { g.asked.size == 2 }; val yes = main { Situation.consent().yes }; quiet(); return sent && yes }
-            check("chat: a yes he typed while Atlas was talking is still his when it goes", waited("yes" to true), null)
-            check("chat: one that another app typed isn't, though it goes later", !waited("yes" to false), null)
-            check("chat: nor does it borrow his hand from what he typed after it", !waited("yes" to false, "yes, go ahead" to true), null); first = 1500
+            first = 1500
             // spoken: what the microphone can answer is fixed when it opens
             fun aloud(cut: Boolean): List<String> { fresh(); g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); if (cut) until(15_000) { Voice.speaking } else quiet(); SystemClock.sleep(200)
                 return main { Conversation.hush(); Situation.listening(); Situation.heard("yes", spoken = true, trust = HearSure.Trust.SURE) } }

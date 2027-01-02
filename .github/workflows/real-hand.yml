@@ -62,12 +62,19 @@ jobs:
         run: |
           gh release download desktop --pattern Atlas-Setup.exe --dir old
           # what was published can be replaced while this runs, and an installer can end before Windows shows its files: say which it was
-          $i = Start-Process old\Atlas-Setup.exe '/S' -Wait -PassThru; "the published installer: $((Get-Item old\Atlas-Setup.exe).Length) bytes, ended with $($i.ExitCode)"
+          # the published installer sometimes crashes on a PC without Atlas, before it writes anything (electron-builder's own code, docs/rewrite/v127.md):
+          # tried a few times, each crash shown. Our own new installer below gets one try
+          foreach ($try in 1..5) {
+            $t = Get-Date; $i = Start-Process old\Atlas-Setup.exe '/S' -Wait -PassThru; "try ${try}: the published installer: $((Get-Item old\Atlas-Setup.exe).Length) bytes, ended with $($i.ExitCode)"
+            if ($i.ExitCode -eq 0) { break }
+            Write-Output "::warning::try ${try}: the published installer crashed ($($i.ExitCode))"; Start-Sleep 8
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $t } -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
+          }
           foreach ($n in 1..60) { $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Atlas.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($exe) { "installed after $n s"; break }; Start-Sleep 1 }
           if (-not $exe) { throw 'the published version did not install' }
           $was = $exe.VersionInfo.ProductVersion; $part = Join-Path $exe.DirectoryName 'resources\app.asar.unpacked\hand\build\atlas_hand.node'
           if (Test-Path $part) { 'the published version has the part already' }
-          Start-Process dist\Atlas-Setup.exe '/S' -Wait
+          $i = Start-Process dist\Atlas-Setup.exe '/S' -Wait -PassThru; "the new installer ended with $($i.ExitCode)"; if ($i.ExitCode -ne 0) { throw 'the new installer crashed or failed' }
           $now = (Get-Item $exe.FullName).VersionInfo.ProductVersion; "from $was to $now"
           if (-not (Test-Path $part)) { throw 'the native part was not installed' }
           if ((Get-FileHash $part).Hash -ne (Get-FileHash dist\win-unpacked\resources\app.asar.unpacked\hand\build\atlas_hand.node).Hash) { throw 'another part was installed' }

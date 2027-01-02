@@ -37,7 +37,7 @@ Deny, Stop and Undo work from anywhere, on notifications too.
 3. **A finger that slips a little off a button**, which Android allows, was taken for a made press, and Atlas would have asked for his PIN.
 4. A pop-up's yes checked touches but not keys.
 5. **An independent review** found two more: a chat bubble or screen dimmer anywhere over Atlas would have blocked every yes (now only one right
-   under his finger does), and bots' own permissions, access and triggers weren't covered.
+   under his finger does; one that covers the whole screen is always under it, so it still blocks every yes, and Atlas says why), and bots' own permissions, access and triggers weren't covered.
 6. **A second look** found four more places without the check (Connect Email, a service's address, Link a New Device, and what starts a bot by
    itself), and that a bot's page could be older than the bot: it then saved the old copy over a newer change, and could take "more" for "the
    same". Now each choice changes one thing, on the bot as it is at that moment, and "is this more?" is asked at the press.

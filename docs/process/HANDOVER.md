@@ -75,8 +75,9 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
 
 | Next release | State | What it needs |
 |---|---|---|
-| **0.12.7** only his own hand says yes, on both devices (R31, R32), and `fix-voice-drop` | Joined on `duet-v127`, on the published 0.12.6 (built in Claude Duet on 2026-12-30, from `fix-real-hand` and `fix-real-hand-phone`; the parts are `duet-real-hand` and `duet-real-hand-phone`): version, changelog and his test list ([TEST-0.12.7.md](TEST-0.12.7.md)) | A review of the last phone fix by someone who didn't build it; a test build and his own-hand checks; then his yes. **Its version code is 36, so 0.13.0 must be 37: the phone doesn't take an update with the same number** |
+| **0.12.7** only his own hand says yes, on both devices (R31, R32), `fix-voice-drop`, and Atlas starts talking sooner (R34, R35) | Joined on `v127-release` from `duet-v127` `ed2e2435`, `fix-voice-delay` `e05ab80c` and `fix-voice-delay-phone` `dbfffffc`, each reviewed: version, changelog, his test list ([TEST-0.12.7.md](TEST-0.12.7.md)); notes in `docs/rewrite/v127.md` | A review of how they were joined; a test build and his own checks; then his yes. **Its version code is 36, so 0.13.0 must be 37: the phone doesn't take an update with the same number** |
 | **0.13.0** storage, sync and Device Link in Rust on the phone, and trading compared in shadow (R19) | Code on `rewrite-013`, on top of 0.12.6; version, changelog and his test list ([TEST-0.13.0.md](TEST-0.13.0.md)) on `v130-release-notes` | 0.12.6 out first, then the list under this table, then his yes |
+| **Atlas as one** 0.12.7, 0.13.0, 0.14.0, the voice engines and the new Windows app on one line (R38) | `atlas-one`; what really runs in Rust: `docs/rewrite/one.md` | A review of the joining; then the releases can go out from it in order |
 | **0.14.0** brain, bots and voice engines | `rewrite-014`: being put together from `rewrite-p3`, `-p4`, `-p5` and `-glob`, all reviewed on 2026-12-24 | P3-R19 (medium), then review |
 | **The new Windows app** | `rewrite-win`: joins `rewrite-p7-int`, `-ui-a`, `-ui-b` and 0.12.5 | R10-R15, P7-R8, P7-R9; no real approvals before R10-R15 is closed |
 
@@ -121,7 +122,7 @@ bot, inbox or broker is connected.
 **Antigravity:** R14 and R15 (`rewrite-glob` `9ac979a`) are done and need review. It has claimed R11a (parity checklist);
 nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
 
-**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-state-file-red4`, `fix-trade-numbers-red`, `voices-phone-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-state-file-red4`, `fix-trade-numbers-red`, `voices-phone-red`, `atlas-one-red`, `v127-release-hand-red`, `v127-release-hand2-red`, `v127-release-diag-red`, `v127-release-shown-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
 exist to show tests failing.
 
 **Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals, 0.12.4's file rules and 0.12.5's look, battery use and first alarm on his own devices, 0.12.6's list (`TEST-0.12.6.md`), `phase-2.md`'s phone checks,
