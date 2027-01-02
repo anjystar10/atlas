@@ -38,6 +38,15 @@ jobs:
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { "stays as it is - $_" }
       - name: The real app, whole tasks, at 100, 150 and 200 %
         run: npm run test:step
+      # the three runs above only pretend the scale inside Atlas; here Windows itself is set to 150 %, if this machine lets it
+      - name: The same with Windows itself at 150 %
+        shell: pwsh
+        run: |
+          Add-Type -Name Scale -Namespace Ci -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, int b, IntPtr c, uint d); [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c); [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow(); [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f); [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr m, int t, out uint x, out uint y);'
+          [void][Ci.Scale]::SetThreadDpiAwarenessContext([IntPtr](-4)); [void][Ci.Scale]::SystemParametersInfo(0x9F, 2, [IntPtr]::Zero, 1); Start-Sleep 4
+          $x = 0; $y = 0; [void][Ci.Scale]::GetDpiForMonitor([Ci.Scale]::MonitorFromWindow([Ci.Scale]::GetDesktopWindow(), 1), 0, [ref]$x, [ref]$y)
+          if ($x -eq 96) { Write-Output '::warning::this machine keeps 100 %: the real scale was not tried'; exit 0 }
+          "Windows is at $([int]($x / 0.96)) %"; npx electron --no-sandbox test/step.e2e.js; exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -206,19 +206,21 @@ function ownRefusal(name, a) {
   }
 }
 
-/**
- * A rectangle of Electron's, which counts in scaled pixels, in Windows' real ones. [f]: the scale of the display it is on. Its corner is asked of Electron, its size worked out:
- * Electron's own dipToScreenRect answered half the size when the app ran at 200 % (found by step.e2e.js).
- */
+/** A rectangle of Electron's, which counts in scaled pixels, in Windows' real ones. [f]: the scale of the display it is on. */
 function real(screen, b, f = screen.getDisplayMatching(b).scaleFactor) {
   const at = screen.dipToScreenPoint ? screen.dipToScreenPoint({ x: Math.round(b.x), y: Math.round(b.y) }) : { x: b.x * f, y: b.y * f };
   return { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(b.width * f), height: Math.round(b.height * f) };
 }
-/** Every display, in real pixels: a second one can have another scale, and can begin left of or above the main one. */
+/** What Windows itself says of each display, in real pixels: { x, y, w, h, free }. [free]: without the taskbar. Empty: it can't be asked. */
+function monitors() { const ask = R.windows(); try { return ask ? ask('monitors') : []; } catch { return []; } }
+/** Every display, in real pixels: a second one can have another scale, and can begin left of or above the main one. Its size is Windows' own word: worked out from Electron's scaled one it can be wrong. */
 function displays(screen) {
+  const known = screen.dipToScreenPoint ? monitors() : [];
   const main = screen.getPrimaryDisplay(), all = screen.getAllDisplays ? screen.getAllDisplays() : [main];
   return (all.length ? all : [main]).map((d) => {
-    const r = real(screen, d.bounds || { x: 0, y: 0, ...d.size }, d.scaleFactor);
+    const b = d.bounds || { x: 0, y: 0, ...d.size }, mid = known.length ? screen.dipToScreenPoint({ x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }) : null;
+    const m = mid && known.find((o) => mid.x >= o.x && mid.y >= o.y && mid.x < o.x + o.w && mid.y < o.y + o.h); if (m) return { id: d.id, main: d.id === main.id, ...m };
+    const r = real(screen, b, d.scaleFactor);
     return { id: d.id, main: d.id === main.id, x: r.x, y: r.y, w: r.width, h: r.height };
   });
 }

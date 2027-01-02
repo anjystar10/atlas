@@ -39,6 +39,9 @@ part the app already ships (`atlas_rules.node`). Only the app's main process can
 - **"Do this, then minimise yourself" ends minimised;** "minimise yourself and do this" ends with the window back.
 - **The chat does screen work itself** instead of sending a bot, since only the chat steps aside.
 
+- **The size of a display is Windows' own word** (`monitors` in `windows.rs`). Electron's scaled sizes, multiplied back, gave half the screen when the app was made to run at 200 %: the first version of the
+  real-window test had the same mistake and didn't see it, so the test now takes the screen's size from the made-up app.
+
 ## New concepts (for CONCEPTS.md)
 
 - **Integrity level:** Windows gives each program a level of trust. One with a lower level can't work the windows of one with a higher level; Atlas asks for both levels and says so instead of trying.

@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::ffi::c_void;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 use windows_sys::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
     TokenIntegrityLevel,
@@ -148,6 +149,35 @@ fn facts(h: HWND) -> Value {
     })
 }
 
+unsafe extern "system" fn every(m: HMONITOR, _: HDC, _: *mut RECT, to: LPARAM) -> i32 {
+    let none = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, rcMonitor: none, rcWork: none, dwFlags: 0 };
+    // SAFETY: `i` says its own size; `to` is the list in [`monitors`], which waits for this.
+    unsafe {
+        if GetMonitorInfoW(m, &raw mut i) != 0 {
+            (*(to as *mut Vec<MONITORINFO>)).push(i);
+        }
+    }
+    1
+}
+
+/// The displays, in real pixels: all of each, and `free`, what the taskbar leaves.
+fn monitors() -> Value {
+    let mut all: Vec<MONITORINFO> = Vec::new();
+    // SAFETY: `every` runs only while this call does.
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(every), (&raw mut all) as LPARAM) };
+    let place = |r: &RECT| json!({ "x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top });
+    Value::Array(
+        all.iter()
+            .map(|i| {
+                let mut m = place(&i.rcMonitor);
+                m["free"] = place(&i.rcWork);
+                m
+            })
+            .collect(),
+    )
+}
+
 /// A window someone could mean: on the screen or minimised, with a name, not a helper of another one.
 fn meant(h: HWND) -> bool {
     let mut cloaked = 0_u32;
@@ -222,7 +252,7 @@ fn put(h: HWND, x: i32, y: i32, w: i32, height: i32) -> bool {
     }
 }
 
-/// One question or one thing to do; JSON in and out. Questions: `input`, `front`, `at`, `list`, `facts`. To do, each with the window's
+/// One question or one thing to do; JSON in and out. Questions: `input`, `front`, `at`, `list`, `facts`, `monitors`. To do, each with the window's
 /// `h` and `pid` as they were said: `minimise`, `maximise`, `restore`, `front!`, `place`, `close`; and `mine!`: Atlas's own window
 /// forward, when he is to have it back.
 pub(crate) fn call(op: &str, x: &Value) -> Result<Value, String> {
@@ -251,6 +281,7 @@ pub(crate) fn call(op: &str, x: &Value) -> Result<Value, String> {
             let h = root(unsafe { WindowFromPoint(p) });
             return Ok(if h.is_null() { Value::Null } else { facts(h) });
         }
+        "monitors" => return Ok(monitors()),
         "list" => return Ok(Value::Array(list().into_iter().map(facts).collect())),
         _ => {}
     }
