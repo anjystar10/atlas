@@ -420,7 +420,7 @@ impl BotsModel {
             Place::Mission(m) => {
                 self.crew.mission(m).filter(|m| !m.question.is_empty()).map(|m| (m.question_id, m.question)).unwrap_or_default()
             }
-            _ => Default::default(),
+            _ => <(String, String)>::default(),
         }
     }
 
@@ -935,6 +935,7 @@ impl BotsModel {
                 mentions: vec![],
                 placeholder: format!("Message {}", b.name),
                 question: String::new(),
+                asked: String::new(),
                 show_fresh: t.busy.is_some(),
                 gone: String::new(),
             }
