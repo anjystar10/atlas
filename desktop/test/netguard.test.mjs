@@ -64,4 +64,5 @@ test('every test that Node or Electron runs, here and in CI, is behind it', () =
   assert.deepEqual(bad, []);
   // and every packed app that CI starts is given made-up data, marked as such
   for (const f of fs.readdirSync(dir)) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); if (/win-unpacked\\Atlas\.exe/.test(t)) assert.ok(t.includes('ATLAS_DATA') && t.includes(MARK), f); }
+  const ps = fs.readFileSync(path.join(root, 'scripts', 'check-rules.ps1'), 'utf8'); assert.ok(ps.split('$env:ATLAS_DATA =').length === 2 && ps.includes(MARK), 'check-rules.ps1');
 });

@@ -4,6 +4,7 @@
 // other going forever: after MAX_BOT_TURNS bot messages without the user, or MAX_PAIR_HOPS hand-offs between the same two
 // bots, the thread waits on the user. Only messages from the user can authorize anything (§8).
 
+import { rule, whole } from './rules.js';
 export const V = 2;
 export const MAX_MESSAGES = 200;          // kept per thread (and synced)
 export const MAX_TEXT = 8000;             // one message
@@ -33,7 +34,7 @@ export function preview(thread) {
 const clip = (s, n) => String(s == null ? '' : s).trim().slice(0, n);
 
 /** A thread in the v2 shape (unknown fields kept, messages kept to the last MAX_MESSAGES). */
-export function cleanThread(x, now = 0, id = '') {
+function cleanThread(x, now = 0, id = '') {
   const src = x || {};
   const out = { ...src };
   out.id = clip(src.id, 60) || id;
@@ -71,7 +72,7 @@ export function cleanMessage(m) {
  * name (any case; spaces in names allowed; the longest name that fits wins, so "@Reel Poster" isn't "@Reel") or its id.
  * "@Atlas" is the chief of staff ("atlas"). Duplicates are dropped.
  */
-export function mentionsIn(text, bots) {
+function mentionsIn(text, bots) {
   const t = String(text || '');
   const names = [];
   for (const b of bots || []) {
@@ -94,7 +95,7 @@ export function mentionsIn(text, bots) {
 }
 
 /** The message with the @mentions taken out (what the bot is asked to do). */
-export function stripMentions(text, bots) {
+function stripMentions(text, bots) {
   let t = String(text || '');
   const keys = [];
   for (const b of bots || []) { if (b && b.name) keys.push(b.name); if (b && b.id) keys.push(b.id); }
@@ -108,14 +109,14 @@ export function stripMentions(text, bots) {
 }
 
 /** Bot (and Atlas) messages since the user last spoke. */
-export function botTurnsSinceUser(thread) {
+function botTurnsSinceUser(thread) {
   let n = 0;
   const ms = (thread && thread.messages) || [];
   for (let i = ms.length - 1; i >= 0; i--) { if (ms[i].from === USER) break; if (!ms[i].kind || ms[i].kind === 'message' || ms[i].kind === 'report') n++; }
   return n;
 }
 /** Hand-offs from [a] to [b] or [b] to [a] since the user last spoke. */
-export function pairHops(thread, a, b) {
+function pairHops(thread, a, b) {
   let n = 0;
   const ms = (thread && thread.messages) || [];
   for (let i = ms.length - 1; i >= 0; i--) {
@@ -135,7 +136,7 @@ export function pairHops(thread, a, b) {
  * - From Atlas: Atlas's own @mentions hand work on the same way as a bot's.
  * [thread] must already include [msg] as its last message.
  */
-export function decide(thread, msg, bots) {
+function decide(thread, msg, bots) {
   const m = msg || {};
   const known = new Set((bots || []).map((b) => b.id));
   const inThread = new Set(((thread && thread.participants) || []).filter((p) => p !== USER));
@@ -157,7 +158,7 @@ export function decide(thread, msg, bots) {
 }
 
 /** The conversation as text for a bot (or for Atlas's summary): newest last, kept under [max] characters. */
-export function transcript(thread, bots, max = 6000) {
+function transcript(thread, bots, max = 6000) {
   const nameOf = (id) => (id === USER ? 'You (the user)' : id === ATLAS ? 'Atlas' : ((bots || []).find((b) => b.id === id) || {}).name || id);
   const lines = [];
   for (const m of (thread && thread.messages) || []) {
@@ -174,7 +175,22 @@ export function transcript(thread, bots, max = 6000) {
 }
 
 /** The goal a bot gets from a message in a thread (the words without the @mentions). */
-export function goalFrom(msg, bots, fromName) {
+function goalFrom(msg, bots, fromName) {
   const g = stripMentions(msg.text, bots) || 'Pick up from the conversation.';
   return msg.from === USER ? g : `${fromName || 'Another bot'} handed this to you: ${g}`;
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const names = (bots) => (bots || []).filter(Boolean).map((b) => ({ id: b.id, name: b.name }));
+const turns = (thread) => ({ messages: ((thread && thread.messages) || []).map((m) => ({ from: m.from, kind: m.kind, mentions: m.mentions })) });
+const cleanThreadR = (x, now = 0, id = '') => rule('threads.clean', () => ({ thread: x || {}, now: whole(now || 0), id }), () => cleanThread(x, now, id));
+const mentionsInR = (text, bots) => rule('threads.mentions', () => ({ text: String(text || ''), bots: names(bots) }), () => mentionsIn(text, bots), (o) => o.mentions);
+const stripMentionsR = (text, bots) => rule('threads.mentions', () => ({ text: String(text || ''), bots: names(bots) }), () => stripMentions(text, bots), (o) => o.stripped);
+const botTurnsSinceUserR = (thread) => rule('threads.turns', () => ({ thread: turns(thread), a: '', b: '' }), () => botTurnsSinceUser(thread), (o) => o.botTurns);
+const pairHopsR = (thread, a, b) => rule('threads.turns', () => ({ thread: turns(thread), a, b }), () => pairHops(thread, a, b), (o) => o.pairHops);
+const decideR = (thread, msg, bots) => rule('threads.decide', () => ({ thread: { kind: thread && thread.kind, participants: (thread && thread.participants) || [], ...turns(thread) }, msg: msg || {}, bots: names(bots) }), () => decide(thread, msg, bots));
+const transcriptR = (thread, bots, max = 6000) => rule('threads.transcript', () => ({ thread: { messages: ((thread && thread.messages) || []).map((m) => ({ from: m.from, kind: m.kind, text: m.text })) }, bots: names(bots), max }), () => transcript(thread, bots, max));
+const goalFromR = (msg, bots, fromName) => rule('threads.goal', () => ({ msg: { from: msg.from, text: msg.text }, bots: names(bots), fromName }), () => goalFrom(msg, bots, fromName));
+export { cleanThreadR as cleanThread, mentionsInR as mentionsIn, stripMentionsR as stripMentions, botTurnsSinceUserR as botTurnsSinceUser, pairHopsR as pairHops, decideR as decide, transcriptR as transcript, goalFromR as goalFrom };

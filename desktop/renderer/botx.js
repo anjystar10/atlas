@@ -8,6 +8,7 @@
 
 import { normalizeBot, addLog as crewAddLog, defaultAccess, cleanBudget, cleanAccess, accessOf, allows as crewAllows, TRADING_OFF } from './crew.js';
 import * as A from './autonomy.js';   // >>> autonomy: when Atlas acts on its own and when it asks
+import { rule, strict, whole, zone } from './rules.js';
 export const CATEGORIES = [
   { id: 'message', label: 'Send a message or email' },
   { id: 'publish', label: 'Publish or post something' },
@@ -22,7 +23,7 @@ export const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
 export const categoryLabel = (id) => (CATEGORIES.find((c) => c.id === id) || CATEGORIES[CATEGORIES.length - 1]).label;
 
 /** The kind of risky action a described action is, from its wording (for request_approval and tapped buttons). */
-export function guessCategory(text) {
+function guessCategory(text) {
   const t = String(text || '').toLowerCase();
   if (/\b(buy|purchase|pay|payment|checkout|check out|order|subscribe|donate|transfer money|book(ing)?|ticket)\b/.test(t)) return 'purchase';
   if (/\b(delete|remove|erase|wipe|overwrite|discard|clear|uninstall|trash|empty)\b/.test(t)) return 'delete';
@@ -35,8 +36,8 @@ export function guessCategory(text) {
 }
 /** The kind of risky action a tool call is (only asked for calls that need an OK). */
 /** The kind of an action from all it says (its label, its form, the page around it): the strongest risk in the text wins. */
-export function strongestCategory(text, tool, a = {}) { const g = guessCategory(text); return g !== 'other' || !tool ? g : categoryFor(tool, a || {}); }
-export function categoryFor(tool, a = {}) {
+function strongestCategory(text, tool, a = {}) { const g = guessCategory(text); return g !== 'other' || !tool ? g : categoryFor(tool, a || {}); }
+function categoryFor(tool, a = {}) {
   switch (tool) {
     case 'run_command': return 'command';
     case 'write_file': case 'forget': return 'delete';
@@ -52,7 +53,7 @@ export function categoryFor(tool, a = {}) {
  * >>> connections: the kind of an MCP tool (mcp__server__tool) or web API call (call_api), from the tool's own name
  * or the HTTP method and path, so the user's ask / always / never choices cover them too. null when it isn't one.
  */
-export function connectionCategory(tool, a = {}) {
+function connectionCategory(tool, a = {}) {
   if (tool === 'call_api') {
     const m = String(a.method || 'GET').toUpperCase();
     if (m === 'DELETE') return 'delete';
@@ -68,7 +69,7 @@ export function connectionCategory(tool, a = {}) {
  * >>> projects: the kind of a project action that needs an OK, from the tool and its command (never from names the
  * bot chose, so a project called "Order Tracker" can't make a command count as something the user always allows).
  */
-export function projectCategory(tool, a = {}) {
+function projectCategory(tool, a = {}) {
   if (tool === 'project_delete') return 'delete';
   const c = String(a.command || '');
   if (/\b(git\s+push|publish|deploy|vercel|netlify|firebase|wrangler|twine|nuget\s+push|surge|gh-pages)\b/i.test(c)) return 'publish';
@@ -76,7 +77,7 @@ export function projectCategory(tool, a = {}) {
   return 'command';
 }
 /** 'ask' (the default), 'allow' (always allowed by the user) or 'deny' (never). */
-export function modeFor(policy, category) {
+function modeFor(policy, category) {
   const m = policy && policy.modes ? policy.modes[category] : null;
   return m === 'allow' || m === 'deny' ? m : 'ask';
 }
@@ -111,7 +112,7 @@ function timeIn(t) {
  * → {kind:'interval', everyMin} | {kind:'daily', time:'HH:MM', days:[1..7]} | {kind:'monthly', day, time}; null when
  * it isn't a schedule. {error} when it is one but not allowed (too often).
  */
-export function parseSchedule(text, now = Date.now()) {
+function parseSchedule(text, now = Date.now()) {
   const t = ' ' + String(text || '').toLowerCase().replace(/[,;]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
   if (!t.trim()) return null;
   // every N minutes / hours
@@ -150,7 +151,7 @@ const dayOfMonth = (s) => Math.min(31, Math.max(1, Math.trunc(Number(s.day)) || 
 const clockOf = (s) => { const [h, m] = String(s.time || '09:00').split(':'); return [Math.min(23, Math.max(0, intOr(h, 9))), Math.min(59, Math.max(0, intOr(m, 0)))]; };
 const hhmm = (s) => clockOf(s).map((n) => String(n).padStart(2, '0')).join(':');
 
-export function describeSchedule(s) {
+function describeSchedule(s) {
   if (!s) return '';
   if (s.kind === 'interval') { const e = everyOf(s); return e % 60 === 0 ? (e === 60 ? 'Every hour' : `Every ${e / 60} hours`) : `Every ${e} minutes`; }
   if (s.kind === 'monthly') { const d = dayOfMonth(s); const suf = d % 10 === 1 && d !== 11 ? 'st' : d % 10 === 2 && d !== 12 ? 'nd' : d % 10 === 3 && d !== 13 ? 'rd' : 'th'; return `Every month on the ${d}${suf} at ${hhmm(s)}`; }
@@ -160,7 +161,7 @@ export function describeSchedule(s) {
 }
 
 /** The next time [s] is due strictly after [after] (ms), in this device's own time zone. */
-export function nextRun(s, after) {
+function nextRun(s, after) {
   if (!s) return 0;
   // on a fixed grid (not "N minutes after it was set"), so the phone and the laptop agree on each slot and the cloud
   // claim lets only one of them run it
@@ -274,7 +275,7 @@ export function rulesPrompt(policy) {
   const out = [];
   const rules = (policy && policy.rules) || [];
   if (rules.length) out.push("The user's standing rules (always follow them):\n" + rules.map((r) => '- ' + r).join('\n'));
-  const never = CATEGORY_IDS.filter((c) => modeFor(policy, c) === 'deny');
+  const never = CATEGORY_IDS.filter((c) => modeForR(policy, c) === 'deny');
   if (never.length) out.push('Never do these, the user has ruled them out: ' + never.map((c) => categoryLabel(c).toLowerCase()).join('; ') + '.');
   return out.join('\n');
 }
@@ -416,7 +417,7 @@ export function createExtras(deps) {
   function saveRoutine(x) {
     const old = x.id ? data.routines.find((r) => r.id === x.id) : null;
     if (!old && data.routines.length >= MAX_ROUTINES) return { error: `You can have up to ${MAX_ROUTINES} routines. Delete one first.` };
-    let sched = x.schedule || (x.scheduleText != null ? parseSchedule(x.scheduleText, now()) : old && old.schedule);
+    let sched = x.schedule || (x.scheduleText != null ? parseScheduleR(x.scheduleText, now()) : old && old.schedule);
     if (!sched) return { error: 'I couldn\'t read that schedule. Try something like "every weekday at 8am", "every 2 hours" or "every Sunday evening".' };
     if (sched.error) return { error: sched.error };
     const goal = clip(x.goal != null ? x.goal : old && old.goal, 1000);
@@ -424,18 +425,18 @@ export function createExtras(deps) {
     const r = old || { id: deps.uid(), device: deps.deviceId ? deps.deviceId() : '', enabled: true, createdAt: now(), lastAt: 0, history: [] };
     r.name = clip(x.name != null ? x.name : r.name, 60) || clip(goal, 60);
     r.goal = goal; r.schedule = sched; r.specialist = x.specialist !== undefined ? x.specialist || null : r.specialist || null;
-    r.nextAt = nextRun(sched, now()); r.updatedAt = now();
+    r.nextAt = nextRunR(sched, now()); r.updatedAt = now();
     if (!old) data.routines.push(r);
     persist(); changed('routine'); tick(); return { routine: r };
   }
   function removeRoutine(id) { const i = data.routines.findIndex((r) => r.id === id); if (i >= 0) { data.routines.splice(i, 1); gone('routine', id); persist(); changed('routine'); tick(); } }
-  function enableRoutine(id, on) { const r = data.routines.find((x) => x.id === id); if (!r) return; r.enabled = !!on; if (on) r.nextAt = nextRun(r.schedule, now()); r.updatedAt = now(); persist(); changed('routine'); tick(); }
+  function enableRoutine(id, on) { const r = data.routines.find((x) => x.id === id); if (!r) return; r.enabled = !!on; if (on) r.nextAt = nextRunR(r.schedule, now()); r.updatedAt = now(); persist(); changed('routine'); tick(); }
   /** Runs it now (a test run, or because it's due). */
   function runRoutine(id, test = false) {
     const r = data.routines.find((x) => x.id === id); if (!r) return null;
     const j = deps.fire(r);
     r.lastAt = now(); r.history.push({ at: now(), job: j ? j.id : null, test }); while (r.history.length > 20) r.history.shift();
-    if (!test) { r.nextAt = nextRun(r.schedule, now()); r.updatedAt = now(); }
+    if (!test) { r.nextAt = nextRunR(r.schedule, now()); r.updatedAt = now(); }
     persist(); changed(test ? null : 'routine'); return j;
   }
   const mine = (r) => !r.device || !deps.deviceId || r.device === deps.deviceId();
@@ -445,7 +446,7 @@ export function createExtras(deps) {
     const t = now();
     for (const r of data.routines.filter((x) => x.enabled && x.nextAt && x.nextAt <= t)) {
       const due = r.nextAt;
-      r.nextAt = nextRun(r.schedule, t);   // moved on first, so a crash can't fire it twice
+      r.nextAt = nextRunR(r.schedule, t);   // moved on first, so a crash can't fire it twice
       let run = mine(r);
       if (deps.claim) { try { run = await deps.claim(r, due); } catch { run = mine(r); } }
       if (run) runRoutine(r.id); else { persist(); changed(null); }
@@ -496,14 +497,32 @@ export function createExtras(deps) {
     data, load, init, saved, ready: () => ready, tick, autonomy, saveSkill, removeSkill, saveSpecialist, removeSpecialist, specialistNote, setMode, addRule, removeRule, createBot, updateBot, addBotLog,
     saveRoutine, removeRoutine, enableRoutine, runRoutine, applySynced, synced, mine,
     skill: (name) => findByName(data.skills, name), specialist: (name) => data.specialists.find((s) => s.id === name) || findByName(data.specialists, name),
-    mode: (category) => modeFor(data.policy, category),
+    mode: (category) => modeForR(data.policy, category),
     allows: (sp, tool) => toolAllowed(sp, tool),
     /** The kind of a risky action: from its wording first (what it would do), else from the tool. */
-    categoryOf: (tool, args, what) => { if (tool === 'browser_fill_login') return 'account'; if (/^project_/.test(String(tool || ''))) return projectCategory(tool, args || {}); const cc = connectionCategory(tool, args || {}); if (cc) return cc; const g = guessCategory(what); return g !== 'other' || !tool ? g : categoryFor(tool, args || {}); },
+    categoryOf: (tool, args, what) => { if (tool === 'browser_fill_login') return 'account'; if (/^project_/.test(String(tool || ''))) return projectCategoryR(tool, args || {}); const cc = connectionCategoryR(tool, args || {}); if (cc) return cc; const g = guessCategoryR(what); return g !== 'other' || !tool ? g : categoryForR(tool, args || {}); },
     /** The kind from everything an action says (label, form, page): the strongest risk wins. */
-    guess: (text, tool, args) => { if (tool === 'browser_fill_login' && !/payment/i.test(text)) return 'account'; return strongestCategory(text, tool, args); },
-    label: categoryLabel, skillText, draftSkill, guessCategory,
+    guess: (text, tool, args) => { if (tool === 'browser_fill_login' && !/payment/i.test(text)) return 'account'; return strongestCategoryR(text, tool, args); },
+    label: categoryLabel, skillText, draftSkill, guessCategory: guessCategoryR,
     onChange: (f) => { listeners.add(f); return () => listeners.delete(f); },
     idle: () => saving,
   };
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+/** Of two kinds for one action, the one that asks for more. Where the JavaScript names none, none it stays: another look (at the words) follows, and a kind here would skip it. */
+const graver = (r, own) => { const t = (c) => A.TIERS.indexOf(A.tierOf(A.CATEGORY_KIND[c] || 'other')); return own != null && Object.hasOwn(A.CATEGORY_KIND, String(r)) && t(r) > t(own) ? r : own; };
+const said = (a) => { const o = {}; for (const k of ['label', 'text', 'method', 'path', 'command']) if (a && a[k]) o[k] = String(a[k]); return o; };
+const kinds = (tool, a, text, js, read) => strict('approvals.categoryFor', () => ({ tool: tool == null ? null : String(tool), args: said(a), text: String(text || '') }), js, graver, read);
+const guessCategoryR = (text) => strict('approvals.guess', () => ({ text: String(text || '') }), () => guessCategory(text), graver);
+const strongestCategoryR = (text, tool, a = {}) => kinds(tool || null, a, text, () => strongestCategory(text, tool, a), (o) => o.strongest);
+const categoryForR = (tool, a = {}) => kinds(tool, a, '', () => categoryFor(tool, a), (o) => o.category);
+const projectCategoryR = (tool, a = {}) => kinds(tool, a, '', () => projectCategory(tool, a), (o) => o.project);
+const connectionCategoryR = (tool, a = {}) => strict('approvals.connection', () => ({ tool: String(tool), args: said(a) }), () => connectionCategory(tool, a), graver);
+const modeForR = (policy, category) => strict('approvals.modeFor', () => ({ policy: { modes: (policy && policy.modes) || {} }, category: String(category) }), () => modeFor(policy, category), (r, own) => (r === 'deny' || own === 'deny' ? 'deny' : 'ask'));
+const parseScheduleR = (text, now = Date.now()) => rule('schedule.parse', () => ({ text: String(text || ''), now: whole(now), tz: zone() }), () => parseSchedule(text, now));
+const describeScheduleR = (s) => (s ? rule('schedule.describe', () => ({ s }), () => describeSchedule(s)) : '');
+const nextRunR = (s, after) => (s ? rule('schedule.nextRun', () => ({ s, after: whole(after), tz: zone() }), () => nextRun(s, after)) : 0);
+export { guessCategoryR as guessCategory, strongestCategoryR as strongestCategory, categoryForR as categoryFor, connectionCategoryR as connectionCategory, projectCategoryR as projectCategory, modeForR as modeFor, parseScheduleR as parseSchedule, describeScheduleR as describeSchedule, nextRunR as nextRun };

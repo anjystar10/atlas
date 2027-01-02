@@ -49,6 +49,11 @@ impl Trust {
     }
 }
 
+/// Are the words sure enough to act on as a request of his own, beyond a plain yes: typed, or heard with a good score?
+pub fn sure(trust: Trust) -> bool {
+    matches!(trust, Trust::Typed | Trust::Sure)
+}
+
 js_re!(
     YES_WORDS,
     r"\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go|oya)\b",

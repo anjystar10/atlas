@@ -1,5 +1,6 @@
 // Keeps the machinery out of sight (the same rules as Plain.kt on the phone): no ids, tool calls, JSON or model
 // tokens in what Atlas shows, says or saves; real code only when you asked for code.
+import { rule } from './rules.js';
 const TOOLS = ['set_reminder', 'update_reminder', 'remember', 'forget', 'read_log', 'open_app', 'open_link', 'read_screen', 'tap', 'long_press', 'type_text', 'scroll',
   'press_key', 'press_keys', 'wait', 'web_search', 'read_page', 'change_setting', 'start_focus', 'look_at_screen', 'click', 'run_command', 'write_file', 'read_file',
   'list_files', 'open_path', 'list_apps', 'default_api', 'tool_code', 'tool_call', 'function_call'];
@@ -15,20 +16,20 @@ const TOOL_LINE = new RegExp(`^\\s*(print\\()?\\s*(default_api\\.)?(${TOOLS.join
 export const TOOL_START = new RegExp(`^\\s*(print\\()?\\s*(default_api\\.)?(${TOOLS.join('|')})\\(`);
 const looksLikeToolCall = (code) => { const c = code.trim(); return TOOLS.some((t) => c.includes(t + '(') || c.includes(`"${t}"`)) || (c.startsWith('{') && /"(name|args|arguments)"/.test(c)); };
 
-export function plainReply(s) {
+function plainReply(s) {
   let t = String(s || '').replace(TOKENS, '').replace(WHAT_I_DID, '');
   t = t.replace(FENCE, (m, lang, body) => (lang.toLowerCase() === 'tool_code' || lang.toLowerCase() === 'tool_call' || looksLikeToolCall(body) ? '' : m));
   t = t.split('\n').filter((l) => !TOOL_LINE.test(l)).join('\n').replace(UUID, '');
   return t.replace(/[ \t]+([.,;:!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
-export function plainMemory(s) {
+function plainMemory(s) {
   let t = plainReply(s);
   if (t.trimStart().startsWith('{')) t = [...t.matchAll(/"[^"]*"\s*:\s*"([^"]*)"/g)].map((m) => m[1]).join('. ');
   t = t.replace(FENCE, (m, l, b) => b).replace(/`/g, '').replace(/[{}[\]<>]/g, '').replace(/\s+/g, ' ').trim().replace(/^["']|["']$/g, '');
   // a capital to start, unless the first word is written its own way (iPhone, eBay, gRPC)
   return t && !/[A-Z]/.test(t.split(/\s/)[0]) ? t[0].toUpperCase() + t.slice(1) : t;
 }
-export function plainSpoken(s) {
+function plainSpoken(s) {
   let t = plainReply(s).replace(FENCE, " There's some code on screen. ");
   // links: say the words, not the address; a bare address becomes "a link"
   t = t.replace(/\.{3,}/g, '…');   // the voice hears a pause in it; three full stops became one
@@ -43,3 +44,10 @@ export function plainSpoken(s) {
   return t.trim();
 }
 
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const plainReplyR = (s) => rule('plain.reply', () => ({ text: String(s || '') }), () => plainReply(s));
+const plainMemoryR = (s) => rule('plain.memory', () => ({ text: String(s || '') }), () => plainMemory(s));
+const plainSpokenR = (s) => rule('plain.spoken', () => ({ text: String(s || '') }), () => plainSpoken(s));
+export { plainReplyR as plainReply, plainMemoryR as plainMemory, plainSpokenR as plainSpoken };

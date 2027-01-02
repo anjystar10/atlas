@@ -1,0 +1,43 @@
+name: Rust rules on the PC
+
+# The shared rules in Rust inside today's Windows app (desktop/rules.js, rust/crates/atlas-node): built, tested, and asked in the packaged app
+# itself, which must have answered from Rust every time. It never publishes anything.
+on:
+  push:
+    branches: ['atlas-one-pc*', 'atlas-one', 'atlas-netguard*']
+    paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'rust/crates/atlas-node/**', 'rust/Cargo.lock', '.github/workflows/pc-rules.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packaged:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ATLAS_GUARD_LOG: ${{ github.workspace }}/netguard.txt
+      ATLAS_GUARD_OK: github.com,githubusercontent.com
+    defaults: { run: { working-directory: desktop, shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Every shared rule, and what a broken Rust can do
+        run: node --no-warnings --import ./test/rust.mjs --test --test-reporter=spec test/rustrules.test.mjs test/packaging.test.mjs
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: The tests stay on this machine
+        run: ../tools/ci/offline.ps1
+      # the same script as desktop.yml runs before it publishes, and here also without the part and with a broken one: it must notice
+      - name: The packed app and the installed app answer from Rust
+        run: ./scripts/check-rules.ps1 -Setup dist\Atlas-Setup.exe -Breaks
+      # nothing tried to leave this machine (desktop/netguard.js, atlas-core http.rs)
+      - name: No test reached for the internet
+        if: always()
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: if [ -s netguard.txt ]; then sort netguard.txt | uniq -c; exit 1; fi

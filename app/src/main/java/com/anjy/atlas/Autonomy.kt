@@ -195,10 +195,10 @@ object Autonomy {
 
     /** What [chatGate] let go ahead while one of the chat's tools ran. */
     private class Doing : kotlin.coroutines.AbstractCoroutineContextElement(Doing) { companion object Key : kotlin.coroutines.CoroutineContext.Key<Doing>; val what = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>() }
-    /** Runs one of the chat's tools. What went ahead in it without asking is listed as done when it's back, and only if it worked. */
+    /** Runs one of the chat's tools. What went ahead in it without asking is listed as done when it's back, and only if it worked: the tool itself says what it did (its step). */
     suspend fun noting(ctx: Context, run: suspend () -> Tools.Result): Tools.Result {
         val doing = Doing(); val r = kotlinx.coroutines.withContext(doing) { run() }
-        if (AutonomyRules.worked(r.out)) doing.what.forEach { (what, kind) -> noteDone(ctx, what, kind) }
+        if (r.step != null && AutonomyRules.worked(r.out)) doing.what.forEach { (what, kind) -> noteDone(ctx, what, kind) }
         return r
     }
 

@@ -123,7 +123,7 @@ function createTrading(deps) {
     }
     let saved = true;
     if (o.closing && verdict.coveredByPlan) saved = usePlan(a);
-    audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'sent', orderId: res.id, note: (res.notes || []).join('; ') || (verdict.coveredByPlan ? 'inside the confirmed plan' : verdict.coveredByLimits ? 'inside your pre-approved LIVE limits' : '') });
+    audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'sent', orderId: res.id, note: (res.notes || []).join('; ') || (verdict.needsApproval ? '' : verdict.coveredByPlan ? 'inside the confirmed plan' : verdict.coveredByLimits ? 'inside your pre-approved LIVE limits' : '') });
     if (a.mode === 'live') notify(`${label(a)}: order sent`, verdict.summary);
     return `Sent. ${verdict.summary}\nOrder id: ${res.id}${res.notes && res.notes.length ? '\n' + res.notes.join('\n') : ''}\n${a.mode === 'live' ? 'This was a LIVE order with real money.' : 'PAPER: no real money.'} Check fills with trade_account.${saved ? '' : "\nToday's count couldn't be saved, so it only holds until Atlas closes."}`;
   }
@@ -167,7 +167,7 @@ function createTrading(deps) {
     if (as.v.needsApproval) {
       const frozen = { ...as.v.order, qty: as.v.order.qty, notional: undefined, limit: as.v.order.price, stop: as.v.order.stop };
       const ticket = ticketFor('order', a, frozen, as.v.summary);
-      return { need: as.v.summary, ticket, title: 'Place This LIVE Order?', button: 'Place Order' };
+      return { need: as.v.summary, ticket, title: a.mode === 'live' ? 'Place This LIVE Order?' : 'Place This PAPER Order?', button: 'Place Order' };
     }
     return { out: await send(a, as.v, as, args) };
   }
@@ -194,7 +194,7 @@ function createTrading(deps) {
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };
     if (!as.v.ok) return refused(a, co, as.v);
     as.v.order.closeContract = co.closeContract;
-    if (as.v.needsApproval) return { need: as.v.summary, ticket: ticketFor('close', a, { ...co }, as.v.summary), title: 'Close This LIVE Position?', button: 'Close It' };
+    if (as.v.needsApproval) return { need: as.v.summary, ticket: ticketFor('close', a, { ...co }, as.v.summary), title: a.mode === 'live' ? 'Close This LIVE Position?' : 'Close This PAPER Position?', button: 'Close It' };
     return { out: await send(a, as.v, as, args) };
   }
 

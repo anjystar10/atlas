@@ -547,6 +547,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-node"
+version = "0.0.1"
+dependencies = [
+ "atlas-rules",
+]
+
+[[package]]
 name = "atlas-rules"
 version = "0.0.1"
 dependencies = [

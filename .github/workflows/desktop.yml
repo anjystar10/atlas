@@ -3,7 +3,8 @@ name: Build Atlas for Windows
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    # (the shared rules in Rust are part of this app: desktop/rules.js)
+    paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'rust/crates/atlas-node/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -42,6 +43,10 @@ jobs:
         shell: bash
         working-directory: ${{ github.workspace }}
         run: if [ -s netguard.txt ]; then sort netguard.txt | uniq -c; exit 1; fi
+      - name: The packed app and the installed app answer the shared rules from Rust
+        # if either doesn't, the job ends here and nothing is published: he would get the JavaScript copies without anyone noticing
+        shell: pwsh
+        run: ./scripts/check-rules.ps1 -Setup dist\Atlas-Setup.exe
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # a full artifact store must never stop the installer being published
         with: { name: windows-check, path: desktop/shots/, retention-days: 3 }

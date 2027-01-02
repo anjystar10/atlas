@@ -5,7 +5,7 @@ King Anjy, 2027-01-02: finish everything and fold the Rust rewrite into the rest
 
 **In one line:** on the phone Rust keeps the data, syncs, talks to the PC and answers the shared rules; the AI calls can go through
 Rust but are switched off until he turns them on; screens, voice playback, sending orders and the bots still run on the old code, but the check before every order is Rust. On the PC, the app
-he uses has no Rust at all, and the new Rust app shows made-up data.
+he uses asks Rust for the shared rules and does everything else in JavaScript, and the new Rust app shows made-up data.
 
 Everything below was read from the code on this branch on 2027-01-02, not from plans.
 
@@ -23,6 +23,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Calls to the AI services (Gemini, OpenAI-style, Claude) for the chat and bots | **Kotlin**, unless he turns on "New Engine for Thinking" | its own switch in Me, About, **off** by default. With it on: Rust, words as they're written |
 | Choosing a key, waiting, moving to the next service | Kotlin | with that switch on, Rust answers the small questions inside it (how long to wait, whose fault it was) |
 | Whose yes it is, what it can answer, what counts as seen or heard (`YesRules`) | **Rust, and nothing behind it** | without Rust the answer is no |
+| Atlas's own settings: which it may change, and whether his own words asked for it (`SettingsRules`, `settings.rs`) | **Rust**, with Kotlin behind it | on for everyone. Reading and setting each one is Kotlin (`Self.kt`) |
 | Tools Atlas uses, its instructions, deciding what may be said early (`InStep`, `Claims`, `Asks`) | Kotlin | no Rust |
 | The model on the phone itself (offline) | C++ (llama.cpp) | never meant to be Rust |
 | Web search, pictures, connections (MCP) | Kotlin | no Rust |
@@ -44,9 +45,30 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Part | What runs it |
 |---|---|
-| **The app he uses** (Electron, `desktop/`): all of it | **JavaScript. No Rust in it.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
+| **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For most of what approves, limits or moves money both answer and the stricter one holds; [pc-rules.md](pc-rules.md) lists what Rust answers alone |
+| ...everything else in it: screens, chat, AI calls, voice, bots, sync and links themselves, storage, trading, email, files | **JavaScript.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
 | ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
+
+**The shared rules on the PC** (since R41; `desktop/rules.js`, `rust/crates/atlas-node`). "Both" means strict: both answer, the stricter holds.
+
+| Rules | How |
+|---|---|
+| What his words say (yes, no, always), what may happen without asking, the kind of an action, permissions, expiry, which request a yes answers | both |
+| What a bot may use, its budget and money, a new or changed bot's record | both |
+| An order against his limits, what the AI asked for, plans, trading hours, sizes, which order protects a position, the stop across devices | both. Sending the order is JavaScript, as before |
+| Whether a project command asks first, where a file may go, who an email goes to, which download may be installed, a message from the phone, remote clicks | both |
+| How often a trigger may fire; a new bot made from a template | both |
+| Schedules, triggers, group chats (and how long bots may go on answering each other), what a bot has used today, times in words, which template fits, a bot's plan as text | Rust |
+| Clean wording, tidy cards, attachments, email text and search, updates (whether one is newer than his) and "what's new", what's around, the Mind's parts | Rust |
+| Sync's small rules: what wins, what's new, in what portions, shared settings | Rust |
+
+Not moved, though both have them: a record's fingerprint (`canonical`: once for every record at every sync, each a trip into Rust and back);
+**sharing AI keys** and the mail server's error text (they're given keys and a password, which stay where they are); signing for the exchange;
+the bots' browser and file rules (the Rust copies follow the phone's, never held against the PC's); the Mind's picture and two one-line helpers.
+The voice's sentence rules are in `atlas-voice`, not in the shared rules, so the PC still cuts replies in JavaScript.
+
+`self_status` (ask Atlas for its status) says which engine answered, how often, and whether the JavaScript had to step in.
 
 The new app answers no real request. Its Allow buttons reach stand-ins only, and must stay so until R10-R15 in `REVIEW.md` is closed.
 
@@ -64,7 +86,7 @@ The new app answers no real request. Its Allow buttons reach stand-ins only, and
 ## No Rust yet
 
 Phone: the chat store, vault and connections, instructions and tools, sending and fetching e-mail, web, pictures, MCP, driving the bots' browser, sending
-orders, the speaking queue and what may be said early, phone control. PC: everything he uses today; for the new app, connecting any page to real data.
+orders, the speaking queue and what may be said early, phone control. PC: everything in the app he uses but the shared rules; for the new app, connecting any page to real data.
 
 ## What moves to Rust next, in this order
 
@@ -74,8 +96,8 @@ Every step keeps the old copy behind Rust, and for anything about consent a miss
 
 | # | Logic, and where it is now | What it takes |
 |---|---|---|
-| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on the phone** (`yes.rs`, `tools/yes-fixtures.json`). The PC asks the same source as soon as its Rust part is joined here (`aware.js`, `onscreen.js`, `approvalid.js`). Reading the hand and the screen stays with each app |
-| 2 | **Atlas's own settings** (R39, `settings.rs` has the rules) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
+| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on the phone** (`yes.rs`, `tools/yes-fixtures.json`). The PC asks the same source when `atlas-one-pc-yes` joins, after its own review (`aware.js`, `onscreen.js`, `approvalid.js`). Reading the hand and the screen stays with each app |
+| 2 | **Atlas's own settings on the PC** (`settingsrules.js`; the phone asks `settings.rs` already) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
 | 3 | **What may be said early, and when** (`InStep`, `Claims`, `Asks`, the speaking queue; `instep.js`, `asks.js`, `speech.js`) | Rules to `atlas-voice`, and that crate into the PC's part: it isn't there yet. Playing sound stays with each app |
 | 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
 | 5 | **The PC's AI calls and reading them as they come** (`brain.js`, `streamread.js`) | `atlas-brain` does this for the phone. The PC's part needs answers that arrive in pieces; keys stay in the main process. First switch the phone's on by default, when he says so |
@@ -111,7 +133,7 @@ below the request, and all of it shown) come from `Conversation.kt`, `Aware.kt` 
 the AI call, so they can't tell which engine answered, and the emulator checks them both ways.
 **Since 0.12.7's final commit (`c0e1d3ff`) the PC has the same rule:** a request counts as shown only when all of it was in view in Atlas's own focused window, or was said to its end.
 **And the rules are one source now:** `rust/crates/atlas-rules/src/yes.rs` decides whose yes it is, what it can answer, what counts as seen or heard, and how joined messages count. The phone asks it
-(`YesRules.kt`) and has no copy of its own: **without Rust nothing is a yes**, and he can still tap Allow. The PC keeps its JavaScript until its Rust part is joined here.
+(`YesRules.kt`) and has no copy of its own: **without Rust nothing is a yes**, and he can still tap Allow. The PC still has the same rules in JavaScript; the branch that asks Rust instead (`atlas-one-pc-yes`) waits for its own review.
 A request is written into the chat whole, however long; if it can't be (over 20,000 letters, or cut before it came), a yes to it doesn't count (V127-R4).
 
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
@@ -132,6 +154,11 @@ Also closed on the way: a bot's whole answer from Claude that ran out of room in
   streams, so a whole-answer call fails outright; against a real service it would only have been slow, which is the quiet loss described above.
 
 ## Decisions (2027-01-02)
+
+- **The PC loads Rust as a native part (Node-API), not as WebAssembly.** WebAssembly is one file for every system and can't crash the app, but the
+  page's security policy would have had to allow it (`wasm-unsafe-eval`), and the page is where most rules run. The native part needs no such
+  change, the own-hand check already ships one the same way, and it's the phone's path: one function, JSON in and out. Cost: building the
+  installer needs Rust (GitHub's Windows machines have it), and antivirus could take the file away; then the JavaScript answers, as it did before.
 
 - **The words come back on the thread that asked**, not on Rust's network threads: the phone has only two, and drawing and speaking would hold them up.
 - **Only new words cross from Rust to Kotlin**, not the whole answer each time: a long one comes in thousands of pieces.

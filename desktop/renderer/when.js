@@ -4,6 +4,7 @@
 // exact moment from the device clock and its time zone. Anything unreadable, impossible (31 April, 25:00)
 // or already past is refused with a precise message instead of being guessed.
 // Shared test cases: tools/accuracy-fixtures.json (the phone runs the same file).
+import { rule, whole } from './rules.js';
 'use strict';
 
 const DAY = 86400000, MIN = 60000;
@@ -34,16 +35,16 @@ export function zonedToMs(y, mo, d, h, mi, tz) {
   return wall - before;
 }
 
-export const fmtLocal = (ms, tz) => { const p = partsIn(ms, tz); return `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}`; };
+const fmtLocal = (ms, tz) => { const p = partsIn(ms, tz); return `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}`; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "Fri 13 Nov 2026, 18:00" — the form tools report back, so the model quotes the stored time, not its own guess. */
-export const fmtLong = (ms, tz) => { const p = partsIn(ms, tz); return `${WEEKDAYS[p.wd].slice(0, 1).toUpperCase()}${WEEKDAYS[p.wd].slice(1, 3)} ${p.d} ${MONTHS[p.mo - 1]} ${p.y}, ${pad(p.h)}:${pad(p.mi)}`; };
+const fmtLong = (ms, tz) => { const p = partsIn(ms, tz); return `${WEEKDAYS[p.wd].slice(0, 1).toUpperCase()}${WEEKDAYS[p.wd].slice(1, 3)} ${p.d} ${MONTHS[p.mo - 1]} ${p.y}, ${pad(p.h)}:${pad(p.mi)}`; };
 
 const daysInMonth = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
 function addDays(y, mo, d, n) { const t = new Date(Date.UTC(y, mo - 1, d + n)); return [t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()]; }
 
 /** "6pm", "6:30 pm", "18:00", "18.30", "noon", "midnight" → [h, m]; null when it isn't a time of day. */
-export function parseClock(s) {
+function parseClock(s) {
   const t = String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (t === 'noon' || t === 'midday') return [12, 0];
   if (t === 'midnight') return [0, 0];
@@ -66,7 +67,7 @@ export function parseClock(s) {
  * "today 6pm", "tonight at 9", "tomorrow at 6:30pm", "monday 9am", "next friday at noon", "6pm" (the next 6pm).
  * [allowPast]: for reading or moving into the past on purpose (not used by reminders).
  */
-export function resolveWhen(text, now, tz, { allowPast = false } = {}) {
+function resolveWhen(text, now, tz, { allowPast = false } = {}) {
   const raw = String(text ?? '').trim();
   if (!raw) return { ok: false, error: 'No time was given.' };
   const s = raw.toLowerCase().replace(/\s+/g, ' ').replace(/,/g, '').replace(/\bat\b /g, '').replace(/^on /, '').trim();
@@ -137,7 +138,7 @@ export function resolveWhen(text, now, tz, { allowPast = false } = {}) {
 }
 
 /** "today", "tomorrow", "in 3 days" — how far off the day is, for read-backs. */
-export function relativeDay(ms, now, tz) {
+function relativeDay(ms, now, tz) {
   const a = partsIn(ms, tz), b = partsIn(now, tz);
   const diff = Math.round((Date.UTC(a.y, a.mo - 1, a.d) - Date.UTC(b.y, b.mo - 1, b.d)) / DAY);
   return diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : diff === -1 ? 'yesterday' : diff > 1 ? `in ${diff} days` : `${-diff} days ago`;
@@ -145,7 +146,7 @@ export function relativeDay(ms, now, tz) {
 
 export const REPEATS = ['none', 'daily', 'weekdays', 'weekly'];
 /** "every day" / "Daily" / "" → "daily"; null when it isn't one Atlas can do. */
-export function normRepeat(v) {
+function normRepeat(v) {
   const t = String(v ?? '').trim().toLowerCase().replace(/[^a-z ]/g, '');
   if (!t || t === 'none' || t === 'no' || t === 'once' || t === 'never') return 'none';
   if (['daily', 'every day', 'everyday', 'each day'].includes(t)) return 'daily';
@@ -155,7 +156,7 @@ export function normRepeat(v) {
 }
 
 /** A whole number in [min, max], or null. Accepts "30", 30, "30 minutes", "1.5 hours" (for duration fields). */
-export function normMinutes(v, min, max) {
+function normMinutes(v, min, max) {
   if (v == null || v === '') return null;
   const t = String(v).trim().toLowerCase(); const m = t.match(/^(\d+(?:\.\d+)?) ?(h|hours?|hrs?|m|mins?|minutes?)?$/);
   if (!m) return NaN;
@@ -165,3 +166,16 @@ export function normMinutes(v, min, max) {
 
 /** This device's time zone (the user's), e.g. "Africa/Lagos". */
 export const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const shown = (ms, now, tz, js, read) => rule('when.format', () => ({ ms: whole(ms), now: whole(now), tz }), js, read);
+const fmtLocalR = (ms, tz) => shown(ms, ms, tz, () => fmtLocal(ms, tz), (o) => o.local);
+const fmtLongR = (ms, tz) => shown(ms, ms, tz, () => fmtLong(ms, tz), (o) => o.long);
+const relativeDayR = (ms, now, tz) => shown(ms, now, tz, () => relativeDay(ms, now, tz), (o) => o.relative);
+const parseClockR = (s) => rule('when.clock', () => ({ text: String(s ?? '') }), () => parseClock(s));
+const resolveWhenR = (text, now, tz, o = {}) => rule('when.resolveAny', () => ({ text: String(text ?? ''), now: whole(now), tz, allowPast: !!o.allowPast }), () => resolveWhen(text, now, tz, o));
+const normRepeatR = (v) => rule('when.repeat', () => ({ text: String(v ?? '') }), () => normRepeat(v));
+const normMinutesR = (v, min, max) => rule('when.minutes', () => ({ v: v == null ? null : String(v), min, max }), () => normMinutes(v, min, max), (n) => (n === 'NaN' ? NaN : n));
+export { fmtLocalR as fmtLocal, fmtLongR as fmtLong, parseClockR as parseClock, resolveWhenR as resolveWhen, relativeDayR as relativeDay, normRepeatR as normRepeat, normMinutesR as normMinutes };

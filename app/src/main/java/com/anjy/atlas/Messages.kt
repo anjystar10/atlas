@@ -186,7 +186,7 @@ object Messages {
                 val sbn = sbnFor(a.optString("id")) ?: return Tools.Result("That message isn't in the notifications any more (already read or cleared).")
                 val n = sbn.notification
                 val i = NotifRules.markReadIndex(btns(n))
-                if (i >= 0) { try { n.actions[i].actionIntent.send() } catch (_: Exception) {}; Tools.Result("Marked it read.", "Marked a message read") }
+                if (i >= 0) { try { n.actions[i].actionIntent.send() } catch (e: Exception) { return Tools.Result("Error: the app didn't take it (${e.message}), so the message isn't marked as read.") }; Tools.Result("Marked it read.", "Marked a message read") }
                 else { AtlasNotifs.instance?.cancelNotification(sbn.key); Tools.Result("The app has no mark-read button, so the notification was cleared instead (the message may still show as unread in the app).", "Cleared a notification") }
             }
             else -> Tools.Result("Error: unknown message tool.")
@@ -202,7 +202,7 @@ object Messages {
     private fun ask(ctx: Context, c: Gemini.Call): Tools.Result {
         val need = approval(c.name, c.args) ?: "Send this message"
         val kind = Autonomy.kindFor(ctx, c.name, c.args)
-        val ref = ChatAsk.add(need) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false).out }
+        val ref = ChatAsk.add(need) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false) }
         return Tools.Result("Needs the user's OK first [$ref]: $need. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${need.take(60)}")
     }
 }
