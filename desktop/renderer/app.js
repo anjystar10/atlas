@@ -34,6 +34,7 @@ import { renderEmail } from './mailui.js';
 import { renderVoices, renderDaniel, offerDaniel } from './voicesui.js';   // >>> voices: Me → Voices
 import * as trade from './trade.js';   // >>> trading (Me → Trading; the tools register themselves)
 import * as LW from './linkwire.js';   // >>> device link (control across devices)
+import * as SEEN from './onscreen.js';   // >>> what he really saw or heard of a request
 import { THEMES, DEFAULT as THEME_DEFAULT, findTheme } from './themes.js';   // >>> themes (Me → Look)
 import * as AR from './attachrules.js';   // >>> attachments: what a file is, how Atlas reads it
 import { progressTo } from './attachsend.js';
@@ -311,7 +312,7 @@ function messageView(m, last) {
     v.appendChild(msgActions(m));   // >>> smooth
     return v;
   }
-  const v = h('<div class="msg atlas"></div>');
+  const v = h('<div class="msg atlas"></div>'); v.dataset.mid = m.id;
   const working = last && brain.convo.busy && m.pending, step = last ? wordsNow() : null, text = step ?? m.text;
   if (!text) v.appendChild(h(`<div class="thinking">${esc(working || step !== null ? (brain.convo.status || 'Thinking') : '')}</div>`));
   else {
@@ -598,6 +599,7 @@ async function newChat() {
 /** [given]: files sent with this message instead of the tray's (the HUD's camera); the tray is left as it is. */
 async function submit(spoken = false, textOverride, given, can = null, inField = textOverride === undefined) {
   const hand = spoken || (!!host.hand && host.hand.typed(inField) === true);   // typed and sent by his own hand? Without it the message goes, but no yes in it counts
+  SEEN.look();   // before this page moves: what he had in front of him when he sent it
   const ta = $('#ask');
   const text = textOverride ?? ta.value.trim();
   if (!text && !attachments.length && !(given && given.length)) return;
@@ -613,8 +615,9 @@ async function submit(spoken = false, textOverride, given, can = null, inField =
   aloudNow = live; if (live) showWords();
   const reply = await brain.send(text, { spoken, attachments: att, can, hand, live });
   host.orbState({ energy: 0 });
+  if (reply && live) SEEN.spokenBy(reply, live);
   if (live) { if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) live.end(reply.text); else live.stop(); }
-  else if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) voice.speak(reply.text);   // turned on meanwhile
+  else if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) { const l = voice.speakLive(); SEEN.spokenBy(reply, l); l.end(reply.text); }   // turned on meanwhile
 }
 
 // ---- listening ----
@@ -631,7 +634,7 @@ async function classicListening(followUp = false) {
   host.orbState({ energy: 1, listening: true });
   let cancelled = false;
   aware.listening();
-  listenCtl = voice.listen({ byItself: followUp, onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: (_s, line) => { const el = o.querySelector('.heard'); if (el) el.textContent = line || 'One moment…'; }, onCue: (c) => { const el = o.querySelector('.heard'); if (el) el.textContent = c === LISTENING && followUp ? 'Go on…' : c; } });
+  listenCtl = voice.listen({ byItself: followUp, onLevel: (l) => { orb.setLevel(l * 4); host.orbState({ energy: 1, level: l, listening: true }); }, onState: (_s, line) => { const el = o.querySelector('.heard'); if (el) el.textContent = line || 'One moment…'; }, onCue: (c) => { aware.hearing(); const el = o.querySelector('.heard'); if (el) el.textContent = c === LISTENING && followUp ? 'Go on…' : c; } });
   o.querySelector('[data-k=done]').onclick = () => listenCtl && listenCtl.stop();
   o.querySelector('[data-k=cancel]').onclick = () => { cancelled = true; listenCtl && listenCtl.cancel(); };
   try {
@@ -1188,6 +1191,8 @@ function showFocus() {
 brain.ui.confirm = (title, detail, yes) => sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true });
 trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
 brain.ui.startFocus = startFocus; brain.ui.words = showWords;
+brain.ui.reached = SEEN.reached;
+brain.ui.asks = (m) => { HUD.showAsk(); SEEN.asksNow(m, { still: () => db.chat[db.chat.length - 1] === m, placed: () => { followUntil = 0; } }); };
 brain.ui.settingsText = () => {
   const on = (b) => (b ? 'on' : 'off'); const eng = voice.engine();
   return [`- speak_replies (on/off) — now ${on(pref('speakReplies', false))}`,

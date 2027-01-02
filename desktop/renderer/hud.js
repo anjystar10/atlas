@@ -12,6 +12,7 @@ import { bots } from './botwire.js';
 import { FINAL as BOT_FINAL, summary as botSummary, tokenOf, CHANGED } from './bots.js';
 import { UPDATE_BOTH } from './approvalid.js';
 import { Mind } from './mind.js';
+import * as SEEN from './onscreen.js';
 import { allowShown } from './allow.js';
 import * as H from './hudcore.js';
 import { renderMarkdown } from './md.js';
@@ -139,7 +140,7 @@ function typing(e) { const t = e.target; return t && (t.tagName === 'INPUT' || t
 function onKey(e) {
   if (e.ctrlKey && e.altKey && (e.key === 'h' || e.key === 'H')) { e.preventDefault(); toggle(); return; }
   if (!root) return;
-  if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) { e.preventDefault(); term(!termOpen); return; }
+  if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) { e.preventDefault(); term(!termOpen || (byItself && document.activeElement !== $('#termin'))); return; }
   if (e.key === 'F11') { e.preventDefault(); host.fullscreen(!(window.innerHeight >= screen.height - 2)); return; }
   if (document.querySelector('.overlay')) return;   // a sheet is open: its keys
   if (e.key === 'Escape') {
@@ -156,7 +157,7 @@ function onClick(e) {
   const b = e.target.closest('[data-k]'); if (!b || !root.contains(b)) { if (e.target.closest('#hudcore')) listen(); return; }
   const k = b.dataset.k;
   if (k === 'talk') listen();
-  else if (k === 'text') term(!termOpen);
+  else if (k === 'text') term(!termOpen || (byItself && !e.target.closest('#hudterm')));
   else if (k === 'clear') clearWall();
   else if (k === 'history') historyBox();
   else if (k === 'screens') screensBox();
@@ -279,7 +280,7 @@ export async function listen(followUp = false) {
       byItself: followUp,
       onLevel: (l) => { micLevel = l; },
       onState: (_s, line) => { if (root) $('#hudheard').textContent = line || 'One moment…'; },
-      onCue: (c) => { if (!heard) $('#hudheard').textContent = c === LISTENING && followUp ? 'Go on…' : c; },
+      onCue: (c) => { aware.hearing(); if (!heard) $('#hudheard').textContent = c === LISTENING && followUp ? 'Go on…' : c; },
     });
   } catch (e) { deps.toast(e.message || String(e), 4000); return; }
   listenCtl = ctl; host.orbState({ energy: 1, listening: true });
@@ -484,11 +485,18 @@ function buildTerm() {
   for (const m of recent) termMsg(m);
   termShown = db.chat.length;
 }
+let byItself = false;
+/** Atlas asks for his OK: the terminal opens, since the line under the Mind is only a part of it. The keyboard stays where it is. */
+export function showAsk() {
+  if (!root || termOpen) return;
+  termOpen = byItself = true; $('#hudterm').hidden = false; root.querySelector('[data-k=text]')?.classList.add('lit');
+}
 function term(open) {
   if (!root) return;
+  const was = termOpen; byItself = false;
   termOpen = !!open; const t = $('#hudterm'); t.hidden = !termOpen;
   root.querySelector('[data-k=text]')?.classList.toggle('lit', termOpen);
-  if (termOpen) { setTimeout(() => host.hand.own(() => $('#termin')?.focus()), 30); const o = $('#termout'); o.scrollTop = o.scrollHeight; }
+  if (termOpen) { setTimeout(() => host.hand.own(() => $('#termin')?.focus()), 30); const o = $('#termout'); if (!was) o.scrollTop = o.scrollHeight; }
   else $('#hudcore')?.focus();
 }
 function termPrint(kind, text, html) {
@@ -497,11 +505,11 @@ function termPrint(kind, text, html) {
   if (html) line.innerHTML = html; else line.textContent = text;
   o.appendChild(line);
   while (o.children.length > 600) o.firstChild.remove();
-  o.scrollTop = o.scrollHeight;
+  o.scrollTop = o.scrollHeight; return line;
 }
 function termMsg(m) {
   if (m.user) termPrint('you', '', `<span class="tp">you ▸</span> ${esc(m.text)}`);
-  else if (m.text) { termPrint('atlas', '', `<span class="tp">atlas ▸</span><div class="md">${renderMarkdown(m.text)}</div>`); for (const s of (m.steps || []).slice(-6)) termPrint('step', '  · ' + s); }
+  else if (m.text) { termPrint('atlas', '', `<span class="tp">atlas ▸</span><div class="md">${renderMarkdown(m.text)}</div>`).dataset.mid = m.id; for (const s of (m.steps || []).slice(-6)) termPrint('step', '  · ' + s); }
 }
 function termEcho() {}   // what was said by voice prints when it reaches the chat (termSync), so nothing doubles
 function termSync() {
@@ -560,7 +568,6 @@ const COMMANDS_RUN = {
 /** Allow on a card (allow.js): the yes is for what was shown. */
 const allow = (id, token) => allowShown(id, token, deps.toast);
 const NOT_HAND = "Atlas couldn't tell that you typed this yourself, so nothing was allowed. Type it with this PC's own keyboard, or answer on your phone or by voice.";
-const told = new Set();   // requests the terminal has shown in full: only those can be answered with /approve
 /** /approve and /deny: the user's own command, so it counts like tapping Allow or Deny. Bots' asks are answered here; others are named. */
 function decide(arg, yes) {
   const list = aware.pending().filter((p) => !p.question);
@@ -568,7 +575,9 @@ function decide(arg, yes) {
   if (!p) return termPrint('err', list.length ? `More than one thing is waiting; say which:\n${list.map((x) => `  ${x.ref}  ${x.what} (${x.from})`).join('\n')}` : 'Nothing is waiting for you.');
   if (yes && !p.token) return termPrint('err', UPDATE_BOTH);
   if (yes && !(host.hand && host.hand.typed(true) === true)) return termPrint('err', NOT_HAND);
-  if (yes && !told.has(p.token)) { told.add(p.token); return termPrint('sys', `It wants to: ${p.what}${p.detail ? '\n' + p.detail : ''}\nType /approve${arg ? ' ' + arg : ''} again to allow exactly this.`); }
+  const saw = yes && SEEN.sawPrinted(p.token);   // only what the terminal showed in full, and he had in view, can be answered with /approve
+  if (saw === null) return void SEEN.printed(p.token, termPrint('sys', `It wants to: ${p.what}${p.detail ? '\n' + p.detail : ''}\nType /approve${arg ? ' ' + arg : ''} again to allow exactly this.`));
+  if (saw === false && yes) { termPrint('err', "You haven't had all of it in view yet, so nothing was allowed. Scroll through it to its end, then type it again."); return void SEEN.again(p.token); }
   const [kind, id] = p.ref.includes(':') ? p.ref.split(':') : [p.ref, ''];
   if (kind === 'bot') { if (!bots.approve(id, yes, false, null, p.token)) return termPrint('err', CHANGED); return termPrint('sys', `${yes ? 'Allowed' : 'Denied'}: ${p.what}`); }
   if (kind === 'phone' && aware.src.link) {

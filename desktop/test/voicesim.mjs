@@ -155,6 +155,8 @@ globalThis.speechSynthesis = { getVoices: () => assert.fail(), speak: () => asse
 
 const load = (f) => import(pathToFileURL(path.join(root, f)).href);
 export const store = await load('store.js'), voice = await load('voice.js'), brain = await load('brain.js'), aware = await load('aware.js');
+/** Is there a screen with every word in front of him? Off: only what the voice said to its end counts, as the app finds out (onscreen.js). */
+export const screen = { on: true }; const seen = process.env.VOICE_SIM_ROOT ? null : await load('onscreen.js'); if (seen) brain.ui.reached = (m) => screen.on || seen.reached(m);
 await store.load();
 export function fresh({ engine = 'elevenlabs', keys = ['gemini', engine], here = [] } = {}) {
   world.here = here; if (voice.device) voice.device.status = { voices: here.map((id) => ({ id, name: id, accent: 'British', about: 'x', installed: true })) };
@@ -166,6 +168,7 @@ export function fresh({ engine = 'elevenlabs', keys = ['gemini', engine], here =
 export async function ask(text, onDone = () => {}, onLive = () => {}) {
   if (voice.speakLive) {
     const live = voice.speakLive(onDone, { spoken: true }); onLive(live); const reply = await brain.send(text, { spoken: true, live });
+    if (seen && reply) seen.spokenBy(reply, live);
     if (reply && reply.source !== 'error' && reply.source !== 'Stopped') live.end(reply.text); else live.stop();
     return reply;
   }
