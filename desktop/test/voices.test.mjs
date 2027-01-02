@@ -471,7 +471,7 @@ test("when all his own voices fail, Windows' voice speaks, never a downloaded on
   voice.warmUp(); assert.ok(!s.ops.includes('warm')); 
   // and while one speaks, Atlas's own settings tool has no voice to choose and can't move to another service: only he chooses those
   const { wire } = await import('../renderer/settingswire.js'); const { MAP } = wire({ voice, host: { autostart: async () => false }, brain: {}, aware: {}, store: {}, hud: {}, themes: {} });
-  assert.ok(MAP.voice.names().length > 1, '(one of his own services speaks: there is a choice)'); voice.useDevice('one'); assert.deepEqual(MAP.voice.names(), []); assert.match(MAP.voice.none(), /A downloaded voice is speaking/); assert.throws(() => MAP.voice.set('Kore')); assert.throws(() => MAP.voice_service.set('Gemini'), /You choose those by hand/); assert.ok(voice.deviceInUse()); voice.stopDevice();
+  assert.ok(MAP.voice.names().length > 1, '(one of his own services speaks: there is a choice)'); voice.useDevice('one'); for (const id of ['voice', 'voice_service', 'natural_voice']) assert.match(MAP[id].blocked(), /downloaded voice is in use. You choose those by hand/); assert.deepEqual(MAP.voice.names(), []); assert.ok(voice.deviceInUse()); voice.stopDevice(); assert.equal(MAP.natural_voice.blocked(), '');
 }));
 test('hushing while a long text is still being cut stops the cutting', async () => {
   const s = speaker(() => null); let cut; const was = host.voices; host.voices = (op, ...a) => (op === 'parts' ? new Promise((r) => { cut = () => r({ error: 'stopped' }); }) : was(op, ...a)); voice.speak(REPLY); await settle(); voice.hush(); assert.ok(s.ops.includes('stop')); cut(); await settle(); assert.deepEqual(windows, []); assert.deepEqual(s.said, []);
