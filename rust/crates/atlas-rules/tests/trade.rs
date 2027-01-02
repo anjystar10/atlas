@@ -147,6 +147,10 @@ fn absurd_numbers_match_every_case() {
     for c in cases(&fx, "days") {
         r.eq(&format!("day {c}"), &c["out"], &t::roll_day(&c["state"], "d", &c["equity"]));
     }
+    for c in cases(&fx, "room") {
+        let got = t::room(&c["open"], &c["going"], c["symbol"].as_str().unwrap(), c["most"].as_f64().unwrap());
+        r.eq(&format!("room {c}"), &c["out"], &json!(got));
+    }
     for c in cases(&fx, "sendable") {
         r.eq(&format!("sendable {}", c["o"]), &c["out"], &json!(t::sendable(&c["o"])));
     }

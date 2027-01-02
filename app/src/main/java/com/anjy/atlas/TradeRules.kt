@@ -125,6 +125,17 @@ object TradeRules {
         return rest.isEmpty() || rest in QUOTES || MONTH.matches(rest)
     }
 
+    /**
+     * Is there room for an order in [symbol], counting the orders sent since his positions were read? Each of those may be a position by now (LIVE-R3).
+     * [open]: the symbols he holds; [going]: those of the orders; [most]: how many positions the account allows. None on their way: check() has already asked.
+     */
+    fun room(open: List<String>, going: List<String>, symbol: String, most: Int): Boolean =
+        RustCore.rule("trade.room", RustCore.args("open" to JSONArray(open), "going" to JSONArray(going), "symbol" to symbol, "most" to most), { RustCore.bool(it) }) { roomKt(open, going, symbol, most) }
+    internal fun roomKt(open: List<String>, going: List<String>, symbol: String, most: Int): Boolean {
+        val more = going.distinct().filter { it !in open }
+        return more.isEmpty() || symbol in open || symbol in more || open.size + more.size < most
+    }
+
     fun inHours(h: Hours?, minuteOfDay: Int, isoDay: Int): Boolean {
         if (h == null) return true
         if (h.days.isNotEmpty() && isoDay !in h.days) return false
@@ -224,7 +235,7 @@ object TradeRules {
      * plan:    the user's confirmed plan for this account, or null
      */
     fun check(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict =
-        settle(order, account, state, plan, checkRust(order, inst, market, account, state, plan), checkKt(order, inst, market, account, state, plan))
+        settle(order, inst, market, account, state, plan, checkRust(order, inst, market, account, state, plan), checkKt(order, inst, market, account, state, plan))
 
     /** Rust's answer alone; null when it has none that can be read. */
     internal fun checkRust(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict? =
@@ -234,13 +245,13 @@ object TradeRules {
     /**
      * The answer that holds (PC-R9): both copies are asked every time and the stricter one wins, as on the PC (desktop/traderules.js). When they say the
      * same, that is it, with no question more. Then, whoever gave it, a yes is looked at once more by [asAsked] and [covered], which
-     * need neither copy and stay when the Kotlin one goes.
+     * need neither copy and stay when the Kotlin one goes: they look at the size and the prices themselves (PC-R14).
      */
-    internal fun settle(order: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?, rust: Verdict?, own: Verdict): Verdict {
+    internal fun settle(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?, rust: Verdict?, own: Verdict): Verdict {
         val v = if (rust == null) own else stricter(rust, own)
         if (!v.ok) return v
-        if (!asAsked(order, v.order)) { RustCore.differs("trade.check", "the order isn't the one that was asked for"); return Verdict(false, listOf(Reason("differ", DIFFER))) }
-        if (account.optString("mode") == "live" && !v.needsApproval && !covered(v, account, state, plan)) { RustCore.differs("trade.check", "LIVE without a question or a cover"); return v.asking() }
+        if (!asAsked(order, v.order, inst, market)) { RustCore.differs("trade.check", "the order isn't the one that was asked for"); return Verdict(false, listOf(Reason("differ", DIFFER))) }
+        if (account.optString("mode") == "live" && !v.needsApproval && !covered(v, inst, market, account, state, plan)) { RustCore.differs("trade.check", "LIVE without a question or a cover"); return v.asking() }
         return v
     }
 
@@ -260,6 +271,8 @@ object TradeRules {
             else -> return rust
         }
         RustCore.differs("trade.check", "the two copies didn't agree on $what")
+        // closing: refusing would leave him in the position, so he is asked, with the app's own order (PC-R12)
+        if (own.ok && own.order?.optBoolean("closing") == true) return own.asking(rust.coveredByPlan)
         return when (what) {
             "yes or no" -> if (!own.ok) own else rust.takeIf { it.reasons.any { r -> r.text.isNotBlank() } } ?: Verdict(false, listOf(Reason("differ", DIFFER)))
             "the order" -> Verdict(false, listOf(Reason("differ", DIFFER)))
@@ -271,19 +284,33 @@ object TradeRules {
     private fun sameOrder(a: JSONObject?, b: JSONObject?) = a != null && b != null && (a.keys().asSequence() + b.keys().asSequence()).all { word(a, it) == word(b, it) }
 
     /** Is [o], about to be sent, what was asked for: this symbol, this side, closing or not, and no price he gave is lost? */
-    private fun asAsked(asked: JSONObject, o: JSONObject?): Boolean {
-        fun kept(k: String, to: String = k) = !given(asked.opt(k)) || given(o?.opt(to))
-        return o != null && o.optString("symbol") == asked.optString("symbol").uppercase() && o.optString("side") == asked.optString("side").lowercase() &&
+    private fun asAsked(asked: JSONObject, o: JSONObject?, inst: JSONObject, market: JSONObject): Boolean {
+        if (o == null) return false
+        // each price he gave, within a step of it; and never more than he asked for
+        val step = numberOf(inst, "tickSize")
+        fun kept(k: String, to: String = k) = !given(asked.opt(k)) || abs(numberOf(o, to) - numberOf(asked, k)) <= step * (1 + 1e-9)
+        val size = when {
+            given(asked.opt("qty")) -> numberOf(o, "qty") <= numberOf(asked, "qty") * (1 + 1e-8)
+            given(asked.opt("notional")) -> worth(o, inst, market).first <= numberOf(asked, "notional") * (1 + 1e-8)
+            else -> false
+        }
+        return size && o.optString("symbol") == asked.optString("symbol").uppercase() && o.optString("side") == asked.optString("side").lowercase() &&
             o.optBoolean("closing") == asked.optBoolean("closing") && kept("limit", "price") && kept("stop") && kept("stopLoss") && kept("takeProfit") &&
             (!given(asked.opt("limit")) || o.optString("type") == "limit") && (!given(asked.opt("stop")) || o.optString("type") == "stop")
     }
     /** Does the cover it names exist, for this account, switched on by him and not over or used up? What can't be read never covers. */
-    private fun covered(v: Verdict, account: JSONObject, state: JSONObject, plan: JSONObject?): Boolean {
-        fun his(c: JSONObject?) = c != null && c.optString("accountId") == account.optString("id")
-        val now = numberOf(state, "now"); val limits = state.optJSONObject("standing")
-        val byPlan = v.coveredByPlan && his(plan) && plan!!.optBoolean("confirmed") && (if (given(plan.opt("used"))) numberOf(plan, "used") else 0.0).let { it >= 0 && it < limitOf(plan, "maxOrders") } &&
-            (!given(plan.opt("expiresAt")) || numberOf(plan, "expiresAt") == 0.0 || !given(state.opt("now")) || now <= numberOf(plan, "expiresAt"))
-        return byPlan || (v.coveredByLimits && his(limits) && limits!!.optBoolean("enabled") && numberOf(limits, "expiresAt") > 0 && now <= numberOf(limits, "expiresAt"))
+    internal fun covered(v: Verdict, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Boolean {
+        val o = v.order ?: return false; val futures = inst.optBoolean("futures"); val (usd, worst) = worth(o, inst, market)
+        return (v.coveredByPlan && planCovers(plan, account, o, usd, futures, state)) || (v.coveredByLimits && standingCovers(state.optJSONObject("standing"), account, o, usd, worst, futures, state))
+    }
+    /** What an order is worth, by the dearest price it can have (a buy limit: by its limit), and what it can lose at worst (null: no cap). Worked out from the order itself. */
+    private fun worth(o: JSONObject, inst: JSONObject, market: JSONObject): Pair<Double, Double?> {
+        val buy = o.optString("side") == "buy"; val type = o.optString("type"); val futures = inst.optBoolean("futures")
+        val first = market.opt(if (buy) "ask" else "bid")
+        val ref = (when (type) { "limit" -> numberOf(o, "price"); "stop" -> numberOf(o, "stop"); else -> if (given(first) && numberOf(first) != 0.0) numberOf(first) else numberOf(market, "last") }).let { if (usable(it)) it else Double.NaN }
+        val at = if (ref.isNaN() || (type == "limit" && buy)) ref else (listOf("bid", "ask", "last").map { numberOf(market, it) }.filter { usable(it) } + ref).max()
+        val each = numberOf(o, "qty") * (if (given(inst.opt("pointValue"))) positive(inst.opt("pointValue")) ?: Double.NaN else 1.0); val usd = each * at
+        return usd to if (given(o.opt("stopLoss"))) abs(ref - numberOf(o, "stopLoss")) * each else if (!futures && buy) usd else null
     }
 
     /** The core's answer (traderules.js's shape) as a Verdict. */
@@ -531,10 +558,19 @@ object TradeRules {
         return JSONObject().put("killed", killed).put("stop", stop).put("updatedAt", if (killed) k else maxOf(k, r))
     }
     /** The stop to take in from the other device's record ([rec]), or null: only a stop that is still on there and is new here. */
-    fun stopFromOther(state: JSONObject, rec: JSONObject?): String? =
-        RustCore.rule("trade.stop", RustCore.args("state" to state, "rec" to rec), { JSONObject(it).let { o -> if (o.isNull("fromOther")) null else o.getString("fromOther") } }) {
-            stopFromOtherKt(state, rec)
-        }
+    fun stopFromOther(state: JSONObject, rec: JSONObject?): String? {
+        if (rec == null) return null
+        val own = stopFromOtherKt(state, rec)
+        // Rust's answer: a stop, "" for none, or null when it has none that can be read (then Kotlin's holds)
+        val rust = RustCore.rule<String?>("trade.stop", RustCore.args("state" to state, "rec" to rec), { JSONObject(it).let { o ->
+            when (val stop = o.opt("fromOther")) { is String -> stop; JSONObject.NULL -> ""; else -> UNSAID } } }) { null }
+        if (rust == null || rust == (own ?: "")) return own
+        RustCore.differs("trade.stop", "the two copies didn't agree on a stop from the other device")
+        // a stop either copy sees is taken, and an answer without its field counts as one: a stop too many costs him one tap (PC-R13)
+        if (rust != UNSAID) return own ?: rust
+        return own ?: if (rec.opt("killed") == true) (rec.opt("stop") as? String)?.trim()?.take(100)?.ifEmpty { null } ?: "unnamed" else null
+    }
+    private const val UNSAID = "\u0000"
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
     internal fun stopFromOtherKt(state: JSONObject, rec: JSONObject?): String? {
         if (rec == null || rec.opt("killed") != true) return null

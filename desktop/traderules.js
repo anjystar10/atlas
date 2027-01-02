@@ -338,6 +338,11 @@ function planCovers(plan, account, o, estUsd, futures, state) {
   return futures ? Number(o.qty) <= limitOf(plan.maxContracts) : estUsd <= limitOf(plan.maxOrderUsd) + 1e-9;
 }
 
+/** Does the cover an order goes by (v: check()'s answer) still hold, by his plan and his limits as they are at this moment? Asked again as it is counted (PC-R11). */
+function stillCovers(v, account, state, futures, plan, standing) {
+  return (v.coveredByPlan === true && planCovers(plan, account, v.order, v.estUsd, futures, state)) || (v.coveredByLimits === true && standingCovers(standing, account, v.order, v.estUsd, v.worstCaseUsd, futures, state));
+}
+
 /** An amount he decides on: one that is there but under a cent never reads "$0.00". */
 const shown = (x) => (x > 0 && x < 0.005 ? 'less than $0.01' : money(x));
 function summary(account, o, estUsd, worst, futures) {
@@ -412,6 +417,15 @@ function heldMatch(asked, held) {
   return fits.length === 1 ? { at: fits[0] } : fits.length ? { many: fits.map((i) => String(list[i].symbol)) } : { none: true };
 }
 
+/**
+ * Is there room for an order in [symbol], counting the orders sent since his positions were read? Each of those may be a position by now (LIVE-R3).
+ * open: the symbols he holds; going: those of the orders; most: how many positions the account allows. None on their way: check() has already asked.
+ */
+function room(open, going, symbol, most) {
+  const held = Array.isArray(open) ? open : [], more = [...new Set(Array.isArray(going) ? going : [])].filter((s) => !held.includes(s));
+  return !more.length || held.includes(symbol) || more.includes(symbol) || held.length + more.length < most;
+}
+
 // ---------------------------------------------------------------- orders that guard an open position
 /**
  * Whether an open order guards an open futures position: in the same contract, on the other side of it (its stop loss or
@@ -454,12 +468,14 @@ const instOf = (i) => (i && Number.isNaN(i.pointValue) ? { ...i, pointValue: 'un
 /**
  * Two answers about one order that aren't the same. Only asked when something in them differs or is missing, whatever it is, so there is no list of fields to
  * keep complete: the order is refused, or he is asked. Never "it may go".
- * - A yes needs both, and the very same order in both. Anything else sends nothing.
+ * - A yes needs both, and the very same order in both. Anything else sends nothing, unless it closes a position: then he is asked.
  * - Both yes, but anything at all differs (what covers it, whether he's asked, its value, its words, a field left out or a new one): he is asked.
  * - It counts against his plan if either copy says the plan covers it, so a plan never covers more orders than he approved.
  */
 const stricterCheck = (r, own) => {
   if (own.ok !== true) return own;
+  // closing: refusing would leave him in the position, so he is asked, with the app's own order (PC-R12)
+  if (own.order.closing) return { ...own, needsApproval: true, coveredByPlan: own.coveredByPlan === true || !!(r && r.coveredByPlan === true), coveredByLimits: own.coveredByLimits === true && !!(r && r.coveredByLimits === true), summary: own.summary + ASKED };
   const x = r && typeof r === 'object' ? r : {}, why = x.ok === false && Array.isArray(x.reasons) ? x.reasons.filter((q) => q && typeof q.code === 'string' && typeof q.text === 'string' && q.text) : [];
   if (why.length) return { ok: false, reasons: why };
   if (x.ok !== true || !same(x.order, own.order)) return { ok: false, reasons: [{ code: 'differ', text: DIFFER }] };
@@ -477,7 +493,8 @@ const planOfR = (args, account, now) => strict('trade.plan', () => noNaN({ args:
 const planTextR = (p, label, now) => strict('trade.planText', () => noNaN({ plan: p, label: String(label), now }), () => planText(p, label, now), (_r, own) => own);
 const rollDayR = (state, day, equity) => strict('trade.rollDay', () => noNaN({ state, day, equity }), () => rollDay(state, day, equity),
   (r, own) => ({ ...own, dayStartEquity: own.dayStartEquity == null || r.dayStartEquity == null ? null : Math.max(own.dayStartEquity, r.dayStartEquity), ordersToday: Math.max(Number(own.ordersToday) || 0, Number(r.ordersToday) || 0) }));
-const heldMatchR = (asked, held) => strict('trade.held', () => ({ asked: asked == null ? null : String(asked), held: (Array.isArray(held) ? held : []).map((p) => ({ symbol: p.symbol, contractId: p.contractId })) }), () => heldMatch(asked, held), () => ({ none: true }));
+const heldMatchR = (asked, held) => strict('trade.held', () => ({ asked: asked == null ? null : String(asked), held: (Array.isArray(held) ? held : []).map((p) => ({ symbol: p.symbol, contractId: p.contractId })) }), () => heldMatch(asked, held), () => ({ unsure: true }));   // never "none": what he means may well be open (LIVE-R5)
+const roomR = (open, going, symbol, most) => strict('trade.room', () => noNaN({ open, going, symbol: String(symbol), most }), () => room(open, going, symbol, most), () => false);
 const positionsOf = (ps) => noNaN((Array.isArray(ps) ? ps : []).map((p) => p && { symbol: p.symbol, size: p.size, type: p.type, contractId: p.contractId }));
 const orderOf = (o) => (o ? { symbol: o.symbol, side: o.side } : null);
 /** An order that may protect a position is kept: 'yes' over 'unsure' over 'no'. */
@@ -491,4 +508,4 @@ const stopFromOtherR = (state, rec) => strict('trade.stop', () => stops(state, r
 /** (the list that surely holds this stop) */
 const addStopR = (stopsHad, id) => strict('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id), (_r, own) => own);
 
-module.exports = { given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, summary, bybitPayload, money: moneyR };
+module.exports = { given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, room: roomR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, stillCovers, summary, bybitPayload, money: moneyR };

@@ -61,29 +61,46 @@ function createTrading(deps) {
    * Before an order goes out: it's counted, on disk, against today's trades and its plan. Throws, with nothing sent, when it
    * can't be. Returns how to take that back (for an order that certainly didn't go through). (R13-R7)
    */
-  function reserve(a, byPlan) {
-    const s = store.get(), day = local().day, cur = (s.days || {})[a.id] || {};
+  function reserve(a, byPlan, sure, symbol, assessed) {
+    const s = store.get(), day = local().day, cur = (s.days || {})[a.id] || {}, plan = keyOf((s.plans || {})[a.id]);
     // the stop switch, or another order, may have come in while the broker was answering
-    still(a);
+    still(a); sure();
     if (cur.day === day && (cur.ordersToday || 0) >= R.limitsFor(a).maxOrdersPerDay) throw new BrokerError("Today's number of trades is used up. Nothing was sent.", 'orders');
+    // orders sent since his positions were read may be positions by now: two at once never pass the most he allows (LIVE-R3)
+    const mine = (going.get(a.id) || []).filter((g) => now() - g.at < 600e3), most = R.limitsFor(a).maxOpenPositions;
+    if (!R.room(assessed.state.openSymbols, mine.filter((g) => !g.done || g.done > assessed.since).map((g) => g.symbol), symbol, most)) throw new BrokerError(`With the orders sent a moment ago there may already be ${most} open positions, the most this account allows. Nothing was sent.`, 'orders');
     const add = (n) => {
       const x = store.get(), d = R.rollDay((x.days || {})[a.id] || {}, day, null), p = (x.plans || {})[a.id];
       const next = { ...x, days: { ...(x.days || {}), [a.id]: { ...d, ordersToday: Math.max(0, (d.ordersToday || 0) + n) } } };
-      if (byPlan && p) next.plans = { ...x.plans, [a.id]: { ...p, used: Math.max(0, (p.used || 0) + n) } };
+      if (byPlan && p && keyOf(p) === plan) next.plans = { ...x.plans, [a.id]: { ...p, used: Math.max(0, (p.used || 0) + n) } };
       return next;
     };
     store.set(add(1));
-    return () => { if (((store.get().days || {})[a.id] || {}).day === day) { try { store.set(add(-1)); } catch {} } };   // can't be saved: it stays counted
+    const g = { symbol, at: now(), done: 0 }; going.set(a.id, [...mine, g]);
+    return { sent: () => { g.done = ++turn; }, back: () => { going.set(a.id, going.get(a.id).filter((x) => x !== g)); if (((store.get().days || {})[a.id] || {}).day === day) { try { store.set(add(-1)); } catch {} } } };   // can't be saved: it stays counted
   }
   /** Saves a count of what was already sent. It must never fail the order's answer: that would read as "not sent". */
   function count(s) { if (store.count) return store.count(s); store.set(s); return true; }
   function planFor(a) { const p = (store.get().plans || {})[a.id]; return p && (!p.expiresAt || p.expiresAt > now()) ? p : null; }
-  function usePlan(a) { const s = store.get(); const plans = { ...(s.plans || {}) }; if (plans[a.id]) plans[a.id] = { ...plans[a.id], used: (plans[a.id].used || 0) + 1 }; return count({ ...s, plans }); }
+  /** Which plan this is: a count goes to, and comes back from, the very plan he confirmed, never the one he made after it (LIVE-R4). */
+  const keyOf = (p) => (p ? [p.id, p.confirmedAt, p.expiresAt].join(' ') : '');
+  /**
+   * A close takes its place in the plan before it goes out, so two never share the last one (LIVE-R2): in memory, as closing never waits for the disk.
+   * keep(): saved, now that it was sent. back(): it certainly didn't go through.
+   */
+  function takePlace(a) {
+    const key = keyOf((store.get().plans || {})[a.id]);
+    const add = (n) => { const s = store.get(), p = (s.plans || {})[a.id]; return p && keyOf(p) === key ? { ...s, plans: { ...s.plans, [a.id]: { ...p, used: Math.max(0, (p.used || 0) + n) } } } : s; };
+    try { if (store.hold) store.hold(add(1)); else store.set(add(1)); } catch {}   // (never keeps him in a position)
+    return { keep: () => count(store.get()), back: () => { count(add(-1)); } };
+  }
+  /** Orders on their way, or sent a moment ago, by account; turn: what came before what. */
+  const going = new Map(); let turn = 0;
 
   // ---------------------------------------------------------------- the check, with fresh numbers
 
   async function assess(a, order) {
-    const b = broker(a);
+    const b = broker(a), since = ++turn;
     const inst = await b.inst(order.symbol);
     // closing needs neither a price nor the account's numbers: without them its value isn't shown, and a LIVE one asks (R26-R5)
     const closing = !!order.closing, orNone = (none) => (e) => { if (!closing) throw e; return none; };
@@ -94,17 +111,25 @@ function createTrading(deps) {
     const state = { killed: !!store.get().killed, day: d.day, dayStartEquity: d.dayStartEquity, equity: acct.equity, ordersToday: d.ordersToday || 0,
       openSymbols: (acct.positions || []).map((p) => p.symbol), minuteOfDay: t.minuteOfDay, isoDay: t.isoDay, now: now(), standing: (store.get().standing || {})[a.id] || null };
     const v = R.check({ ...order, symbol: inst.symbol }, inst, market, a, state, planFor(a));
-    return { v, inst, market, acct, b };
+    return { v, inst, market, acct, b, state, since };
   }
 
-  async function send(a, verdict, assessed, args) {
+  /** [yes]: he approved this very order (its ticket was just taken). */
+  async function send(a, verdict, assessed, yes) {
+    // LIVE without a question: does the cover still hold, by the settings as they are at this very moment? (PC-R11)
+    const sure = () => {
+      if (a.mode !== 'live' || yes || R.stillCovers(verdict, a, { ...assessed.state, now: now() }, !!assessed.inst.futures, planFor(a), (store.get().standing || {})[a.id] || null)) return;
+      throw new BrokerError('What you had approved for this was used up or changed meanwhile, so nothing was sent.', 'cover');
+    };
     // the one place an order leaves Atlas
     // the price it fills at: a stop entry fills at its stop, so its brackets are measured from there (as check() measured the risk)
     const o = { ...verdict.order, refPrice: verdict.order.type === 'limit' ? verdict.order.price : verdict.order.type === 'stop' ? verdict.order.stop : R.numberOf(assessed.market[verdict.order.side === 'buy' ? 'ask' : 'bid'] || assessed.market.last) };
     const tag = 'atlas-' + now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
     if (!R.sendable(o)) throw new BrokerError(`A number in this order can't be right, so nothing was sent.${o.closing ? " The position is still open: close it in your broker's own app if you need to." : ''}`, 'refused');
     // closing only lowers risk, so it never waits for the disk; it doesn't count as a trade
-    const takeBack = o.closing ? null : reserve(a, verdict.coveredByPlan);
+    if (o.closing) sure();
+    const place = o.closing && verdict.coveredByPlan ? takePlace(a) : null;
+    const order = o.closing ? null : reserve(a, verdict.coveredByPlan, sure, o.symbol, assessed);
     let res;
     try {
       if (o.closing && o.closeContract && assessed.b.closeContract) { await assessed.b.closeContract(o.closeContract); res = { id: 'close', tag }; }
@@ -113,16 +138,17 @@ function createTrading(deps) {
       // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
       // closed) and reported as unknown, so it is checked rather than sent a second time.
       if (!(e instanceof BrokerError && (e.code === 'network' || e.code === 'bad_reply'))) {
-        if (takeBack && e instanceof BrokerError && REFUSED.has(e.code)) takeBack();   // it certainly didn't go through; anything else stays counted
+        if (e instanceof BrokerError && REFUSED.has(e.code)) { if (order) order.back(); if (place) place.back(); }   // it certainly didn't go through; anything else stays counted
+        else { if (order) order.sent(); if (place) place.keep(); }
         throw e;
       }
-      if (o.closing && verdict.coveredByPlan) usePlan(a);
+      if (order) order.sent(); if (place) place.keep();
       audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'unknown', orderId: tag, note: e.message });
       if (a.mode === 'live') notify(`${label(a)}: order may have gone through`, verdict.summary);
       return `Not sure it went through: ${e.message} The order was sent, so it may have been placed. ${verdict.summary}\nDon't send it again: check trade_account (open orders and positions) first.${a.mode === 'live' ? ' This was a LIVE order with real money.' : ''}`;
     }
-    let saved = true;
-    if (o.closing && verdict.coveredByPlan) saved = usePlan(a);
+    if (order) order.sent();
+    const saved = place ? place.keep() : true;
     audit({ at: now(), account: a.name, mode: a.mode, action: o.closing ? 'close' : 'order', symbol: o.symbol, side: o.side, qty: o.qty, type: o.type, price: o.price || '', stopLoss: o.stopLoss || '', takeProfit: o.takeProfit || '', result: 'sent', orderId: res.id, note: (res.notes || []).join('; ') || (verdict.needsApproval ? '' : verdict.coveredByPlan ? 'inside the confirmed plan' : verdict.coveredByLimits ? 'inside your pre-approved LIVE limits' : '') });
     if (a.mode === 'live') notify(`${label(a)}: order sent`, verdict.summary);
     return `Sent. ${verdict.summary}\nOrder id: ${res.id}${res.notes && res.notes.length ? '\n' + res.notes.join('\n') : ''}\n${a.mode === 'live' ? 'This was a LIVE order with real money.' : 'PAPER: no real money.'} Check fills with trade_account.${saved ? '' : "\nToday's count couldn't be saved, so it only holds until Atlas closes."}`;
@@ -151,12 +177,17 @@ function createTrading(deps) {
   /** The account an approval was made for (never whatever the model names now). */
   function ticketAccount(t) { const a = accounts().find((x) => x.id === t.accountId); if (!a) throw new BrokerError('That account was removed.', 'which'); return a; }
 
+  /** Sends it without a question; if the cover it went by is gone by now, nothing was sent and he is asked. */
+  async function sendOr(ask, a, as) {
+    try { return { out: await send(a, as.v, as, false) }; } catch (e) { if (e instanceof BrokerError && e.code === 'cover') return ask(); throw e; }
+  }
+
   async function order(args, opts) {
     if (opts.ticket) {
       const t = takeTicket(opts.ticket, 'order'); const a = ticketAccount(t);
       const fresh = await assess(a, t.payload);   // fresh numbers: the stop switch, today's loss and limits still decide
       if (!fresh.v.ok) return refused(a, t.payload, fresh.v);
-      return { out: await send(a, fresh.v, fresh, args) };
+      return { out: await send(a, fresh.v, fresh, true) };
     }
     const a = pick(args.account);
     const { order, error } = R.askedOrder(args);
@@ -164,12 +195,12 @@ function createTrading(deps) {
     const as = await assess(a, order);
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };   // nothing to ask; the real run checks again
     if (!as.v.ok) return refused(a, order, as.v);
-    if (as.v.needsApproval) {
+    const ask = () => {
       const frozen = { ...as.v.order, qty: as.v.order.qty, notional: undefined, limit: as.v.order.price, stop: as.v.order.stop };
       const ticket = ticketFor('order', a, frozen, as.v.summary);
       return { need: as.v.summary, ticket, title: a.mode === 'live' ? 'Place This LIVE Order?' : 'Place This PAPER Order?', button: 'Place Order' };
-    }
-    return { out: await send(a, as.v, as, args) };
+    };
+    return as.v.needsApproval ? ask() : sendOr(ask, a, as);
   }
 
   async function close(args, opts) {
@@ -178,7 +209,7 @@ function createTrading(deps) {
       const fresh = await assess(a, t.payload);
       if (!fresh.v.ok) return refused(a, t.payload, fresh.v);
       fresh.v.order.closeContract = t.payload.closeContract;
-      return { out: await send(a, fresh.v, fresh, args) };
+      return { out: await send(a, fresh.v, fresh, true) };
     }
     const a = pick(args.account), odd = R.unknownArgs('trade_close', args) || (typeof args.symbol === 'string' && args.symbol.trim() ? null : 'Nothing was sent: say which symbol to close.');
     if (odd) return { out: `Error: ${odd}${STILL_OPEN}` };
@@ -187,6 +218,7 @@ function createTrading(deps) {
     if (!co.closing && opts.prepare) return { ok: true };
     if (!co.closing) {
       const name = String(args.symbol).trim().toUpperCase();
+      if (co.unsure) return { out: `${label(a)}: Atlas couldn't tell which position ${name} is, so nothing was closed. It may still be open: say its full name, or close it in your broker's own app.` };
       if (co.many) return { out: `${label(a)}: which one do you mean, ${co.many.join(' or ')}? Nothing was closed. Say its full name.` };
       return { out: `${label(a)}: there's no open position in ${name}. ${co.held.length ? `Open: ${co.held.join(', ')}.` : 'Nothing is open.'}` };
     }
@@ -194,8 +226,8 @@ function createTrading(deps) {
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };
     if (!as.v.ok) return refused(a, co, as.v);
     as.v.order.closeContract = co.closeContract;
-    if (as.v.needsApproval) return { need: as.v.summary, ticket: ticketFor('close', a, { ...co }, as.v.summary), title: a.mode === 'live' ? 'Close This LIVE Position?' : 'Close This PAPER Position?', button: 'Close It' };
-    return { out: await send(a, as.v, as, args) };
+    const ask = () => ({ need: as.v.summary, ticket: ticketFor('close', a, { ...co }, as.v.summary), title: a.mode === 'live' ? 'Close This LIVE Position?' : 'Close This PAPER Position?', button: 'Close It' });
+    return as.v.needsApproval ? ask() : sendOr(ask, a, as);
   }
 
   async function plan(args, opts) {

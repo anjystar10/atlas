@@ -19,7 +19,7 @@ So for these rules Rust can make Atlas refuse or ask more, never less than the J
 
 | File | Rule | When the two differ |
 |---|---|---|
-| `desktop/traderules.js` | `check` | either no is a no, and a different or unreadable order means nothing is sent. Both yes, but **anything at all** differs, is missing or is new (what covers it, its value, its words): he is asked. It counts against his plan if either says the plan covers it. There is no list of fields to keep up to date (PC-R1) |
+| `desktop/traderules.js` | `check` | either no is a no, and a different or unreadable order means nothing is sent. Both yes, but **anything at all** differs, is missing or is new (what covers it, its value, its words): he is asked. If it closes a position he is asked in every case, with the JavaScript's order, so that he is never left in it (PC-R12). It counts against his plan if either says the plan covers it. There is no list of fields to keep up to date (PC-R1) |
 | | `askedOrder`, `planOf` | an error if either has one, otherwise an error that says so |
 | | `floorTo`, `roundTo` | no number, which the check refuses |
 | | `symbolAllowed`, `inHours` | no |
@@ -27,7 +27,8 @@ So for these rules Rust can make Atlas refuse or ask more, never less than the J
 | | `guardOf`, `protectsPosition` | the order is left alone: yes, then unsure, then no |
 | | `stopIdOf`, `stopRecord`, `stopFromOther` | a stop either one sees counts |
 | | `rollDay` | the higher starting equity (the larger loss) and the higher number of orders; no number if either has none |
-| | `heldMatch` | none is matched |
+| | `heldMatch` | "couldn't tell which position he means; it may still be open", never "none" (LIVE-R5) |
+| | `room`: one more position, counting the orders still on their way | no |
 | `renderer/crew.js` | `consent`, `userSaid`, `refused` | yes only if both; a no from either is a no |
 | | `allows`, `moneyAllowed`, `dryRunSkips` | not allowed; skipped |
 | | `budgetCheck`, `cleanBudget`, `agentSlice` | the smaller budget; for `budgetCheck` and `agentSlice`, what isn't a number above 0 leaves the JavaScript's |
@@ -64,12 +65,22 @@ as "unreadable", as on the phone (`Trading.kt`), and `tradenumbers.test.mjs` put
 `rust/crates/atlas-rules/src/yes.rs`), and `test/yes.test.mjs` runs them without Rust, with a broken one and with nonsense. Every further rule written in Rust first is asked this way too
 if it allows something.
 
-## The phone has no such combination
+## Orders on the phone, and at the moment of sending
 
-On the phone nothing is combined: `RustCore.rule` takes Rust's answer whole, or Kotlin's whole. An order's answer without its yes or no, its order, its words, whether he is asked or what
-covers it throws in `TradeRules.verdictOf`, and the whole Kotlin check runs, so two half-covers can't meet as in PC-R1. What is left: a *readable* wrong yes from Rust is taken at its word there.
-LIVE with no cover and no question would go (nothing checks that the three belong together), and so would an order that lost its stop loss on the way. Rust's own code can't say the first
-(`trade.rs`: it asks when neither covers), and every case it was asked matched, but on the phone Rust is trusted where the PC asks both.
+**The phone** asks both copies for the check before an order too, and the stricter holds (`TradeRules.settle`, PC-R9). Then a yes is looked at once more by itself, whoever gave it: what was asked for, never more of it, each price
+within a step (PC-R14), and LIVE only inside a plan or limits that exist and are valid, worked out from the order itself. A stop from the other device holds if either copy sees it; an answer without its field is a stop (PC-R13).
+For everything else the phone takes Rust's answer whole, or Kotlin's whole.
+
+**On both devices** the cover is asked about again in the moment the order is counted, by the settings as they are then (`tradecore.js` and `Trading.kt`, `send`; PC-R11). If another order took the plan's last place, or he turned his
+limits off, nothing is sent and he is asked.
+
+**Two at once, on both devices** (`send`, `reserve`, `takePlace`):
+
+- A close takes its place in the plan before it goes out, in memory, so two never share the last one; a refused one gives it back (LIVE-R2).
+- Orders sent since his positions were read count as positions, by a rule of Rust's (`trade.room`), so two at once never pass the most he allows (LIVE-R3). A market order that the broker took but doesn't show as a position yet isn't seen by an order that begins after its answer.
+- A refused order gives its place back only to the plan it was counted against, not to one he confirmed meanwhile (LIVE-R4).
+
+The unit tests put a pretended Rust in by a class of the same name in their own folder (`RustStandIn`). The app has no way to (PC-R10). "Only in debug builds" would not have been enough: **the APK he installs is a debug build**.
 
 ## Proof
 
@@ -82,7 +93,7 @@ LIVE with no cover and no question would go (nothing checks that the three belon
 - `desktop/scripts/check-rules.ps1`: the packed app itself, main process and page, and the same app once its installer has put it on a PC: Rust must have answered every case. Two
   workflows run it: `desktop.yml` before it publishes, so a failure publishes nothing, and `pc-rules.yml`, which also takes the part away and breaks it, and the check must notice (PC-R4).
   The installer is run again only after the one known crash with nothing installed, and the summary says how many tries it took (PC-R7).
-- `atlas-one-pc-red` (never merge): the packed app that can't find the part. `atlas-one-pc-fix-red` (never merge): the tests of PC-R1 to PC-R4 on the code before; `atlas-one-pc-fix2-red` (never merge): those of PC-R6 to PC-R8.
+- `atlas-one-pc-red` (never merge): the packed app that can't find the part. `atlas-one-pc-fix-red` (never merge): the tests of PC-R1 to PC-R4 on the code before; `atlas-one-pc-fix2-red` (never merge): those of PC-R6 to PC-R8; `atlas-one-live2-red` (never merge): those of PC-R11 to PC-R14.
 
 Measured on GitHub's Windows machine (run 53249356070): 3.32 MB, loaded in 1 to 2 ms, about 70 microseconds an answer.
 

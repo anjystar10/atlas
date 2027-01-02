@@ -448,6 +448,19 @@
   {"state":{"day":"c","dayStartEquity":940,"ordersToday":2},"equity":0,"out":{"day":"d","dayStartEquity":null,"ordersToday":0}},
   {"state":{"day":"c","dayStartEquity":940,"ordersToday":2},"equity":930,"out":{"day":"d","dayStartEquity":930,"ordersToday":0}}
  ],
+ "room": [
+  {"open":[],"going":[],"symbol":"BTCUSDT","most":1,"out":true},
+  {"open":["ETHUSDT"],"going":[],"symbol":"BTCUSDT","most":1,"out":true},
+  {"open":[],"going":["ETHUSDT"],"symbol":"BTCUSDT","most":1,"out":false},
+  {"open":[],"going":["ETHUSDT"],"symbol":"BTCUSDT","most":2,"out":true},
+  {"open":[],"going":["BTCUSDT"],"symbol":"BTCUSDT","most":1,"out":true},
+  {"open":["ETHUSDT"],"going":["ETHUSDT"],"symbol":"BTCUSDT","most":1,"out":true},
+  {"open":["ETHUSDT"],"going":["SOLUSDT"],"symbol":"BTCUSDT","most":2,"out":false},
+  {"open":["ETHUSDT"],"going":["SOLUSDT","SOLUSDT"],"symbol":"BTCUSDT","most":3,"out":true},
+  {"open":["ETHUSDT"],"going":["SOLUSDT","XRPUSDT"],"symbol":"BTCUSDT","most":3,"out":false},
+  {"open":["BTCUSDT"],"going":["SOLUSDT","XRPUSDT"],"symbol":"BTCUSDT","most":1,"out":true},
+  {"open":["ETHUSDT","SOLUSDT"],"going":["NQZ6"],"symbol":"GCG7","most":5,"out":true}
+ ],
  "sendable": [
   {"o":{"type":"market","qty":"0.5"},"out":true},
   {"o":{"type":"market","qty":"Infinity"},"out":false},

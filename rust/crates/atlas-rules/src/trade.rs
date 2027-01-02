@@ -19,6 +19,7 @@
 use crate::js::{self, Obj, js_re};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 /// LIVE accounts' limits when the user set none.
@@ -168,6 +169,19 @@ pub fn symbol_allowed(sym: &str, entry: &str) -> bool {
     }
     let rest = &s[e.len()..];
     rest.is_empty() || QUOTES.contains(&rest) || js::test(&FUTURES_MONTH, rest)
+}
+
+/// Is there room for an order in `symbol`, counting the orders sent since his positions were read? Each of those may be a
+/// position by now (LIVE-R3). `open`: the symbols he holds; `going`: those of the orders; `most`: how many positions the
+/// account allows. None on their way: [`check`] has already asked.
+pub fn room(open: &Value, going: &Value, symbol: &str, most: f64) -> bool {
+    let held = js::arr(Some(open));
+    let more: HashSet<&str> =
+        js::arr(Some(going)).iter().filter(|s| !held.contains(s)).filter_map(Value::as_str).collect();
+    let has = held.iter().any(|s| s.as_str() == Some(symbol)) || more.contains(symbol);
+    #[allow(clippy::cast_precision_loss)] // a handful of positions
+    let all = (held.len() + more.len()) as f64;
+    more.is_empty() || has || all < most
 }
 
 /// Is local time (minute of day, ISO weekday 1–7) inside the trading hours? Windows that cross midnight work too.
