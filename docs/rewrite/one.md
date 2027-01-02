@@ -98,6 +98,8 @@ Also closed on the way: a bot's whole answer from Claude that ran out of room in
 - On Android itself (`files-on-device.yml`, Android 13 and 14) the whole conversation test, with its voice, Stop, cutting in and every kind of yes, runs
   twice as well: as he has it now, and with the AI's answers read by Rust (`ConversationOnDevice.throughRust`).
 
+- **Green on the joined code** (`bba9bb2e`, with 0.12.7 at `474f8db4`): every workflow, the new Windows app and the emulator runs included, but one: in Voice engines
+  a test voice with random noise was misheard ("Morning Apples"). That test now says the same thing every time and checks a whole sentence.
 - **Shown failing first:** branch `atlas-one-red` (never merge) is the same code joined without care: 15 tests of `SseRustTest`, 3 of `InStepTest` and one of
   `RustVoiceTest` fail, so does Rust's check on cut-off tool calls, and on the emulator 20 checks fail on the Rust way that pass on the Kotlin one. There the pretend service only
   streams, so a whole-answer call fails outright; against a real service it would only have been slow, which is the quiet loss described above.
