@@ -4,7 +4,7 @@ name: Fable tone samples
 on:
   push:
     branches: [fable-intonation]
-    paths: ['tools/fablelab/**', '.github/workflows/fable-lab.yml']
+    paths: ['tools/fablelab/versions.json', '.github/workflows/fable-lab.yml']
 
 permissions:
   contents: read

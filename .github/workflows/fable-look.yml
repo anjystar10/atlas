@@ -1,0 +1,17 @@
+name: Fable model look
+on:
+  push:
+    branches: [fable-intonation]
+    paths: ['tools/fablelab/look.py']
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node tools/fablelab/fetch.mjs voicefiles && pip install -q onnx==1.19.1
+      - run: for f in model model_quantized; do echo "== $f"; python tools/fablelab/look.py voicefiles/$f.onnx; done
