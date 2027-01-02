@@ -78,17 +78,82 @@ const UNDO_WORDS: &[&str] = &[
 const UNDO: &[&str] = &[
     "undo",
     "revert",
-    "restore",
     "put back",
     "change back",
-    "go back",
-    "turn back",
-    "switch back",
     "set back",
     "bring back",
-    "as it was",
-    "how it was",
-    "like before",
+    "set as it was",
+    "put as it was",
+    "go back how it was",
+    "change how it was",
+];
+/// After "call me": then it is about a time, a place or a thing, not a name.
+const NOT_A_NAME: &[&str] = &[
+    "tomorrow",
+    "today",
+    "tonight",
+    "later",
+    "now",
+    "soon",
+    "when",
+    "if",
+    "at",
+    "in",
+    "on",
+    "up",
+    "out",
+    "back",
+    "again",
+    "after",
+    "before",
+    "by",
+    "with",
+    "for",
+    "about",
+    "the",
+    "a",
+    "an",
+    "maybe",
+    "whatever",
+    "anything",
+    "something",
+    "not",
+    "never",
+    "no",
+    "morning",
+    "afternoon",
+    "evening",
+    "night",
+    "noon",
+    "midnight",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "week",
+    "weekend",
+    "hour",
+    "hours",
+    "minute",
+    "minutes",
+    "home",
+    "work",
+    "office",
+    "mobile",
+    "phone",
+    "cell",
+    "taxi",
+    "cab",
+    "uber",
+    "doctor",
+    "police",
+    "please",
+    "once",
+    "every",
+    "until",
 ];
 
 // ---------------------------------------------------------------------------------------------------- words
@@ -213,7 +278,7 @@ fn here(s: &Value, device: &str) -> bool {
 
 fn phrases(s: &Value) -> Vec<String> {
     let mut out = vec![text(s, "name").to_owned(), text(s, "id").replace('_', " ")];
-    out.extend(strs(&s["words"]).map(str::to_owned));
+    out.extend(strs(&s["words"]).chain(strs(&s["reverse"])).map(str::to_owned));
     out
 }
 
@@ -320,6 +385,11 @@ fn language_code(v: &str) -> bool {
     (2..=3).contains(&a.len()) && letters(a) && b.is_none_or(|b| b.len() == 2 && letters(b))
 }
 
+/// Characters that don't show, or turn the text around: a question that holds one isn't what he sees.
+fn hidden(v: &str) -> bool {
+    v.chars().any(|c| matches!(c as u32, 0x7f..=0x9f | 0xad | 0x061c | 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff))
+}
+
 /// The value as the setting takes it, or `None` when it can't be one.
 fn normal(s: &Value, value: &str, choices: &[String]) -> Option<String> {
     let blank = [' ', '\t', '\r', '\n'];
@@ -331,6 +401,7 @@ fn normal(s: &Value, value: &str, choices: &[String]) -> Option<String> {
             let v = value.trim_matches(blank);
             one_of(s, v).or_else(|| language_code(v).then(|| v.to_owned()))
         }
+        _ if hidden(value) => None,
         "text" => {
             let v: String = value.chars().map(|c| if c < ' ' { ' ' } else { c }).collect();
             let v = v.trim_matches(' ').to_owned();
@@ -338,9 +409,15 @@ fn normal(s: &Value, value: &str, choices: &[String]) -> Option<String> {
             (!v.is_empty() && v.encode_utf16().count() <= max).then_some(v)
         }
         "list" => {
-            let items: Vec<&str> =
-                value.split(['\n', ',', ';']).map(|x| x.trim_matches(blank)).filter(|x| !x.is_empty()).collect();
-            (!items.is_empty() && items.len() <= 60).then(|| items.join("\n"))
+            let mut items: Vec<&str> = Vec::new();
+            for i in value.split(['\n', ',', ';']).map(|x| x.trim_matches(blank)).filter(|x| !x.is_empty()) {
+                if !items.iter().any(|x| x.eq_ignore_ascii_case(i)) {
+                    items.push(i);
+                }
+            }
+            let short = items.iter().all(|i| i.encode_utf16().count() <= 40 && !i.chars().any(|c| c < ' '));
+            let all = items.join("\n");
+            (!items.is_empty() && items.len() <= 60 && short && all.encode_utf16().count() <= 600).then_some(all)
         }
         _ => None,
     }
@@ -354,7 +431,7 @@ fn allowed(s: &Value, choices: &[String]) -> String {
         "pick" if choices.is_empty() => "nothing to choose from right now".to_owned(),
         "pick" => choices.join(", "),
         "language" => "a language code such as en, en-GB, fr or yo, or auto".to_owned(),
-        "list" => "up to 60 words or names, with commas".to_owned(),
+        "list" => "up to 60 words or names, with commas, each up to 40 characters and all of them up to 600".to_owned(),
         _ => format!("text of up to {} characters", s["max"].as_u64().unwrap_or(40)),
     }
 }
@@ -366,7 +443,8 @@ fn says(t: &[String], phrases: &Value) -> bool {
     strs(phrases).any(|p| place_in(t, p).is_some_and(|(i, j)| fill(&t[..i]) && fill(&t[j..])))
 }
 
-/// The direction in a request, without the words of the setting's own name ("Atlas On Screen" has an "on").
+/// The direction in a request, without the words of the setting's own name ("Atlas On Screen" has an "on"). With a "not"
+/// in it, or both ways at once, there is none: "don't turn off X" must never turn X off.
 fn direction(s: &Value, t: &[String]) -> Option<&'static str> {
     let said: HashSet<String> = t.iter().cloned().collect();
     let mut name = Vec::new();
@@ -385,13 +463,24 @@ fn direction(s: &Value, t: &[String]) -> Option<&'static str> {
         }
     }
     let has = |words: &[&str]| rest.iter().any(|w| words.contains(&w.as_str()));
-    if has(&["off", "disable", "stop", "dont", "never", "no"]) {
-        Some("off")
-    } else if has(&["on", "enable", "start"]) {
-        Some("on")
-    } else {
-        None
+    if has(&["dont", "never", "no", "not"]) {
+        return None;
     }
+    match (has(&["on", "enable", "start"]), has(&["off", "disable", "stop"])) {
+        (true, false) => Some("on"),
+        (false, true) => Some("off"),
+        _ => None,
+    }
+}
+
+/// Whether he used a name that means the opposite ("silent alarms" for Alarm Sound), beside the setting's own name.
+fn reversed(s: &Value, t: &[String]) -> bool {
+    let mut rest = t.to_vec();
+    if let Some((i, j)) = place_in(t, text(s, "name")) {
+        rest.drain(i..j);
+    }
+    let said: HashSet<String> = rest.into_iter().collect();
+    strs(&s["reverse"]).any(|p| holds(&said, p) > 0)
 }
 
 /// The words of the value that are his own, or `None` when the value isn't in his words.
@@ -399,9 +488,8 @@ fn value_said(s: &Value, v: &str, text: &str, t: &[String], x: &Value) -> Option
     let said: HashSet<String> = t.iter().cloned().collect();
     let whole = |v: &str| (!unreadable(v) || text.contains(v)) && holds(&said, v) > 0;
     match self::text(s, "kind") {
-        "flag" => (direction(s, t) == Some(v)).then(|| {
-            ["on", "off", "enable", "disable", "start", "stop", "dont", "never", "no"].map(str::to_owned).to_vec()
-        }),
+        "flag" => (direction(s, t) == Some(v))
+            .then(|| ["on", "off", "enable", "disable", "start", "stop"].map(str::to_owned).to_vec()),
         "choice" | "language" => {
             let known = s["values"].as_array().into_iter().flatten().find(|y| self::text(y, "id") == v);
             let words = known.map_or_else(|| vec![v], value_phrases);
@@ -418,19 +506,11 @@ fn value_said(s: &Value, v: &str, text: &str, t: &[String], x: &Value) -> Option
                 .collect();
             (!hits.is_empty()).then(|| tokens(v))
         }
-        "text" => whole(v).then(|| tokens(v)),
-        "list" => {
-            // what is added and what is taken out must both be his words
-            let had: Vec<&str> = x["current"].as_str().unwrap_or("").split('\n').filter(|i| !i.is_empty()).collect();
-            let want: Vec<&str> = v.split('\n').collect();
-            let moved: Vec<&str> = want
-                .iter()
-                .filter(|i| !had.contains(i))
-                .chain(had.iter().filter(|i| !want.contains(i)))
-                .copied()
-                .collect();
-            (!moved.is_empty() && moved.iter().all(|i| whole(i)))
-                .then(|| moved.iter().flat_map(|i| tokens(i)).collect())
+        "text" => {
+            let name = tokens(v);
+            let passing = name.len() > 3
+                || name.iter().any(|w| NOT_A_NAME.contains(&w.as_str()) || w.bytes().any(|c| c.is_ascii_digit()));
+            (whole(v) && !passing).then_some(name)
         }
         _ => None,
     }
@@ -446,7 +526,7 @@ fn asked_for(s: &Value, v: &str, own: &str, x: &Value) -> bool {
             return false;
         }
         let odd = if self::text(s, "kind") == "text" { text.replace(v, "") } else { text.clone() };
-        if self::text(s, "kind") != "list" && unreadable(&odd) {
+        if unreadable(&odd) {
             return false;
         }
         if let Some(known) = s["says"].as_object() {
@@ -456,6 +536,9 @@ fn asked_for(s: &Value, v: &str, own: &str, x: &Value) -> bool {
             if known.iter().any(|(k, p)| k != v && says(t, p)) {
                 return false;
             }
+        }
+        if reversed(s, t) {
+            return false;
         }
         let start = strs(&s["starts"]).find_map(|p| place_in(t, p).filter(|(i, _)| fill(&t[..*i])));
         let rest = start.map_or(&t[..], |(_, j)| &t[j..]);
@@ -477,8 +560,7 @@ fn asked_for(s: &Value, v: &str, own: &str, x: &Value) -> bool {
         && all.iter().filter(|c| !is_it(c)).all(|(_, t)| !t.iter().any(|w| HOLD.contains(&w.as_str())))
 }
 
-/// The setting he wants back as it was, in the history of Atlas's own changes: whether his words ask for that and
-/// nothing else ("put it back", "change my name back").
+/// Whether his words ask to have this setting back as it was, and nothing else ("put it back", "change my name back").
 fn undo_asked(s: &Value, own: &str) -> bool {
     let all = clauses(own);
     let name: HashSet<String> = phrases(s).iter().flat_map(|p| tokens(p)).collect();
@@ -525,30 +607,89 @@ fn barred(s: &Value, device: &str) -> Option<Value> {
     (!here(s, device)).then(|| refuse(s, "elsewhere", device))
 }
 
-/// "Turn Speak Replies on", "Change Voice to Kore": what he is asked.
-fn wish(s: &Value, v: &str) -> String {
+/// Whether this value waits for his yes even when he asked for it in so many words.
+fn needs_yes(s: &Value, v: &str) -> bool {
+    let base = v.split('-').next().unwrap_or("").to_ascii_lowercase();
+    text(s, "who") == "ask"
+        || strs(&s["ask_when"]).any(|w| w == v)
+        || (s["ask_unless"].is_array() && !strs(&s["ask_unless"]).any(|w| w == base))
+}
+
+/// Its name, with the service it belongs to: "Model (Gemini)".
+fn called(s: &Value, of: &str) -> String {
     let name = text(s, "name");
-    if text(s, "kind") == "flag" { format!("Turn {name} {v}") } else { format!("Change {name} to {}", shown(s, v)) }
+    if s["of"] == true { format!("{name} ({of})") } else { name.to_owned() }
+}
+
+/// What he is asked: "Turn Speak Replies on (it is off now)", "Change Model (Gemini) from a to b". His yes is for these
+/// very words, old value and service included.
+fn wish(s: &Value, v: &str, now: Option<&str>, of: &str) -> String {
+    let name = called(s, of);
+    let named = |v: &str| if v.is_empty() { "not set".to_owned() } else { shown(s, v) };
+    if text(s, "kind") == "flag" {
+        let is = now.map_or("Atlas can't tell what it is now".to_owned(), |n| format!("it is {} now", named(n)));
+        return format!("Turn {name} {v} ({is})");
+    }
+    let from = now.map_or("a value Atlas can't read".to_owned(), named);
+    let mut out = format!("Change {name} from {from} to {}", named(v));
+    if text(s, "kind") == "list" {
+        let had: Vec<&str> = now.unwrap_or("").split('\n').filter(|i| !i.is_empty()).collect();
+        let want: Vec<&str> = v.split('\n').filter(|i| !i.is_empty()).collect();
+        let only = |a: &[&str], b: &[&str]| a.iter().filter(|i| !b.contains(i)).copied().collect::<Vec<_>>().join(", ");
+        let (adds, drops) = (only(&want, &had), only(&had, &want));
+        let part = |what: &str, l: &str| if l.is_empty() { format!("{what} nothing") } else { format!("{what} {l}") };
+        let _ = write!(out, " ({}; {})", part("adds", &adds), part("takes out", &drops));
+    }
+    out
+}
+
+/// The answer once a change is worked out: done if nothing stands in its way or he said yes to these very words.
+fn settle(x: &Value, s: &Value, v: &str, now: Option<&str>, of: &str, why: &str) -> Value {
+    let (device, place) = (text(x, "device"), where_of(s, text(x, "device")));
+    let asks = wish(s, v, now, of);
+    let yes = text(x, "yes_to");
+    let (act, why, say) = if !yes.is_empty() && yes != asks {
+        let say = format!("That isn't what they said yes to any more: it would now be “{asks}”. Nothing was changed.");
+        ("refuse", "moved", say)
+    } else if yes.is_empty() && !why.is_empty() {
+        ("ask", why, asks)
+    } else {
+        ("change", "", done(s, v, device, of))
+    };
+    let mut a = answer(act, Some(s), v, why, place, &say);
+    a["of"] = json!(of);
+    a
 }
 
 /// "Speak Replies is now on." Where this device has no page that shows it, it says so: his only way to see it is to ask.
-fn done(s: &Value, v: &str, device: &str) -> String {
+fn done(s: &Value, v: &str, device: &str, of: &str) -> String {
     let now = if v.is_empty() { "empty".to_owned() } else { shown(s, v) };
     let unseen = if where_of(s, device) == "by asking Atlas" {
         " No page here shows it, so ask me to see or change it."
     } else {
         ""
     };
-    format!("{} is now {now}.{unseen}", text(s, "name"))
+    format!("{} is now {now}.{unseen}", called(s, of))
+}
+
+/// The service a setting belongs to now, or the refusal when it belongs to one and there is none.
+fn service<'a>(s: &Value, of: &'a Value, place: &str) -> Result<&'a str, Value> {
+    let of = of.as_str().unwrap_or("");
+    if s["of"] == true && of.is_empty() {
+        let say = format!("{} belongs to a service, and none is in use now, so nothing was changed.", text(s, "name"));
+        return Err(answer("refuse", Some(s), "", "service", place, &say));
+    }
+    Ok(of)
 }
 
 /// Decides one change the AI asked for.
 ///
-/// `x`: `{device, setting, value, current, choices, said, hand, sure, approved}`. `said` is his latest message, `hand`
-/// whether his own hand wrote it (or he said it), `sure` whether it was typed or heard with a good score, `approved`
-/// that he said yes to this very change. Missing facts count against the change.
+/// `x`: `{device, setting, value, current, choices, of, said, hand, sure, yes_to}`. `said` is his latest message, `hand`
+/// whether his own hand wrote it (or he said it), `sure` whether it was typed or heard with a good score, `of` the
+/// service it belongs to now, and `yes_to` the exact question he has said yes to. Missing facts count against the change.
 ///
-/// Answers `{do, id, value, why, where, say}`, `do` being `change`, `ask`, `same`, `bad` or `refuse`.
+/// Answers `{do, id, value, why, where, say}`, `do` being `change`, `ask`, `same`, `bad` or `refuse`; `change` and `ask`
+/// also carry `of`.
 pub fn decide(x: &Value) -> Value {
     let device = text(x, "device");
     let Some(s) = resolve(text(x, "setting")) else {
@@ -564,13 +705,16 @@ pub fn decide(x: &Value) -> Value {
         let say = format!("{} can be: {}.", text(s, "name"), allowed(s, &choices));
         return answer("bad", Some(s), "", "value", place, &say);
     };
-    if x["current"].as_str() == Some(v.as_str()) {
-        let say = format!("{} is already {}.", text(s, "name"), shown(s, &v));
+    let of = match service(s, &x["of"], place) {
+        Ok(of) => of,
+        Err(no) => return no,
+    };
+    let now = x["current"].as_str();
+    if now == Some(v.as_str()) {
+        let say = format!("{} is already {}.", called(s, of), shown(s, &v));
         return answer("same", Some(s), &v, "", place, &say);
     }
-    let why = if x["approved"] == true {
-        ""
-    } else if text(s, "who") == "ask" || strs(&s["ask_when"]).any(|w| w == v) {
+    let why = if needs_yes(s, &v) {
         "choice"
     } else if x["hand"] != true {
         "hand"
@@ -581,31 +725,26 @@ pub fn decide(x: &Value) -> Value {
     } else {
         "words"
     };
-    if why.is_empty() {
-        return answer("change", Some(s), &v, "", place, &done(s, &v, device));
-    }
-    answer("ask", Some(s), &v, why, place, &wish(s, &v))
+    settle(x, s, &v, now, of, why)
 }
 
 /// Decides "put it back".
 ///
-/// `x`: `{device, setting, history, now, said, hand, sure, approved}`. `history` is Atlas's own changes, newest first:
-/// `{id, from, to}`. `now` maps ids to their values. Which one: the setting the AI named, else one his words name, else
-/// the newest. Going back to what he had needs only that he asked, unless it was changed again since.
+/// `x`: `{device, history, now, of, said, hand, sure, yes_to}`. `history` is Atlas's own changes, newest first:
+/// `{id, from, to, of}`. `now` maps ids to their values, `of` to the services they belong to. Which change: the newest,
+/// or, when his own words name settings, the newest of those. The AI has no say in it. A value that needs his yes needs
+/// it here too, and so does one that was changed again since.
 pub fn undo(x: &Value) -> Value {
     let device = text(x, "device");
     let history = x["history"].as_array().map_or(&[][..], Vec::as_slice);
     let own = own_words(text(x, "said"));
-    let said: HashSet<String> = tokens(&own).into_iter().collect();
-    let asked = text(x, "setting");
-    let entry = if asked.is_empty() {
-        let named = history.iter().find(|e| resolve(text(e, "id")).is_some_and(|s| score(s, &said) > 0));
-        named.or_else(|| history.first())
-    } else {
-        let id = resolve(asked).map_or("", |s| text(s, "id"));
-        history.iter().find(|e| !id.is_empty() && text(e, "id") == id)
-    };
-    let found = entry.and_then(|e| resolve(text(e, "id")).map(|s| (e, s)));
+    let named: Vec<&str> = ranked(&own, "")
+        .into_iter()
+        .filter(|(_, s)| matches!(text(s, "who"), "free" | "ask"))
+        .map(|(_, s)| text(s, "id"))
+        .collect();
+    let entry = history.iter().find(|e| named.is_empty() || named.contains(&text(e, "id")));
+    let found = entry.and_then(|e| resolve(text(e, "id")).filter(|s| text(s, "id") == text(e, "id")).map(|s| (e, s)));
     let Some((e, s)) = found else {
         return answer("refuse", None, "", "nothing", "", "There's no change of mine to put back.");
     };
@@ -614,12 +753,25 @@ pub fn undo(x: &Value) -> Value {
     }
     let place = where_of(s, device);
     let v = text(e, "from");
+    if matches!(text(s, "kind"), "flag" | "choice" | "language") && normal(s, v, &[]).as_deref() != Some(v) {
+        return answer("refuse", None, "", "nothing", "", "There's no change of mine to put back.");
+    }
+    let of = match service(s, &x["of"][text(s, "id")], place) {
+        Ok(of) => of,
+        Err(no) => return no,
+    };
+    if s["of"] == true && text(e, "of") != of {
+        let (name, was) = (text(s, "name"), text(e, "of"));
+        let was = if was.is_empty() { "another service" } else { was };
+        let say = format!("I changed {name} for {was}, and {of} is in use now, so there's nothing to put back there.");
+        return answer("refuse", Some(s), "", "service", place, &say);
+    }
     let now = x["now"][text(s, "id")].as_str();
     if now == Some(v) {
-        return answer("same", Some(s), v, "", place, &format!("{} is already back as it was.", text(s, "name")));
+        return answer("same", Some(s), v, "", place, &format!("{} is already back as it was.", called(s, of)));
     }
-    let why = if x["approved"] == true {
-        ""
+    let why = if needs_yes(s, v) {
+        "choice"
     } else if x["hand"] != true {
         "hand"
     } else if x["sure"] != true {
@@ -631,10 +783,7 @@ pub fn undo(x: &Value) -> Value {
     } else {
         ""
     };
-    if why.is_empty() {
-        return answer("change", Some(s), v, "", place, &done(s, v, device));
-    }
-    answer("ask", Some(s), v, why, place, &wish(s, v))
+    settle(x, s, v, now, of, why)
 }
 
 /// The settings with their values now, for the AI. `x`: `{device, now, choices, words}`; `now` maps ids to values,

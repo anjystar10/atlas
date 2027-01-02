@@ -16,20 +16,26 @@ object Self {
     private const val KEEP = 10   // how many of Atlas's own changes can be put back
 
     /** [get]: its value now. [set]: throws [AtlasError] when it can't be done here now. [names]: what there is to choose from. */
-    private class Item(val get: (Context) -> String?, val names: ((Context) -> List<String>)? = null, val set: (Context, String) -> Unit)
+    private class Item(val get: (Context) -> String?, val names: ((Context) -> List<String>)? = null,
+        /** The service it belongs to now ("" when there is none). */ val of: (Context) -> String = { "" },
+        /** Why it can't be changed here now, or null. */ val blocked: (Context) -> String? = { null },
+        /** Whether its value now is the one that was set. */ val took: (String, String) -> Boolean = { now, v -> now == v },
+        val set: (Context, String) -> Unit)
     private fun flagOf(get: (Context) -> Boolean, set: (Context, Boolean) -> Unit) = Item({ onOff(get(it)) }) { c, v -> set(c, v == "on") }
 
-    private const val OWN_VOICE = "A voice on this phone is speaking. You choose those by hand: Me → Voices."
+    private const val OWN_VOICE = "A voice on this phone is in use. You choose those by hand: Me → Voices."
+    /** A voice he downloaded is in use: what would take its place, or stop it, is his to choose. */
+    private fun ownVoice(ctx: Context): String? = if (LocalVoice.chosen(ctx) != null) OWN_VOICE else null
     /** The services whose voices Atlas may switch between: not the downloaded ones, which he picks himself. */
     private fun voiceServices(ctx: Context) = Voice.engines(ctx).filter { it != LocalVoice.ID }
     private fun services(ctx: Context): List<Providers.Provider> { Providers.load(ctx); return Providers.all.filter { Providers.hasKeys(ctx, it.id) } }
 
     private val map: Map<String, Item> = mapOf(
         "speak_replies" to flagOf({ c -> Store.read(c) { it.settings.speakReplies } }) { c, on -> Store.edit(c) { it.settings.speakReplies = on } },
-        "natural_voice" to flagOf(Voice::natural, Voice::setNatural),
-        "voice" to Item({ Voice.currentLabel(it) }, { c -> Voice.engine(c).let { if (it == null || it == LocalVoice.ID) emptyList() else Voice.choices(c) } }) { c, v -> Voice.choose(c, v) },
-        "voice_service" to Item({ Voice.engineName(Voice.engine(it)) }, { c -> voiceServices(c).map { Voice.engineName(it) } }) { c, v ->
-            if (Voice.engine(c) == LocalVoice.ID) throw AtlasError(OWN_VOICE)
+        "natural_voice" to Item({ onOff(Voice.natural(it)) }, blocked = { ownVoice(it) }) { c, v -> Voice.setNatural(c, v == "on") },
+        "voice" to Item({ Voice.currentLabel(it) }, { c -> Voice.engine(c).let { if (it == null || it == LocalVoice.ID) emptyList() else Voice.choices(c) } },
+            of = { c -> Voice.engine(c)?.let { Voice.engineName(it) } ?: "" }, blocked = { ownVoice(it) }) { c, v -> Voice.choose(c, v) },
+        "voice_service" to Item({ Voice.engineName(Voice.engine(it)) }, { c -> voiceServices(c).map { Voice.engineName(it) } }, blocked = { ownVoice(it) }) { c, v ->
             Voice.setEngine(c, voiceServices(c).firstOrNull { Voice.engineName(it) == v } ?: throw AtlasError("$v can't speak now.")) },
         "voice_finish" to flagOf(Voice::finish, Voice::setFinish),
         "call_me_sir" to flagOf(Voice::sir, Voice::setSir),
@@ -62,20 +68,25 @@ object Self {
         "dont_switch" to flagOf(KeyRouter::dontSwitch, KeyRouter::setDontSwitch),
         "ai_service" to Item({ Providers.active(it)?.name ?: "" }, { c -> services(c).map { it.name } }) { c, v ->
             Providers.choose(c, services(c).firstOrNull { it.name == v }?.id ?: throw AtlasError("$v isn't ready: Me → Brain.")) },
-        "ai_model" to Item({ c -> Providers.active(c)?.let { Providers.model(c, it) } ?: "" }) { c, v ->
+        "ai_model" to Item({ c -> Providers.active(c)?.let { Providers.model(c, it) } ?: "" }, of = { Providers.active(it)?.name ?: "" }) { c, v ->
             Providers.setModel(c, (Providers.active(c) ?: throw AtlasError("No AI service is set up: Me → Brain.")).id, v) },
-        "brain_kotlin" to Item({ if (RustBrain.forceKotlin) "all" else RustBrain.kotlinProviderIds().joinToString(",").ifEmpty { "off" } }) { c, v ->
+        "brain_kotlin" to Item({ if (RustBrain.forceKotlin) "all" else RustBrain.kotlinProviderIds().joinToString(",").ifEmpty { "off" } },
+            took = { now, v -> val w = v.trim().lowercase(); val on = w.substringBefore(':').trim()
+                when { w in listOf("all", "on", "true") -> now == "all"; w in listOf("off", "none", "rust", "false") -> now == "off"
+                    ',' in w -> now == w; ':' in w && flag(w.substringAfter(':')) == false -> now != "all" && on !in now.split(","); else -> now == "all" || on in now.split(",") } }) { c, v ->
             Providers.load(c)
             val known = Providers.all.mapTo(LinkedHashSet()) { it.id }
             if ("," in v) RustBrain.clearOverrides(c)   // a list is what it was before: that, and nothing else
             v.split(",").forEach { one -> changeBrainKotlin(one, known, { RustBrain.setForceKotlin(true, c) }, { RustBrain.clearOverrides(c) }, { id, on -> RustBrain.setUseKotlin(id, on, c) }) } },
     )
+    internal fun called(list: List<Pair<String, String>>) = list.map { it.first }   // RED
     /** Every setting this phone can reach (a test holds it against the list). */
     internal val ids: Set<String> get() = map.keys
 
     private fun linked(ctx: Context) { if (!Sync.linked(ctx)) throw AtlasError("This phone isn't linked to your laptop: Me → Your Devices.") }
     private fun get(ctx: Context, id: String): String? = try { map[id]?.get?.invoke(ctx) } catch (_: Exception) { null }
     private fun names(ctx: Context, id: String): List<String> = try { map[id]?.names?.invoke(ctx) ?: emptyList() } catch (_: Exception) { emptyList() }
+    private fun of(ctx: Context, id: String): String = try { map[id]?.of?.invoke(ctx) ?: "" } catch (_: Exception) { "" }
     private fun now(ctx: Context) = JSONObject().also { o -> map.keys.forEach { id -> get(ctx, id)?.let { o.put(id, it) } } }
 
     /** For the model: what each setting is and its value now. [words]: only those they find. */
@@ -107,56 +118,57 @@ object Self {
         return setting to value
     }
 
+    private fun no(why: String) = Tools.Result("Error: nothing was changed. $why Tell them that plainly.")
+
     private suspend fun change(ctx: Context, a: JSONObject, undoing: Boolean): Tools.Result {
-        val (setting, value) = if (undoing) a.optString("setting") to "" else meant(a)
+        val (setting, value) = if (undoing) "" to "" else meant(a)
         val (said, hand, sure) = Situation.ownRequest()
         // off the main thread: there the Rust core is waited for, not skipped, while it is still loading
-        suspend fun decide(approved: Boolean): JSONObject = withContext(Dispatchers.Default) {
-            val x = JSONObject().put("device", PHONE).put("setting", setting).put("said", said).put("hand", hand).put("sure", sure).put("approved", approved)
-            if (undoing) SettingsRules.undo(x.put("history", history(ctx)).put("now", now(ctx)))
+        suspend fun decide(yes: String): JSONObject = withContext(Dispatchers.Default) {
+            val x = JSONObject().put("device", PHONE).put("said", said).put("hand", hand).put("sure", sure).put("yes_to", yes)
+            if (undoing) SettingsRules.undo(x.put("history", history(ctx)).put("now", now(ctx)).put("of", JSONObject().also { o -> map.keys.forEach { o.put(it, of(ctx, it)) } }))
             else {
-                x.put("value", value)
+                x.put("setting", setting).put("value", value)
                 val id = SettingsRules.decide(x).optString("id")   // which one it is: its value and choices decide the rest
                 get(ctx, id)?.let { x.put("current", it) }
-                SettingsRules.decide(x.put("choices", JSONArray(names(ctx, id))))
+                SettingsRules.decide(x.put("choices", JSONArray(names(ctx, id))).put("of", of(ctx, id)))
             }
         }
-        val d = decide(approved = false); val say = d.optString("say")
+        val d = decide(""); val say = d.optString("say"); val m = map[d.optString("id")]
+        if (d.optString("why") != "elsewhere") m?.blocked?.invoke(ctx)?.let { return no(it) }
         return when (d.optString("do")) {
             "change" -> apply(ctx, d, undoing)
             "ask" -> {
-                // his yes is for this very change: if something else has changed since, it is worked out again and must come out the same
+                // his yes is for these very words: it is worked out again with them, and anything that has changed since is a no
                 val ref = ChatAsk.add(say) { c ->
-                    val again = decide(approved = true)
-                    when {
-                        again.optString("do") == "change" && again.optString("id") == d.optString("id") && again.optString("value") == d.optString("value") -> apply(c, again, undoing).out
-                        again.optString("do") == "same" -> again.optString("say")
-                        else -> "Error: that changed meanwhile, so nothing was done."
-                    }
+                    val again = decide(say)
+                    when (again.optString("do")) { "change" -> apply(c, again, undoing).out; "same" -> again.optString("say"); else -> no(again.optString("say")).out }
                 }
                 Tools.Result("Needs the user's OK first [$ref]: $say. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: $say")
             }
             "same" -> Tools.Result(say)
-            else -> {
-                val none = if (d.optString("do") == "bad" && d.optString("id") == "voice" && names(ctx, "voice").isEmpty())
-                    (if (Voice.engine(ctx) == LocalVoice.ID) OWN_VOICE else "Natural voices need an ElevenLabs, Gemini or OpenAI key: Me → Brain.") else say
-                Tools.Result("Error: nothing was changed. $none Tell them that plainly.")
-            }
+            else -> no(if (d.optString("do") == "bad" && d.optString("id") == "voice" && names(ctx, "voice").isEmpty()) "Natural voices need an ElevenLabs, Gemini or OpenAI key: Me → Brain." else say)
         }
     }
 
-    /** Makes a decided change and remembers it, so that "put it back" can. */
+    /** Makes a decided change, reads it back, and remembers it, so that "put it back" can. What isn't so afterwards isn't said. */
     private suspend fun apply(ctx: Context, d: JSONObject, undoing: Boolean): Tools.Result = withContext(Dispatchers.Main) {
-        val id = d.optString("id"); val m = map[id] ?: return@withContext Tools.Result("Error: $id can't be reached here.")
-        val from = get(ctx, id)
-        try { m.set(ctx, d.optString("value")) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return@withContext Tools.Result("Error: nothing was changed. ${e.message}") }
+        val id = d.optString("id"); val value = d.optString("value"); val m = map[id] ?: return@withContext no("It can't be reached here.")
+        m.blocked(ctx)?.let { return@withContext no(it) }
+        if (of(ctx, id) != d.optString("of")) return@withContext no("The service it belongs to has changed.")
+        val from = get(ctx, id); var failed = ""
+        try { m.set(ctx, value) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = e.message ?: e.javaClass.simpleName }
         val to = get(ctx, id)
         if (from != null && to != null && from != to) {
-            val old = history(ctx); val next = JSONArray().put(JSONObject().put("id", id).put("from", from).put("to", to))
-            for (i in 0 until old.length()) old.optJSONObject(i)?.let { if (next.length() < KEEP && !(undoing && it.optString("id") == id)) next.put(it) }
+            val old = history(ctx); val next = JSONArray().put(JSONObject().put("id", id).put("from", from).put("to", to).put("of", d.optString("of")))
+            var left = undoing   // the change that was undone gives way to this one
+            for (i in 0 until old.length()) old.optJSONObject(i)?.let { if (left && it.optString("id") == id) left = false else if (next.length() < KEEP) next.put(it) }
             Store.putString(ctx, HISTORY, next.toString())
         }
         moved = true
+        val name = d.optString("say").substringBefore(" is now ")
+        if (to == null || !m.took(to, value)) return@withContext if (to != null && to == from) no(failed.ifEmpty { "$name is still ${to.ifEmpty { "not set" }}." })
+            else Tools.Result("Error: it didn't work as asked. $failed ${if (to == null) "Atlas can't tell what $name is now." else "$name is now ${to.ifEmpty { "not set" }}."} Tell them that plainly.")
         val say = d.optString("say")
         Tools.Result("$say Tell them so in one short line${if (undoing) "" else ", and that they can say “put it back”"}.", say)
     }

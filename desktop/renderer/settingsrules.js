@@ -12,7 +12,8 @@ const ALL = LIST.settings;
 const MAX_OWN = 300;   // his own words longer than this are more likely pasted than said
 const STOP = new Set(['the', 'my', 'a', 'to', 'is', 'it', 'on', 'off', 'turn', 'set', 'setting', 'settings', 'change', 'switch', 'me', 'of', 'in', 'for', 'please', 'atlas', 'your', 'i', 'want', 'open', 'show', 'what', 'which', 'are', 'and']);
 const ASKS = new Set(['is', 'are', 'what', 'whats', 'which', 'how', 'hows', 'why', 'does', 'did', 'when', 'who', 'where', 'wheres']);
-const UNDO = ['undo', 'revert', 'restore', 'put back', 'change back', 'go back', 'turn back', 'switch back', 'set back', 'bring back', 'as it was', 'how it was', 'like before'];
+const UNDO = ['undo', 'revert', 'put back', 'change back', 'set back', 'bring back', 'set as it was', 'put as it was', 'go back how it was', 'change how it was'];
+const NOT_A_NAME = new Set('tomorrow today tonight later now soon when if at in on up out back again after before by with for about the a an maybe whatever anything something not never no morning afternoon evening night noon midnight monday tuesday wednesday thursday friday saturday sunday week weekend hour hours minute minutes home work office mobile phone cell taxi cab uber doctor police please once every until'.split(' '));   // after "call me": then it is about a time, a place or a thing
 const FILL = new Set('please can could would will you hey atlas ok okay now just i id im like want need to the a an my your it its be me for in into so lets let again thanks thank kindly mode setting settings go back this app one too abeg'.split(' '));   // small words that change nothing about a request
 const VERBS = new Set('turn switch change set make put use enable disable start stop keep give get want need please'.split(' '));   // a request to change something has one of these
 const HOLD = new Set('dont never not no cancel wait nevermind mind actually unless if when whenever except but later tomorrow tonight until after before once every'.split(' '));   // beside a request, these may take it back or put it off
@@ -71,7 +72,7 @@ const fill = (t) => t.every((w) => FILL.has(w));
 // ---------------------------------------------------------------- the list
 
 const here = (s, device) => typeof s.where[device] === 'string';
-const phrases = (s) => [s.name, s.id.replace(/_/g, ' '), ...strs(s.words)];
+const phrases = (s) => [s.name, s.id.replace(/_/g, ' '), ...strs(s.words), ...strs(s.reverse)];
 const score = (s, said) => Math.max(0, ...phrases(s).map((p) => holds(said, p)));
 const may = (s) => s.who === 'free' || s.who === 'ask';   // anything but a clear yes is a no
 export const byId = (id) => ALL.find((s) => s.id === id) || null;
@@ -110,6 +111,9 @@ function pick(choices, value) {
   return hits.length === 1 ? hits[0] : null;
 }
 const trimAll = (s) => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+/** Characters that don't show, or turn the text around: a question that holds one isn't what he sees. */
+// eslint-disable-next-line no-control-regex
+const hidden = (v) => /[\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(v);
 /** The value as the setting takes it, or null when it can't be one. */
 function normal(s, value, choices) {
   switch (s.kind) {
@@ -118,8 +122,14 @@ function normal(s, value, choices) {
     case 'pick': return pick(choices, value);
     case 'language': { const v = trimAll(value); return oneOf(s, v) ?? (/^[A-Za-z]{2,3}(-[A-Za-z]{2})?$/.test(v) ? v : null); }
     // eslint-disable-next-line no-control-regex
-    case 'text': { const v = value.replace(/[\x00-\x1f]/g, ' ').replace(/^ +| +$/g, ''); return v && v.length <= (s.max || 40) ? v : null; }
-    case 'list': { const items = value.split(/[\n,;]/).map(trimAll).filter(Boolean); return items.length && items.length <= 60 ? items.join('\n') : null; }
+    case 'text': { if (hidden(value)) return null; const v = value.replace(/[\x00-\x1f]/g, ' ').replace(/^ +| +$/g, ''); return v && v.length <= (s.max || 40) ? v : null; }
+    case 'list': {
+      if (hidden(value)) return null;
+      const items = [], low = (i) => i.replace(/[A-Z]/g, (c) => c.toLowerCase());
+      for (const i of value.split(/[\n,;]/).map(trimAll).filter(Boolean)) if (!items.some((y) => low(y) === low(i))) items.push(i);
+      // eslint-disable-next-line no-control-regex
+      const all = items.join('\n'); return items.length && items.length <= 60 && all.length <= 600 && items.every((i) => i.length <= 40 && !/[\x00-\x1f]/.test(i)) ? all : null;
+    }
     default: return null;
   }
 }
@@ -129,7 +139,7 @@ function allowed(s, choices) {
     case 'choice': return s.values.map((v) => v.id).join(', ');
     case 'pick': return choices.length ? choices.join(', ') : 'nothing to choose from right now';
     case 'language': return 'a language code such as en, en-GB, fr or yo, or auto';
-    case 'list': return 'up to 60 words or names, with commas';
+    case 'list': return 'up to 60 words or names, with commas, each up to 40 characters and all of them up to 600';
     default: return `text of up to ${s.max || 40} characters`;
   }
 }
@@ -144,9 +154,15 @@ function direction(s, t) {
   for (const p of phrases(s)) { const n = holds(said, p); if (n > best) { best = n; name = tokens(p); } }
   const rest = [...t]; for (const w of name) { const i = rest.indexOf(w); if (i >= 0) rest.splice(i, 1); }
   const has = (...words) => rest.some((w) => words.includes(w));
-  return has('off', 'disable', 'stop', 'dont', 'never', 'no') ? 'off' : has('on', 'enable', 'start') ? 'on' : null;
+  if (has('dont', 'never', 'no', 'not')) return null;   // "don't turn off X" must never turn X off
+  const on = has('on', 'enable', 'start'), off = has('off', 'disable', 'stop'); return on === off ? null : on ? 'on' : 'off';
 }
-const WAYS = ['on', 'off', 'enable', 'disable', 'start', 'stop', 'dont', 'never', 'no'];
+/** Whether he used a name that means the opposite ("silent alarms" for Alarm Sound), beside the setting's own name. */
+function reversed(s, t) {
+  const at = placeIn(t, s.name), said = new Set(at ? [...t.slice(0, at[0]), ...t.slice(at[1])] : t);
+  return strs(s.reverse).some((p) => holds(said, p) > 0);
+}
+const WAYS = ['on', 'off', 'enable', 'disable', 'start', 'stop'];
 /** The words of the value that are his own, or null when the value isn't in his words. */
 function valueSaid(s, v, text, t, x) {
   const said = new Set(t), whole = (w) => (!unreadable(w) || text.includes(w)) && holds(said, w) > 0;
@@ -161,12 +177,7 @@ function valueSaid(s, v, text, t, x) {
       const about = new Set(phrases(s).flatMap(tokens)), choices = strs(x.choices).map(tokens);
       return tokens(v).some((w) => said.has(w) && !STOP.has(w) && !about.has(w) && choices.filter((c) => c.includes(w)).length === 1) ? tokens(v) : null;
     }
-    case 'text': return whole(v) ? tokens(v) : null;
-    case 'list': {   // what is added and what is taken out must both be his words
-      const had = str(x.current).split('\n').filter(Boolean), want = v.split('\n');
-      const moved = [...want.filter((i) => !had.includes(i)), ...had.filter((i) => !want.includes(i))];
-      return moved.length && moved.every(whole) ? moved.flatMap(tokens) : null;
-    }
+    case 'text': { const name = tokens(v); return whole(v) && name.length <= 3 && !name.some((w) => NOT_A_NAME.has(w) || /[0-9]/.test(w)) ? name : null; }
     default: return null;
   }
 }
@@ -178,8 +189,9 @@ const only = (own, isIt) => { const all = clauses(own); return all.some(isIt) &&
  */
 const askedFor = (s, v, own, x) => only(own, ([text, t]) => {
   if (!t.length || ASKS.has(t[0])) return false;
-  if (s.kind !== 'list' && unreadable(s.kind === 'text' ? text.split(v).join('') : text)) return false;
+  if (unreadable(s.kind === 'text' ? text.split(v).join('') : text)) return false;
   if (s.says) { if (says(t, s.says[v])) return true; if (Object.keys(s.says).some((k) => k !== v && says(t, s.says[k]))) return false; }
+  if (reversed(s, t)) return false;
   let start = null; for (const p of strs(s.starts)) { const at = placeIn(t, p); if (at && fill(t.slice(0, at[0]))) { start = at; break; } }
   const rest = start ? t.slice(start[1]) : t;
   if (!start && (!score(s, new Set(t)) || !t.some((w) => VERBS.has(w)))) return false;
@@ -202,41 +214,67 @@ function refuse(s, why, device) {
   return answer('refuse', s, '', why, where, say);
 }
 const barred = (s, device) => (!may(s) ? refuse(s, 'never', device) : here(s, device) ? null : refuse(s, 'elsewhere', device));
-const wish = (s, v) => (s.kind === 'flag' ? `Turn ${s.name} ${v}` : `Change ${s.name} to ${shown(s, v)}`);
+/** Whether this value waits for his yes even when he asked for it in so many words. */
+const needsYes = (s, v) => s.who === 'ask' || strs(s.ask_when).includes(v) || (Array.isArray(s.ask_unless) && !s.ask_unless.includes(v.split('-')[0].replace(/[A-Z]/g, (c) => c.toLowerCase())));
+/** Its name, with the service it belongs to: "Model (Gemini)". */
+const called = (s, of) => (s.of === true ? `${s.name} (${of})` : s.name);
+/** What he is asked: "Turn Speak Replies on (it is off now)", "Change Model (Gemini) from a to b". His yes is for these very words, old value and service included. */
+function wish(s, v, now, of) {
+  const name = called(s, of), named = (w) => (w === '' ? 'not set' : shown(s, w));
+  if (s.kind === 'flag') return `Turn ${name} ${v} (${now === null ? "Atlas can't tell what it is now" : `it is ${named(now)} now`})`;
+  const out = `Change ${name} from ${now === null ? "a value Atlas can't read" : named(now)} to ${named(v)}`; if (s.kind !== 'list') return out;
+  const had = (now || '').split('\n').filter(Boolean), want = v.split('\n').filter(Boolean);
+  return `${out} (adds ${want.filter((i) => !had.includes(i)).join(', ') || 'nothing'}; takes out ${had.filter((i) => !want.includes(i)).join(', ') || 'nothing'})`;
+}
 // where this device has no page that shows it, it says so: his only way to see it is to ask
-const done = (s, v, device) => `${s.name} is now ${v === '' ? 'empty' : shown(s, v)}.${whereOf(s, device) === 'by asking Atlas' ? ' No page here shows it, so ask me to see or change it.' : ''}`;
+const done = (s, v, device, of) => `${called(s, of)} is now ${v === '' ? 'empty' : shown(s, v)}.${whereOf(s, device) === 'by asking Atlas' ? ' No page here shows it, so ask me to see or change it.' : ''}`;
+
+/** The answer once a change is worked out: done if nothing stands in its way or he said yes to these very words. */
+function settle(x, s, v, now, of, why) {
+  const device = str(x.device), asks = wish(s, v, now, of), yes = str(x.yes_to);
+  const [act, reason, say] = yes && yes !== asks ? ['refuse', 'moved', `That isn't what they said yes to any more: it would now be “${asks}”. Nothing was changed.`]
+    : !yes && why ? ['ask', why, asks] : ['change', '', done(s, v, device, of)];
+  return { ...answer(act, s, v, reason, whereOf(s, device), say), of };
+}
+/** The refusal when a setting belongs to a service and none is in use, or null. */
+const noService = (s, of, where) => (s.of === true && !of ? answer('refuse', s, '', 'service', where, `${s.name} belongs to a service, and none is in use now, so nothing was changed.`) : null);
 
 /**
- * Decides one change the AI asked for. x: { device, setting, value, current, choices, said, hand, sure, approved }.
- * said: his latest message; hand: his own hand wrote it, or he said it; sure: it was typed, or heard with a good score; approved: he
- * said yes to this very change. What's missing counts against it. → { do: change|ask|same|bad|refuse, id, value, why, where, say }
+ * Decides one change the AI asked for. x: { device, setting, value, current, choices, of, said, hand, sure, yes_to }.
+ * said: his latest message; hand: his own hand wrote it, or he said it; sure: it was typed, or heard with a good score;
+ * of: the service it belongs to now; yes_to: the exact question he said yes to. What's missing counts against it.
+ * → { do: change|ask|same|bad|refuse, id, value, why, where, say }, and `of` with change and ask
  */
 export function decide(x) {
   const device = str(x.device), s = resolve(x.setting);
   if (!s) return answer('refuse', null, '', 'unknown', '', "There's no setting called that, so nothing was changed.");
   const no = barred(s, device); if (no) return no;
-  const where = whereOf(s, device), choices = strs(x.choices), v = normal(s, str(x.value), choices);
+  const where = whereOf(s, device), choices = strs(x.choices), v = normal(s, str(x.value), choices), of = str(x.of);
   if (v === null) return answer('bad', s, '', 'value', where, `${s.name} can be: ${allowed(s, choices)}.`);
-  if (x.current === v) return answer('same', s, v, '', where, `${s.name} is already ${shown(s, v)}.`);
-  const why = x.approved === true ? '' : s.who === 'ask' || strs(s.ask_when).includes(v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : askedFor(s, v, ownWords(x.said), x) ? '' : 'words';
-  return why ? answer('ask', s, v, why, where, wish(s, v)) : answer('change', s, v, '', where, done(s, v, device));
+  const none = noService(s, of, where); if (none) return none;
+  const now = typeof x.current === 'string' ? x.current : null;
+  if (now === v) return answer('same', s, v, '', where, `${called(s, of)} is already ${shown(s, v)}.`);
+  return settle(x, s, v, now, of, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : askedFor(s, v, ownWords(x.said), x) ? '' : 'words');
 }
 
-/** Decides "put it back". x: { device, setting, history: [{ id, from, to }] newest first, now: { id: value }, said, hand, sure, approved }. */
+/**
+ * Decides "put it back". x: { device, history: [{ id, from, to, of }] newest first, now: { id: value }, of: { id: service }, said, hand, sure, yes_to }.
+ * Which change: the newest, or, when his own words name settings, the newest of those. The AI has no say in it. A value
+ * that needs his yes needs it here too, and so does one that was changed again since.
+ */
 export function undo(x) {
-  const device = str(x.device), history = Array.isArray(x.history) ? x.history : [], said = new Set(tokens(ownWords(x.said)));
-  const at = (e) => resolve(e && e.id);
-  let e;
-  if (str(x.setting) === '') e = history.find((c) => { const s = at(c); return !!s && score(s, said) > 0; }) || history[0];
-  else { const want = resolve(x.setting); e = want ? history.find((c) => c.id === want.id) : null; }
-  const s = e ? at(e) : null;
-  if (!s) return answer('refuse', null, '', 'nothing', '', "There's no change of mine to put back.");
+  const device = str(x.device), history = Array.isArray(x.history) ? x.history : [], own = ownWords(x.said), said = new Set(tokens(own));
+  const named = ALL.filter((s) => may(s) && score(s, said) > 0).map((s) => s.id);
+  const e = history.find((c) => !named.length || named.includes(c && c.id)), s = e ? byId(e.id) : null, nothing = () => answer('refuse', null, '', 'nothing', '', "There's no change of mine to put back.");
+  if (!s) return nothing();
   const no = barred(s, device); if (no) return no;
-  const where = whereOf(s, device), v = str(e.from), now = (x.now || {})[s.id];
-  if (now === v) return answer('same', s, v, '', where, `${s.name} is already back as it was.`);
-  const why = x.approved === true ? '' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure'
-    : !undoAsked(s, ownWords(x.said)) ? 'words' : now !== str(e.to) ? 'moved' : '';
-  return why ? answer('ask', s, v, why, where, wish(s, v)) : answer('change', s, v, '', where, done(s, v, device));
+  const where = whereOf(s, device), v = str(e.from), of = str((x.of || {})[s.id]);
+  if (['flag', 'choice', 'language'].includes(s.kind) && normal(s, v, []) !== v) return nothing();
+  const none = noService(s, of, where); if (none) return none;
+  if (s.of === true && str(e.of) !== of) return answer('refuse', s, '', 'service', where, `I changed ${s.name} for ${str(e.of) || 'another service'}, and ${of} is in use now, so there's nothing to put back there.`);
+  const had = (x.now || {})[s.id], now = typeof had === 'string' ? had : null;
+  if (now === v) return answer('same', s, v, '', where, `${called(s, of)} is already back as it was.`);
+  return settle(x, s, v, now, of, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : !undoAsked(s, own) ? 'words' : now !== str(e.to) ? 'moved' : '');
 }
 
 /** The settings with their values now, for the AI. x: { device, now, choices: { id: [names] }, words }. */

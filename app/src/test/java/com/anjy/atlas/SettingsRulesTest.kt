@@ -31,6 +31,10 @@ class SettingsRulesTest {
             eq("his request $x in Rust", want, SettingsRules.decide(x).optString("do")); eq("his request $x in Kotlin", want, SettingsRules.decideKt(x).optString("do")) }
         each(fx.getJSONArray("back")) { c -> val x = c.getJSONObject("x"); val want = c.getString("want") + " " + c.getString("id")   // and by hand: what "put it back" takes
             eq("back $x in Rust", want, SettingsRules.undo(x).let { it.optString("do") + " " + it.optString("id") }); eq("back $x in Kotlin", want, SettingsRules.undoKt(x).let { it.optString("do") + " " + it.optString("id") }) }
+        each(fx.getJSONArray("ids")) { c -> val x = c.getJSONObject("x"); val want = c.getJSONObject("out"); val undo = c.getString("rule") == "undo"   // two services with one name
+            eq("ids $x", c.getString("want") + " " + c.getString("why"), want.getString("do") + " " + want.getString("why"))
+            same("ids $x in Rust", want, if (undo) SettingsRules.undo(x) else SettingsRules.decide(x)); same("ids $x in Kotlin", want, if (undo) SettingsRules.undoKt(x) else SettingsRules.decideKt(x)) }
+        each(fx.getJSONArray("did")) { c -> eq("did ${c.getString("out")} in Rust", c.getBoolean("want"), SettingsRules.notDone(c.getString("out"))); eq("did ${c.getString("out")} in Kotlin", c.getBoolean("want"), SettingsRules.notDoneKt(c.getString("out"))) }
         each(fx.getJSONArray("find")) { c ->
             val w = c.getString("words"); val d = c.getString("device"); val want = RustCore.strings(c.getJSONArray("out"))
             eq("find $w $d in Rust", want, SettingsRules.find(w, d)); eq("find $w $d in Kotlin", want, SettingsRules.findKt(w, d))
@@ -45,6 +49,11 @@ class SettingsRulesTest {
         assertTrue(failed.take(20).joinToString("\n"), failed.isEmpty())
         assertEquals("Rust calls that fell back to Kotlin", 0, RustCore.fallbacks.get())
         assertTrue("the Rust core answered", RustCore.enabled)
+    }
+
+    @Test fun twoServicesWithOneNameAreToldApart() {
+        assertEquals(listOf("Gemini", "Work at a.example/v1", "work at b.example:8000", "Solo"), Self.called(listOf("Gemini" to "https://g.example", "Work" to "https://me:secret@a.example/v1?k=1", "work" to "http://b.example:8000", "Solo" to "https://s.example")))
+        assertEquals(listOf("Work at a.example (number 1)", "Work at a.example (number 2)"), Self.called(listOf("Work" to "https://a.example", "Work" to "https://a.example")))
     }
 
     @Test fun thePhoneReachesWhatTheListAllowsAndNothingElse() = assertEquals(SettingsRules.idsOn("phone").toSortedSet(), Self.ids.toSortedSet())

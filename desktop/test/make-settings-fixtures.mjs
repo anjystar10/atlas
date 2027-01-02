@@ -26,14 +26,14 @@ const VALUES = { flag: ['on', 'Off', 'maybe', ''], choice: ['dark', 'slower', 'p
 const ask = (x) => decide.push({ x, out: R.decide(x) });
 for (const s of LIST) for (const device of ['phone', 'pc']) for (const value of VALUES[s.kind]) {
   const base = { device, setting: s.id, value, choices: CHOICES[s.id] || [], of: 'Gemini', current: { flag: 'on', text: 'Old', list: 'Ada\nBola' }[s.kind], hand: true, sure: true };
-  if (['bad', 'refuse'].includes(R.decide({ ...base, said: '' }).do)) { ask({ ...base, said: SAID(s)[0], yes_to: 'anything' }); continue; }   // the same whatever he said
+  if (['bad', 'refuse'].includes(R.decide({ ...base, said: '' }).do)) { ask({ ...base, said: SAID(s)[0], yes: { say: 'anything' } }); continue; }   // the same whatever he said
   for (const said of SAID(s)) ask({ ...base, said });
-  ask({ ...base, said: SAID(s)[0], hand: false }); ask({ ...base, said: SAID(s)[0], sure: false }); ask({ ...base, said: 'yes', yes_to: 'something else' }); ask({ ...base, said: 'yes', yes_to: R.decide({ ...base, said: 'yes' }).say });
+  ask({ ...base, said: SAID(s)[0], hand: false }); ask({ ...base, said: SAID(s)[0], sure: false }); ask({ ...base, said: 'yes', yes: { say: 'something else' } }); ask({ ...base, said: 'yes', yes: R.decide({ ...base, said: 'yes' }) });
 }
 for (const setting of ['', 'nonsense', 'Theme', 'colour theme', 'Speak replies', 'speak-replies', 'your voice', 'theme2', 'constructor', '__proto__']) ask({ device: 'pc', setting, value: 'on', said: 'turn on ' + setting, hand: true, sure: true });
 ask({}); ask({ device: 'tv', setting: 'theme', value: 'dark', said: 'dark mode', hand: true, sure: true }); ask({ device: 'pc', setting: 'theme', value: 'dark', said: 'dark mode', hand: 'true', sure: 1 });
-ask({ device: 'pc', setting: 'theme', value: 'dark', said: 'dark mode', hand: true, sure: true, yes_to: 3, current: 'dark' });
-for (const x of [{ of: '' }, {}, { of: 'Gemini' }, { of: 'OpenAI', yes_to: 'Change Model (Gemini) from a to m2' }, { of: 'Gemini', yes_to: 'Change Model (Gemini) from a to m2' }, { of: 'Gemini', current: 'b', yes_to: 'Change Model (Gemini) from a to m2' }]) ask({ device: 'pc', setting: 'ai_model', value: 'm2', current: 'a', said: 'yes', hand: true, sure: true, ...x });
+ask({ device: 'pc', setting: 'theme', value: 'dark', said: 'dark mode', hand: true, sure: true, yes: 3, current: 'dark' });
+for (const x of [{ of: '' }, {}, { of: 'Gemini' }, { of: 'OpenAI', yes: { say: 'Change Model (Gemini) from a to m2' } }, { of: 'Gemini', yes: { say: 'Change Model (Gemini) from a to m2' } }, { of: 'Gemini', current: 'b', yes: { say: 'Change Model (Gemini) from a to m2' } }]) ask({ device: 'pc', setting: 'ai_model', value: 'm2', current: 'a', said: 'yes', hand: true, sure: true, ...x });
 for (const value of ['a\u202eb', 'a\u200bb', 'Ada, ada, ADA, Bola', 'x'.repeat(41), Array.from({ length: 20 }, (_, i) => 'w'.repeat(30) + i).join(',')]) for (const setting of ['known_words', 'your_name']) ask({ device: 'pc', setting, value, said: 'call me ' + value, hand: true, sure: true });
 ask({ device: 'phone', setting: 'speaking_speed', value: 'fast', said: 'talk quicker', hand: true, sure: true, current: 'normal' });
 ask({ device: 'pc', setting: 'voice', value: 'deep', choices: CHOICES.voice, said: 'use the deep river one', hand: true, sure: true });
@@ -78,14 +78,14 @@ for (const said of ['put it back', 'undo that', "don't undo it", 'put the book b
   const x = { device: 'phone', setting, history: H, now, of: OF, said, hand: true, sure: true };   // (what the AI names makes no difference)
   undo.push({ x, out: R.undo(x) });
 }
-for (const x of [{}, { device: 'pc', history: H, said: 'undo', hand: false, sure: true, now: {} }, { device: 'pc', history: H, said: 'undo', hand: true, sure: false, now: {} }, { device: 'pc', history: H, said: 'yes', yes_to: R.undo({ device: 'pc', history: H, now: {} }).say, now: {} },
-  { device: 'pc', history: [{ id: 'trading_limits', from: 'a', to: 'b' }], said: 'undo', hand: true, sure: true, yes_to: 'x', now: {} }, { device: 'pc', history: [{ id: 'hey_atlas', from: 'on', to: 'off' }], said: 'undo', hand: true, sure: true }, { device: 'pc', history: [{ id: 'gone' }, null, 3], said: 'undo', hand: true, sure: true }]) undo.push({ x, out: R.undo(x) });
+for (const x of [{}, { device: 'pc', history: H, said: 'undo', hand: false, sure: true, now: {} }, { device: 'pc', history: H, said: 'undo', hand: true, sure: false, now: {} }, { device: 'pc', history: H, said: 'yes', yes: R.undo({ device: 'pc', history: H, now: {} }), now: {} },
+  { device: 'pc', history: [{ id: 'trading_limits', from: 'a', to: 'b' }], said: 'undo', hand: true, sure: true, yes: { say: 'x' }, now: {} }, { device: 'pc', history: [{ id: 'hey_atlas', from: 'on', to: 'off' }], said: 'undo', hand: true, sure: true }, { device: 'pc', history: [{ id: 'gone' }, null, 3], said: 'undo', hand: true, sure: true }]) undo.push({ x, out: R.undo(x) });
 
 // Written by hand: which change "put it back" takes, and whether it waits for his yes. [message, newest first, want do, want id, more]
 const L = (id, from, to, of) => ({ id, from, to, of }), TH = L('theme', 'dark', 'light'), NAME = L('your_name', 'Anjy', 'Tobi');
 const back = [
   ['put it back', [TH, NAME], 'change', 'theme'], ['put it back', [TH, NAME], 'change', 'theme', { setting: 'your_name' }], ['put it back', [TH, L('ai_model', 'm1', 'm2', 'Gemini')], 'change', 'theme', { setting: 'ai_model' }],
-  ['change my name back', [TH, NAME], 'change', 'your_name'], ['change my name back', [TH, NAME], 'change', 'your_name', { setting: 'theme' }], ['put the voice back', [TH, NAME], 'refuse', ''],
+  ['change my name back', [TH, NAME], 'change', 'your_name'], ['change my name back', [TH, NAME], 'change', 'your_name', { setting: 'theme' }], ['put the voice back', [TH, NAME], 'refuse', 'voice'],
   ['put it back', [L('ai_service', 'Gemini', 'OpenAI')], 'ask', 'ai_service'], ['put it back', [L('ai_model', 'm1', 'm2', 'Gemini')], 'ask', 'ai_model'], ['put it back', [L('voice_service', 'Gemini', 'OpenAI')], 'ask', 'voice_service'], ['put it back', [L('hearing', 'auto', 'phone')], 'ask', 'hearing', { device: 'phone' }], ['put it back', [L('hearing', 'phone', 'auto')], 'change', 'hearing', { device: 'phone' }],
   ['put it back', [L('natural_voice', 'on', 'off')], 'ask', 'natural_voice'], ['put it back', [L('natural_voice', 'off', 'on')], 'change', 'natural_voice'], ['put it back', [L('dont_switch', 'off', 'on')], 'ask', 'dont_switch'], ['put it back', [L('listen_language', 'yo', 'en')], 'ask', 'listen_language'], ['put it back', [L('listen_language', 'fr', 'en')], 'change', 'listen_language'], ['put it back', [L('laptop_hearing', 'off', 'on')], 'ask', 'laptop_hearing'],
   ['put it back', [L('ai_model', 'm1', 'm2', 'OpenAI')], 'refuse', 'ai_model'], ['put it back', [L('voice', 'Kore', 'Charon', 'Gemini')], 'change', 'voice'], ['put it back', [L('voice', 'Kore', 'Charon', 'OpenAI')], 'refuse', 'voice'],
@@ -93,9 +93,26 @@ const back = [
   ['put it back', [TH], 'ask', 'theme', { now: { theme: 'sepia' } }], ['put it back', [L('theme', 'sepia', 'light')], 'refuse', ''], ['put it back', [], 'refuse', ''],
 ].map(([said, history, want, id, more]) => ({ x: { device: 'pc', said, history, now: Object.fromEntries(history.map((h) => [h.id, h.to])), of: OF, hand: true, sure: true, ...more }, want, id }));
 
+// Written by hand: two services with one name are told apart by id, in the choice, the yes and the history. [x, want do, want why]
+const TWO = { choices: ['Gemini', 'Work at a.example/v1', 'Work at b.example/v1'], choice_ids: ['gemini', 'c_1', 'c_2'] }, SVC = { device: 'pc', setting: 'ai_service', ...TWO, hand: true, sure: true }, toB = { ...SVC, value: 'Work at b.example', current: 'Work at a.example/v1', current_id: 'c_1' };
+const MOD = { device: 'pc', setting: 'ai_model', value: 'm2', current: 'm1', of: 'Work', of_id: 'c_1', hand: true, sure: true }, PUT = { device: 'pc', said: 'put it back', hand: true, sure: true, choices: { ai_service: TWO.choices }, choice_ids: { ai_service: TWO.choice_ids } };
+const svc = (from, from_id, to, to_id) => ({ id: 'ai_service', from, from_id, to, to_id }), B = { now: { ai_service: 'Work at b.example/v1' }, now_id: { ai_service: 'c_2' } };
+const ids = [
+  ['decide', toB, 'ask', 'choice'], ['decide', { ...toB, value: 'Work' }, 'bad', 'value'], ['decide', { ...toB, value: 'Work at a.example' }, 'same', ''], ['decide', { ...toB, yes: R.decide(toB) }, 'change', ''],
+  ['decide', { ...toB, choice_ids: ['gemini', 'c_1', 'c_3'], yes: R.decide(toB) }, 'refuse', 'moved'], ['decide', { ...toB, yes: { say: R.decide(toB).say } }, 'refuse', 'moved'],
+  ['decide', MOD, 'ask', 'choice'], ['decide', { ...MOD, yes: R.decide(MOD) }, 'change', ''], ['decide', { ...MOD, of_id: 'c_2', yes: R.decide(MOD) }, 'refuse', 'moved'],
+  ['undo', { ...PUT, ...B, history: [svc('Work', 'c_1', 'Work', 'c_2')] }, 'ask', 'choice'], ['undo', { ...PUT, ...B, history: [svc('Work', 'c_2', 'Gemini', 'gemini')] }, 'same', ''], ['undo', { ...PUT, ...B, history: [svc('Old', 'c_9', 'Work', 'c_2')] }, 'refuse', 'gone'],
+  ['undo', { ...PUT, history: [{ id: 'ai_model', from: 'm1', to: 'm2', of: 'Work', of_id: 'c_1' }], now: { ai_model: 'm2' }, of: { ai_model: 'Work' }, of_id: { ai_model: 'c_2' } }, 'refuse', 'service'],
+  ['undo', { ...PUT, history: [{ id: 'ai_model', from: 'm1', to: 'm2', of: 'Work', of_id: 'c_1' }], now: { ai_model: 'm2' }, of: { ai_model: 'Work at a.example/v1' }, of_id: { ai_model: 'c_1' } }, 'ask', 'choice'],
+  ['undo', { ...PUT, said: 'put the voice back', history: [{ id: 'voice_service', from: 'Gemini', to: 'OpenAI' }], now: { voice_service: 'OpenAI' } }, 'refuse', 'nothing'],
+].map(([rule, x, want, why]) => ({ rule, x, want, why, out: R[rule](x) }));
+// and whether a tool's answer says that nothing was done: then no "Did …" stands under the reply
+const did = [['Error: no.', true], ['  Error: no.', true], ['Nothing was deleted: there is no trash folder.', true], ["The page changed, so I didn't do it.", true], ['The draft changed after the user saw it, so it was NOT sent.', true], ['No email account is connected.', true], ["Atlas still isn't allowed to read notifications", true], ['Nothing was changed: Theme is already dark.', true],
+  ['Sent “Error report” to Bob.', false], ['Done (2 emails).', false], ['Archived 1 email.', false], ['Clicked “Nothing was”.', false], ['', false], ['Theme is now dark.', false]].map(([out, want]) => ({ out, want }));
+
 const now = { theme: 'dark', speak_replies: 'on', your_name: '', known_words: 'a\nb', voice: 'Kore' };
 for (const device of ['phone', 'pc', '', 'tv']) for (const words of ['', 'dark', 'trading', 'zzz', 'name', 'voice']) { const x = { device, words, now, choices: CHOICES }; describe.push({ x, out: R.describe(x) }); }
 
 const lines = (a) => '[\n' + a.map((c) => JSON.stringify(c)).join(',\n') + '\n]';
-writeFileSync(at('tools/settings-fixtures.json'), `{"about":"Made by desktop/test/make-settings-fixtures.mjs.",\n"said":${lines(said)},\n"back":${lines(back)},\n"find":${lines(find)},\n"own":${lines(own)},\n"decide":${lines(decide)},\n"undo":${lines(undo)},\n"describe":${lines(describe)}}\n`);
+writeFileSync(at('tools/settings-fixtures.json'), `{"about":"Made by desktop/test/make-settings-fixtures.mjs.",\n"said":${lines(said)},\n"back":${lines(back)},\n"ids":${lines(ids)},\n"did":${lines(did)},\n"find":${lines(find)},\n"own":${lines(own)},\n"decide":${lines(decide)},\n"undo":${lines(undo)},\n"describe":${lines(describe)}}\n`);
 console.log(Object.entries({ find, own, decide, undo, describe }).map(([k, v]) => `${k} ${v.length}`).join(', '));

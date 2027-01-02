@@ -24,6 +24,11 @@ test('what counts as his own request (cases written by hand, the same for all th
   assert.ok(fx.back.length > 25); assert.deepEqual(fx.back.filter((c) => { const d = R.undo(c.x); return d.do !== c.want || d.id !== c.id; }).map((c) => JSON.stringify(c)), []);
 });
 
+test('two services with one name, and a tool that did nothing (by hand)', () => {
+  for (const c of fx.ids) { const d = R[c.rule](c.x); assert.equal(`${d.do} ${d.why}`, `${c.want} ${c.why}`, JSON.stringify(c.x)); assert.deepEqual(d, c.out); }
+  for (const c of fx.did) assert.equal(R.notDone(c.out), c.want, c.out);
+});
+
 test('the shared cases', () => {
   for (const c of fx.find) assert.deepEqual(R.find(c.words, c.device), c.out, c.words);
   for (const c of fx.own) assert.equal(R.ownWords(c.text), c.out, c.text);
@@ -58,14 +63,14 @@ test('some wait for his yes even when he asks', () => {
   assert.equal(act("don't ring here", 'ring_here', 'off'), 'ask:choice');
   assert.equal(act('ring here too', 'ring_here', 'on'), 'change');
   assert.equal(act('use the best hearing', 'hearing', 'auto', { device: 'phone' }), 'ask:choice');
-  assert.equal(act('yes', 'ai_service', 'OpenAI', { choices: ['Gemini', 'OpenAI'], current: 'Gemini', yes_to: 'Change AI Service from Gemini to OpenAI' }), 'change');
-  assert.equal(act('yes', 'ai_service', 'OpenAI', { choices: ['Gemini', 'OpenAI'], current: 'Groq', yes_to: 'Change AI Service from Gemini to OpenAI' }), 'refuse:moved');
+  assert.equal(act('yes', 'ai_service', 'OpenAI', { choices: ['Gemini', 'OpenAI'], current: 'Gemini', yes: { say: 'Change AI Service from Gemini to OpenAI' } }), 'change');
+  assert.equal(act('yes', 'ai_service', 'OpenAI', { choices: ['Gemini', 'OpenAI'], current: 'Groq', yes: { say: 'Change AI Service from Gemini to OpenAI' } }), 'refuse:moved');
 });
 
 test('his own things stay his own, whatever he or anyone says', () => {
   for (const [said, setting] of [['raise my trading limits', 'trading_limits'], ['turn on live trading', 'LIVE Trading'], ['stop asking me', 'freedom'], ['share my AI keys', 'share_keys'], ['erase atlas', 'erase'], ['unlink this pc', 'sync_code'],
     ['let my phone control this pc', 'control this pc'], ['install the update', 'updates'], ['let bots send email', 'bot_permissions'], ['use this key', 'api key'], ['allow Bob', 'contacts_allowed'], ['a brand new thing', 'brand_new_thing']]) {
-    const d = ask(said, setting, 'on', { yes_to: 'anything' }); assert.equal(d.do, 'refuse', setting); assert.ok(d.why === 'unknown' || /by hand: /.test(d.say), d.say);
+    const d = ask(said, setting, 'on', { yes: { say: 'anything' } }); assert.equal(d.do, 'refuse', setting); assert.ok(/by hand: |in Me\./.test(d.say), d.say);
   }
 });
 
@@ -139,22 +144,22 @@ test('the check above sees a new one', () => {
 
 // ---------------------------------------------------------------- the real tool, on made-up parts
 
-function pc({ prefs = {}, hearing = 'installed' } = {}) {
+function pc({ prefs = {}, hearing = 'installed', services = [], resting = [], broken = '' } = {}) {
   const db = { state: { settings: { name: 'Anjy', sound: true } } }; const drawn = [], did = [];
   const pref = (k, d) => (prefs[k] === undefined ? d : prefs[k]), setPref = (k, v) => { prefs[k] = v; };
-  const P = [{ id: 'gemini', name: 'Gemini' }, { id: 'openai', name: 'OpenAI' }, { id: 'xai', name: 'xAI Grok' }];
+  const P = [{ id: 'gemini', name: 'Gemini' }, { id: 'openai', name: 'OpenAI' }, { id: 'xai', name: 'xAI Grok' }, ...services];
   const T = [{ id: 'indigo', name: 'Atlas Indigo' }, { id: 'midnight', name: 'Midnight & Gold' }];
   const V = [{ id: 'atlas', label: 'Atlas', about: 'calm' }, { id: 'charon', label: 'Charon', about: 'deeper, slow' }];
   let boot = false;
-  const voice = { engine: () => pref('engine', 'gemini'), engineName: (e) => ({ gemini: 'Gemini', openai: 'OpenAI', device: 'On This PC' }[e] || 'Windows'), choices: () => ['gemini', 'openai', 'device'], setEngine: (e) => setPref('engine', e), voices: () => V, current: () => V.find((v) => v.id === pref('voice_gemini', 'atlas')), deviceInUse: () => pref('downloaded', null),
+  const voice = { engine: () => pref('engine', 'gemini'), engineName: (e) => ({ gemini: 'Gemini', openai: 'OpenAI', device: 'On This PC' }[e] || 'Windows'), choices: () => ['gemini', 'openai', 'device'], setEngine: (e) => setPref('engine', e), voices: () => V, current: () => V.find((v) => v.id === pref('voice_gemini', 'atlas')), deviceInUse: () => pref('downloaded', null), device: { status: {} },
     naturalOn: () => pref('n', true), setNatural: (on) => setPref('n', on), finishOn: () => pref('f', true), setFinish: (on) => setPref('f', on), sir: () => pref('s', false), setSir: (on) => setPref('s', on), speed: () => pref('sp', 'normal'), setSpeed: (v) => setPref('sp', v),
     localEarsOn: () => pref('e', true), setLocalEars: (on) => setPref('e', on), refreshEars: () => {}, alsoSpeaks: () => pref('a', false), setAlsoSpeaks: (on) => setPref('a', on), language: () => pref('l', ''), setLanguage: (v) => setPref('l', v), patient: () => pref('p', false), setPatient: (on) => setPref('p', on),
     taughtWords: () => pref('w', []), setTaughtWords: (w) => setPref('w', w), hush: () => did.push('hush') };
   const s = wire({ voice, aware, store: { db, pref, setPref, saveState: () => did.push('saved') }, applyTheme: () => did.push('theme'), refresh: (all) => drawn.push(all),
-    brain: { PROVIDERS: P, keys: (id) => (id === 'xai' ? [] : [{ key: 'x' }]), active: () => P.find((p) => p.id === pref('provider', 'gemini')), modelOf: (p) => pref('model_' + p.id, 'm1') },
-    host: { autostart: async (on) => { if (typeof on === 'boolean') boot = on; return boot; }, showOrb: (on) => did.push('orb ' + on), atlasHear: { detect: async () => ({ phase: hearing }), start: async () => did.push('start'), stop: async () => did.push('stop') } },
+    brain: { PROVIDERS: P, keys: (id) => (id === 'xai' ? [] : [{ key: 'x' }]), active: () => { const p = P.find((y) => y.id === pref('provider', 'gemini')); return resting.includes(p.id) ? P.find((y) => !resting.includes(y.id)) : p; }, baseOf: (p) => p.base || 'https://' + p.id + '.example', modelOf: (p) => pref('model_' + p.id, 'm1') },
+    host: { autostart: async (on) => { if (typeof on === 'boolean') boot = on; return boot; }, showOrb: (on) => did.push('orb ' + on), atlasHear: { detect: async () => ({ phase: hearing }), start: async () => (broken ? { error: broken } : did.push('start')), stop: async () => did.push('stop') } },
     hud: { active: () => pref('hud', false), enter: () => setPref('hud', true), exit: () => setPref('hud', false) }, themes: { all: T, find: (w) => T.find((t) => /gold/i.test(w) && t.id === 'midnight'), current: () => T.find((t) => t.id === pref('palette', 'indigo')) } });
-  return { ...s, prefs, db, drawn, did };
+  return { ...s, prefs, db, drawn, did, device: voice.device };
 }
 const says = (t, o = {}) => aware.heard(t, o);
 
@@ -212,6 +217,37 @@ test('a model is for the service he was asked about, and for no other', async ()
   p.prefs.provider = 'openai'; says('put the model back'); assert.match((await p.run({ action: 'undo' })).out, /I changed Model for Gemini, and OpenAI is in use now/); assert.equal(p.prefs.model_openai, undefined);
 });
 
+const WORK = [{ id: 'c_1', name: 'Work', base: 'https://me:pw@a.example/v1?k=1', custom: true }, { id: 'c_2', name: 'Work', base: 'http://b.example:8000', custom: true }], last = () => aware.listAsks().at(-1);
+test('two services with one name: each can be reached, by its address, and a yes is for one of them', async () => {
+  const p = pc({ services: WORK }); says('use Work'); assert.match((await p.run({ action: 'change', setting: 'ai_service', value: 'Work' })).out, /can be: Gemini, OpenAI, Work at a\.example\/v1, Work at b\.example:8000\. By hand: Me → Brain/);
+  for (const [value, id] of [['Work at a.example/v1', 'c_1'], ['Work at b.example:8000', 'c_2'], ['Work at a.example/v1', 'c_1']]) { const r = await p.run({ action: 'change', setting: 'ai_service', value }); assert.ok(r.out.includes(`to ${value}`) && !r.out.includes('pw'), r.out); await last().run(); assert.equal(p.prefs.provider, id); }
+  await p.run({ action: 'change', setting: 'ai_model', value: 'm2' }); const yes = last(); assert.match(yes.what, /Model \(Work at a\.example\/v1\) from m1 to m2/); p.prefs.provider = 'c_2'; assert.match((await yes.run()).out, /^Error/); assert.equal(p.prefs.model_c_2, undefined);
+  p.prefs.provider = 'c_1'; await yes.run(); assert.equal(p.prefs.model_c_1, 'm2'); p.prefs.provider = 'c_2'; says('put the model back'); assert.match((await p.run({ action: 'undo' })).out, /nothing to put back there\. By hand: Me → Brain/); assert.equal(p.prefs.model_c_2, undefined);
+});
+
+test('a choice whose keys are resting is saved, and he is told who answers meanwhile', async () => {
+  const p = pc({ resting: ['openai'] }); says('use OpenAI'); await p.run({ action: 'change', setting: 'ai_service', value: 'OpenAI' }); const r = await last().run();
+  assert.equal(p.prefs.provider, 'openai'); assert.equal(r.step, "AI Service is now OpenAI. Its keys are resting, so Gemini answers until they're back."); assert.match((await p.run({ action: 'list', setting: 'ai service' })).out, /now OpenAI/);
+  says('put it back'); await p.run({ action: 'undo' }); await last().run(); assert.equal(p.prefs.provider, 'gemini');
+});
+
+test('what went wrong is said, also when the value took', async () => {
+  const p = pc({ broken: 'no memory', prefs: { e: false } }); says('turn on hearing on the laptop'); const r = await p.run({ action: 'change', setting: 'laptop_hearing', value: 'on' });
+  assert.match(r.out, /is now on\. But something went wrong with it: it couldn't start: no memory/); assert.match(r.step, /something went wrong/);
+});
+
+test('a refused or failed yes leaves no "Did …", for any tool; a done one does', async () => {
+  const yes = async (out, step) => { aware.addAsk('Do a thing', async () => ({ out, step })); aware.finishReply('ok', 'ok'); says('yes', { can: [last().token] }); const ref = last().ref; return aware.run({ name: 'answer_approval', args: { ref, yes: true } }); };
+  for (const a of aware.listAsks()) { says('no'); await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: false } }); }
+  assert.equal((await yes('Done.')).step, 'Did: Do a thing'); assert.equal((await yes('Error: no.')).step, null); assert.equal((await yes("The page changed, so I didn't do it.")).step, null); assert.equal((await yes('Nothing was deleted: there is no trash folder.', null)).step, null); assert.equal((await yes('Sent.', 'Sent an email')).step, 'Sent an email');
+  const p = pc(); says('use OpenAI'); await p.run({ action: 'change', setting: 'ai_service', value: 'OpenAI' }); const a = last(); p.prefs.provider = 'openai'; aware.finishReply('ok', 'ok'); says('yes', { can: [a.token] }); const r = await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: true } }); assert.match(r.out, /^Nothing was changed: AI Service is already OpenAI/); assert.equal(r.step, null);
+});
+
+test('"put the voice back" after another change explains itself', async () => {
+  const p = pc(); says('use OpenAI for the voice'); await p.run({ action: 'change', setting: 'voice_service', value: 'OpenAI' }); await last().run();
+  says('put the voice back'); assert.match((await p.run({ action: 'undo' })).out, /I haven't changed Voice.*My last change was Voice Service: “put Voice Service back” undoes that/); says('put voice service back'); await p.run({ action: 'undo' }); await last().run(); assert.equal(p.prefs.engine, 'gemini');
+});
+
 test('the question shows the old and the new, and a yes dies when the old one has changed', async () => {
   const p = pc({ prefs: { w: ['Ada', 'Bola'] } }); says('learn the word Chidi'); const r = await p.run({ action: 'change', setting: 'known_words', value: 'Ada, Chidi' });
   assert.match(r.out, /from Ada, Bola to Ada, Chidi \(adds Chidi; takes out Bola\)/); p.prefs.w = ['Ada', 'Bola', 'Eze']; assert.match((await aware.listAsks().at(-1).run()).out, /nothing was changed/); assert.deepEqual(p.prefs.w, ['Ada', 'Bola', 'Eze']);
@@ -225,6 +261,11 @@ test('while a voice he downloaded is in use, Atlas leaves the voice settings to 
   const s = pc(); says('use OpenAI for the voice'); await s.run({ action: 'change', setting: 'voice_service', value: 'OpenAI' }); s.prefs.downloaded = { id: 'one' }; assert.match((await aware.listAsks().at(-1).run()).out, /downloaded voice is in use/); assert.equal(s.prefs.engine, undefined);
 });
 
+test('until the list of downloaded voices has been read, one he chose counts as in use', async () => {
+  const p = pc({ prefs: { voiceDevice: 'one' } }); assert.equal(p.MAP.natural_voice.blocked(), ''); p.device.status = null; says('turn off natural voice'); assert.match((await p.run({ action: 'change', setting: 'natural_voice', value: 'off' })).out, /can't read which downloaded voices.*Me → Voices/); assert.equal(p.prefs.n, undefined);
+  const q = pc(); q.device.status = null; assert.equal(q.MAP.natural_voice.blocked(), '', 'none chosen: nothing to guard');
+});
+
 test('it says changed only when it is', async () => {
   const p = pc(); p.MAP.voice_finish.set = () => {}; says('turn off AI system finish'); const r = await p.run({ action: 'change', setting: 'voice_finish', value: 'off' });
   assert.match(r.out, /^Error: nothing was changed\. AI System Finish is still on/); assert.equal(r.step, undefined); assert.equal(p.prefs.selfUndo, undefined);
@@ -233,7 +274,7 @@ test('it says changed only when it is', async () => {
 
 test('every change says the new value, and where no page shows it, that too', () => {
   for (const s of LIST.filter((y) => y.who !== 'never')) for (const device of ['phone', 'pc']) { if (!s.where[device]) continue;
-    const d = R.decide({ device, setting: s.id, value: { flag: 'off', choice: (s.values || [{}])[0].id, pick: 'Kore', language: 'fr', list: 'Ada', text: 'x1' }[s.kind], choices: ['Kore'], of: 'Gemini' }), yes = R.decide({ device, setting: s.id, value: d.value, choices: ['Kore'], of: 'Gemini', yes_to: d.say });
+    const d = R.decide({ device, setting: s.id, value: { flag: 'off', choice: (s.values || [{}])[0].id, pick: 'Kore', language: 'fr', list: 'Ada', text: 'x1' }[s.kind], choices: ['Kore'], of: 'Gemini' }), yes = R.decide({ device, setting: s.id, value: d.value, choices: ['Kore'], of: 'Gemini', yes: d });
     assert.equal(d.do, 'ask'); assert.equal(yes.do, 'change', s.id); assert.ok(yes.say.startsWith(`${s.name}${s.of ? ' (Gemini)' : ''} is now ${d.value}.`), yes.say); assert.equal(/No page here shows it/.test(yes.say), s.where[device] === 'by asking Atlas', s.id + device); }
   assert.match(R.decide({ device: 'phone', setting: 'alarm_sound', value: 'off', said: 'turn off alarm sound', hand: true, sure: true }).say, /^Alarm Sound is now off\. No page here shows it/);
 });

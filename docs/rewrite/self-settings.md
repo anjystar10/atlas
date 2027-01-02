@@ -21,7 +21,11 @@ restart. Going back follows the same rules as a change: a value that needs his y
 
 The question he is asked shows the setting, the old value and the new one, and for a model or a voice its service: "Change Model (Gemini) from
 a to b". His yes is for exactly that. If any part of it has changed by then, nothing happens and Atlas says why. After every change Atlas
-reads the setting back, and says "is now" only when it is.
+reads the setting back, and says "is now" only when it is. What went wrong is said as well, a refusal says where he can do it by hand, and a
+yes that changed nothing leaves no "Did …" under the reply (true for every tool that asks in the chat).
+
+Two AI services of his with one name are shown with their addresses, and told apart by their ids: in the question, in his yes, and in what
+can be put back. If the service he chooses has only resting keys, the choice is saved, and Atlas says which one answers meanwhile.
 
 ## What was built
 
@@ -114,7 +118,8 @@ settings in either app isn't on the list. Without a class it counts as never.
   Besides the AI service, the model and the voice service: Speak Replies, Natural Voice, Keep Listening, Hey Atlas and Wake More Easily on;
   Mute, the laptop's voice and hearing, and Don't Switch Services off; cloud hearing; a language his laptop may not know, or "any"; and the
   words he teaches it. The other way round is free.
-- **While a voice he downloaded is in use, Natural Voice, Voice and Voice Service are left to him.** Changing one would stop it.
+- **While a voice he downloaded is in use, Natural Voice, Voice and Voice Service are left to him.** Changing one would stop it. On the PC that
+  holds until the list of those voices has been read. On the phone, a chosen voice with files missing now has Stop Using in Me → Voices.
 - **A "not" never turns anything off, and a name that means the reverse never decides on or off** ("silent alarms", "animations"). Only whole
   requests on the list do ("turn off animations"); the rest asks.
 - **The value must be exact or the only match.** "On" and "off" are no longer guessed from longer words.
@@ -144,7 +149,7 @@ The board row R39 links the runs on the final commit. What they prove:
 
 | Workflow | What it shows here |
 |---|---|
-| Rust core | The list and the rules in Rust on Linux and Windows; 150 cases written by hand of what counts as his own request, and what "put it back" takes; the same answers as the PC's JavaScript; the copies of the list are current; it builds for Android |
+| Rust core | The list and the rules in Rust on Linux and Windows; about 180 cases written by hand: what counts as his own request, what "put it back" takes, services with one name; the same answers as the PC's JavaScript; the copies of the list are current; it builds for Android |
 | Compile check | The phone's Kotlin: every shared case through the Rust core (no fallback used) and through the fallback, the same. The PC: all its tests, and the real page in Electron, where the tool changes the look, Me shows it, and it goes back |
 | Files on device | The real app on Android 13 and 14: a page's idea, another app's typing, naming a setting in passing and a value that isn't his only ask; his own request changes it at once; "put it back", whatever the AI names; a yes does what it showed; a downloaded voice is left alone; trading limits and keys refused; Alarm Sound's answer gives the new value; all of it decided by the Rust core, 0 fallbacks |
 | Real hand, Real hand on device | The own-hand rules still hold with these changes |
@@ -152,7 +157,8 @@ The board row R39 links the runs on the final commit. What they prove:
 **Failing before:** `self-settings-red` (never merge) has the old tools, the first version of the own-words rule, a setting nobody classed and
 trading limits set free, under the same tests. They fail on exactly those things.
 
-The review at `8fc357e7` found seven things (R39-F1 to F7). Each has its cases; they fail on the code as it was then.
+The review at `8fc357e7` found seven things (R39-F1 to F7), and the one at `93fec7c1` three small ones (F8 to F10). Each has its cases; they
+fail on the code as it was then.
 
 CI also found two things: in the HUD, which is always dark, a light look can't be seen, so Atlas's answer now says where it shows; and a test
 that only looked for a line of text about downloaded voices, which now tries the real tool.
