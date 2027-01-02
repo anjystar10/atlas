@@ -210,7 +210,14 @@ object TradeRules {
     class Verdict(val ok: Boolean, val reasons: List<Reason> = emptyList(), val order: JSONObject? = null, val needsApproval: Boolean = false,
                   val coveredByPlan: Boolean = false, val estUsd: Double = 0.0, val worstCaseUsd: Double? = null, val summary: String = "",
                   /** Inside the user's pre-approved LIVE limits (Me → Trading), so no tap is needed. */
-                  val coveredByLimits: Boolean = false)
+                  val coveredByLimits: Boolean = false) {
+        /** For a LIVE order that may go: without a cover Kotlin found itself he is asked, and it counts against his plan if either says the plan covers it. */
+        internal fun live(covered: Boolean, byPlan: Boolean) = Verdict(ok, reasons, order, needsApproval || !covered, coveredByPlan || byPlan, estUsd, worstCaseUsd, summary, coveredByLimits)
+    }
+    private val ORDER = listOf("symbol", "side", "type", "qty", "price", "stop", "stopLoss", "takeProfit", "closing")
+    /** Does [mine], Kotlin's own answer, find the very order of [v] inside his plan or his pre-approved limits? */
+    internal fun covers(mine: Verdict, v: Verdict): Boolean = mine.ok && (mine.coveredByPlan || mine.coveredByLimits) &&
+        ORDER.all { k -> fun word(o: JSONObject?) = o?.opt(k)?.takeIf { it != JSONObject.NULL }?.toString(); word(mine.order) == word(v.order) }
 
     /** An amount of money that was read and can be right, or null. */
     private fun money(o: JSONObject, k: String): Double? = numberOf(o, k).takeIf { sane(it) }
