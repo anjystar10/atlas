@@ -566,7 +566,7 @@ object Email {
     suspend fun run(ctx: Context, c: Gemini.Call, approved: Boolean): Tools.Result {
         val a = c.args
         val acct = account(ctx) ?: return Tools.Result("No email account is connected. Ask the user to connect one in Me → Email (Gmail, Yahoo, iCloud and others need an app password), or offer to send a bot to read their email in its own browser (deploy_bot).")
-        if (acct.webmail != null) return Tools.Result("${acct.providerName} doesn't let apps sign in with a password, so this tool can't reach ${acct.email}. Send a bot to ${acct.webmail} instead (deploy_bot with what to do there); the user signs in there once.")
+        if (acct.webmail != null) return Tools.Result("Error: ${acct.providerName} doesn't let apps sign in with a password, so this tool can't reach ${acct.email}. Send a bot to ${acct.webmail} instead (deploy_bot with what to do there); the user signs in there once.")
         if (!approved) approval(c.name, a)?.let { need ->
             // >>> autonomy: small things just happen (with Undo); new people, and anything the user hasn't allowed, ask (Autonomy.kt)
             val kind = Autonomy.kindFor(ctx, c.name, a)
@@ -592,7 +592,7 @@ object Email {
                 "email_mark" -> { val n = setFlags(ctx, a.optString("ids"), if (a.has("read")) a.optBoolean("read") else null, if (a.has("starred")) a.optBoolean("starred") else null); Tools.Result("Done ($n email${if (n == 1) "" else "s"}).") }
                 "email_archive" -> { val r = archive(ctx, a.optString("ids")); Tools.Result(if (r.dest != null) "Archived ${r.moved} email${if (r.moved == 1) "" else "s"}." else "This mailbox has no archive folder, so nothing was moved.") }
                 "email_move" -> { val r = moveTo(ctx, a.optString("ids"), a.optString("folder")); Tools.Result("Moved ${r.moved} email${if (r.moved == 1) "" else "s"} to ${r.dest}.") }
-                "email_delete" -> { val r = delete(ctx, a.optString("ids")); Tools.Result(if (r.dest != null) "Deleted ${r.moved} email${if (r.moved == 1) "" else "s"} (they're in ${r.dest})." else "Nothing was deleted: there is no trash folder.", "Deleted ${r.moved} email${if (r.moved == 1) "" else "s"}") }
+                "email_delete" -> { val r = delete(ctx, a.optString("ids")); Tools.Result(if (r.dest != null) "Deleted ${r.moved} email${if (r.moved == 1) "" else "s"} (they're in ${r.dest})." else "Nothing was deleted: there is no trash folder.", if (r.dest == null) null else "Deleted ${r.moved} email${if (r.moved == 1) "" else "s"}") }
                 else -> Tools.Result("Error: unknown email tool")
             }
         } catch (e: Plain) { Tools.Result("Error: ${e.message}")

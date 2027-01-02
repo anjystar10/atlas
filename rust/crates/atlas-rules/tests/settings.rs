@@ -23,6 +23,14 @@ fn what_counts_as_his_own_request() {
         let d = settings::undo(&c["x"]);
         r.eq(&format!("back {}", c["x"]), &json!([c["want"], c["id"]]), &json!([d["do"], d["id"]]));
     }
+    for c in cases(&fx, "ids") {
+        let got = call(&format!("settings.{}", c["rule"].as_str().unwrap_or("")), &c["x"]).unwrap_or_default();
+        r.eq(&format!("ids {}", c["x"]), &json!([c["want"], c["why"]]), &json!([got["do"], got["why"]]));
+        r.eq(&format!("ids, all of it {}", c["x"]), &c["out"], &got);
+    }
+    for c in cases(&fx, "did") {
+        r.eq(&format!("did {}", c["out"]), &c["want"], &call("settings.notDone", c).unwrap_or_default());
+    }
     r.done("his own request");
 }
 
@@ -74,7 +82,7 @@ fn what_is_his_alone_stays_his_alone() {
     for s in list().iter().filter(|s| s["who"] == "never") {
         for device in ["phone", "pc"] {
             for value in ["on", "off", "live", "5"] {
-                let x = json!({ "device": device, "setting": s["id"], "value": value, "said": format!("turn on {}", s["name"]), "hand": true, "sure": true, "yes_to": format!("Turn {} on", s["name"]) });
+                let x = json!({ "device": device, "setting": s["id"], "value": value, "said": format!("turn on {}", s["name"]), "hand": true, "sure": true, "yes": { "say": format!("Turn {} on", s["name"]) } });
                 let d = settings::decide(&x);
                 assert_eq!((d["do"].as_str(), d["why"].as_str()), (Some("refuse"), Some("never")), "{x}");
                 n += 1;
@@ -131,7 +139,7 @@ fn someone_elses_words_change_nothing() {
 #[test]
 fn a_setting_nobody_listed_cannot_be_changed() {
     for name in ["", "brand_new_switch", "trading", "theme2"] {
-        let x = json!({ "device": "pc", "setting": name, "value": "on", "said": format!("turn on {name}"), "hand": true, "sure": true, "yes_to": "x" });
+        let x = json!({ "device": "pc", "setting": name, "value": "on", "said": format!("turn on {name}"), "hand": true, "sure": true, "yes": { "say": "x" } });
         assert_eq!(settings::decide(&x)["do"], "refuse", "{x}");
     }
 }
@@ -180,18 +188,43 @@ fn what_goes_to_the_cloud_always_asks() {
 /// His yes is for the very words he was shown: another old value, new value or service, and it is a no.
 #[test]
 fn a_yes_is_for_what_he_was_shown() {
-    let x = |current: &str, of: &str, yes: &str| {
+    let x = |current: &str, of: &str, yes: Value| {
         settings::decide(
-            &json!({ "device": "pc", "setting": "ai_model", "value": "m2", "current": current, "of": of, "said": "yes", "hand": true, "sure": true, "yes_to": yes }),
+            &json!({ "device": "pc", "setting": "ai_model", "value": "m2", "current": current, "of": of, "said": "yes", "hand": true, "sure": true, "yes": yes }),
         )
     };
-    let shown = x("m1", "Gemini", "")["say"].as_str().unwrap_or("").to_owned();
-    assert_eq!(shown, "Change Model (Gemini) from m1 to m2");
-    assert_eq!(x("m1", "Gemini", &shown)["do"], "change");
-    for d in
-        [x("m0", "Gemini", &shown), x("m1", "OpenAI", &shown), x("m1", "Gemini", "Change Model (Gemini) from m1 to m3")]
-    {
+    let shown = x("m1", "Gemini", Value::Null);
+    assert_eq!(shown["say"], "Change Model (Gemini) from m1 to m2");
+    assert_eq!(x("m1", "Gemini", shown.clone())["do"], "change");
+    let other = json!({ "say": "Change Model (Gemini) from m1 to m3" });
+    for d in [
+        x("m0", "Gemini", shown.clone()),
+        x("m1", "OpenAI", shown),
+        x("m1", "Gemini", other),
+        x("m1", "Gemini", json!({})),
+    ] {
         assert_eq!((d["do"].as_str(), d["why"].as_str()), (Some("refuse"), Some("moved")), "{d}");
     }
-    assert_eq!(x("m1", "", "")["why"], "service");
+    assert_eq!(x("m1", "", Value::Null)["why"], "service");
+}
+
+/// Every refusal says where he can go, unless there is no such place.
+#[test]
+fn a_refusal_says_where_to_go() {
+    let fx = fixture("settings-fixtures.json");
+    let mut n = 0;
+    for rule in ["decide", "undo", "ids"] {
+        for c in cases(&fx, rule) {
+            let d = &c["out"];
+            let place = d["where"].as_str().unwrap_or("");
+            if !matches!(d["do"].as_str(), Some("refuse" | "bad")) || matches!(place, "by asking Atlas" | "nowhere yet")
+            {
+                continue;
+            }
+            let say = d["say"].as_str().unwrap_or("");
+            assert!(if place.is_empty() { say.contains("in Me.") } else { say.contains(place) }, "{d}");
+            n += 1;
+        }
+    }
+    assert!(n > 200);
 }

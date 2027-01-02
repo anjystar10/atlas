@@ -468,7 +468,7 @@ object AwareTools {
             kind == "bot" -> if (!Bots.approve(id, yes, shown = p.token, always = yes && always, scope = if (yes) a.optString("scope").takeIf { it in listOf("today", "bot", "plan") } else null)) Tools.Result("Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.") else { Tools.Result(if (yes) "Allowed; the bot carries on." else "Denied; the bot will find another way or stop.", if (yes) "Allowed: ${p.what.take(60)}" else "Denied: ${p.what.take(60)}") }
             kind == "laptop" -> if (!withContext(Dispatchers.IO) { LinkTasks.answer(id, yes, p.token) }) Tools.Result("It was already answered on the laptop, or it asks something else now. Look at what is waiting.") else { Tools.Result(if (yes) "Allowed on the laptop." else "Denied on the laptop.", if (yes) "Allowed on your laptop: ${p.what.take(50)}" else "Denied on your laptop") }
             else -> { val ask = ChatAsk.take(p.ref) ?: return Tools.Result("Error: that request has expired; do it again.")
-                if (!yes) Tools.Result("OK, not doing it.", "Didn't: ${ask.what.take(60)}") else Tools.Result(ask.run(ctx), "Did: ${ask.what.take(60)}") }
+                if (!yes) Tools.Result("OK, not doing it.", "Didn't: ${ask.what.take(60)}") else ask.run(ctx).let { out -> Tools.Result(out, if (SettingsRules.notDone(out)) null else "Did: ${ask.what.take(60)}") } }   // (a refused or failed one leaves no tick)
         }
     }
 

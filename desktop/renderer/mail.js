@@ -117,7 +117,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
   if (!state.account) await refresh();
   const acct = state.account;
   if (!acct) return { out: 'No email account is connected. Ask the user to connect one in Me → Email (Gmail, Yahoo, iCloud and others need an app password), or offer to send a bot to read their email in its own browser (deploy_bot).' };
-  if (acct.webmail) return { out: `${acct.providerName} doesn't let apps sign in with a password, so this tool can't reach ${acct.email}. Send a bot to ${acct.webmail} instead (deploy_bot with what to do there); the user signs in there once.` };
+  if (acct.webmail) return { out: `Error: ${acct.providerName} doesn't let apps sign in with a password, so this tool can't reach ${acct.email}. Send a bot to ${acct.webmail} instead (deploy_bot with what to do there); the user signs in there once.` };
   const need = approved ? null : approvalFor(call.name, a);
   if (need) {
     let detail = need, to = '';
@@ -152,7 +152,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
       case 'email_mark': { const n = await go('flags', { ids: a.ids, read: a.read, starred: a.starred }); refresh(true).catch(() => {}); return { out: `Done (${n} email${n === 1 ? '' : 's'}).` }; }
       case 'email_archive': { const r = await go('archive', a); refresh(true).catch(() => {}); return { out: r.dest ? `Archived ${r.moved} email${r.moved === 1 ? '' : 's'}.` : "This mailbox has no archive folder, so nothing was moved." }; }
       case 'email_move': { const r = await go('move', a); return { out: `Moved ${r.moved} email${r.moved === 1 ? '' : 's'} to ${r.dest}.` }; }
-      case 'email_delete': { const r = await go('delete', a); refresh(true).catch(() => {}); return { out: r.dest ? `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'} (they're in ${r.dest}).` : 'Nothing was deleted: there is no trash folder.', step: `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'}` }; }
+      case 'email_delete': { const r = await go('delete', a); refresh(true).catch(() => {}); return { out: r.dest ? `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'} (they're in ${r.dest}).` : 'Nothing was deleted: there is no trash folder.', step: r.dest ? `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'}` : null }; }
       default: return { out: 'Error: unknown email tool' };
     }
   } catch (e) { return { out: 'Error: ' + (e.message || e) }; }

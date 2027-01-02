@@ -132,6 +132,7 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             json!(a::plan_kinds_of(&steps, Some(&g)))
         }
         "settings.find" => json!(settings::find(&text(x, "words"), &text(x, "device"))),
+        "settings.notDone" => json!(settings::not_done(&text(x, "out"))),
         "settings.decide" => settings::decide(x),
         "settings.undo" => settings::undo(x),
         "settings.describe" => json!(settings::describe(x)),
