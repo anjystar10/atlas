@@ -109,7 +109,7 @@ const GROUPS: &[Group] = &[
     Group {
         id: "phone",
         about: "calendar, contacts, calls, texts, notifications, the clock, where he is",
-        words: "calendar meeting* appointment* event* schedule* contact* number* call* ring sms text* message* whatsapp notification* reply replies \
+        words: "phone phone's send sends email* tell calendar meeting* appointment* event* schedule* contact* number* call* ring sms text* message* whatsapp notification* reply replies \
                 alarm* timer* wake location near nearby nearest close closest birthday* unread free busy today tomorrow tonight week weekend \
                 monday tuesday wednesday thursday friday saturday sunday agenda directions distance countdown minutes",
         phrases: &["where am i", "where i am", "around here", "from here", "my day", "anyone"],
@@ -234,7 +234,7 @@ const BACK: &str = "it it's that that's this these them those they one ones him 
 
 /// His words, split where a new thought may begin.
 fn clauses(low: &str) -> Vec<Vec<String>> {
-    low.split(|c: char| matches!(c, '.' | '!' | '?' | ';' | ':' | ',' | '\n'))
+    low.split(['.', '!', '?', ';', ':', ',', '\n'])
         .flat_map(|p| {
             let (_, w) = words_of(p);
             w.split(|x| matches!(x.as_str(), "and" | "then" | "but" | "or" | "so" | "also"))
@@ -255,7 +255,8 @@ fn only_asks(low: &str) -> bool {
         let Some(first) = rest.first() else { continue }; // "okay", "hey Atlas": nothing by itself
         let whole = rest.join(" ");
         let tells = TELLS.iter().any(|t| whole == *t || whole.starts_with(&format!("{t} ")));
-        if !tells && !has(ASKS, first) && !(has(CHAT, first) && rest.len() <= 4) {
+        let asks = tells || has(ASKS, first) || (has(CHAT, first) && rest.len() <= 4);
+        if !asks {
             // "…Messi or Ronaldo": it only goes on, unless it begins like a request
             if any && rest.len() <= 6 && !rest.iter().any(|w| has(ACTS, w) || has(WILL, w)) {
                 continue;

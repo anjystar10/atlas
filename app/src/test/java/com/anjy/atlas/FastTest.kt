@@ -31,7 +31,7 @@ class FastTest {
         assertTrue("more_tools" in sent)
     }
     @Test fun whatARequestNeedsIsSent() {
-        val of = mapOf("phone" to "send_sms", "device" to "open_app", "link" to "on_laptop", "bots" to "deploy_bot", "settings" to "change_setting", "files" to "generate_image", "vault" to "vault_list")
+        val of = mapOf("phone" to "phone_timer", "device" to "open_app", "link" to "on_laptop", "bots" to "deploy_bot", "settings" to "change_setting", "files" to "generate_image", "vault" to "vault_list")
         val list = cases.getJSONArray("pick"); var n = 0
         for (i in 0 until list.length()) { val c = list.getJSONObject(i); if (c.has("before") || c.has("extra") || c.has("keeps") || c.has("last")) continue
             val sent = names(plan(c.getString("text"), pending = c.optBoolean("pending"), media = c.optBoolean("media")))
@@ -42,11 +42,11 @@ class FastTest {
     }
     @Test fun leftOutComesBackAndIsNeverRunOnGuesses() {
         val p = plan("What's the capital of Peru?"); val before = names(p)
-        assertFalse("send_sms" in before)
+        assertFalse("phone_timer" in before)
         assertNull(p.wants(Gemini.Call("web_search", JSONObject(), null)))
-        assertTrue(p.wants(Gemini.Call("send_sms", JSONObject().put("to", "Bob"), null))!!.startsWith("Not run yet"))
-        assertTrue("send_sms" in names(p) && "on_laptop" !in names(p))
-        assertNull("now it's an ordinary call", p.wants(Gemini.Call("send_sms", JSONObject(), null)))
+        assertTrue(p.wants(Gemini.Call("phone_timer", JSONObject().put("minutes", 5), null))!!.startsWith("Not run yet"))
+        assertTrue("phone_timer" in names(p) && "on_laptop" !in names(p))
+        assertNull("now it's an ordinary call", p.wants(Gemini.Call("phone_timer", JSONObject(), null)))
         assertNotNull(p.wants(Gemini.Call("more_tools", JSONObject(), null)))
         assertEquals("asked for nothing in particular: everything", Tools.declarations.length(), names(p).size)
     }
