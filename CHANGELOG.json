@@ -2,26 +2,39 @@
  "_doc": "What changed in each Atlas version: one source for the phone (bundled as an asset), the PC (bundled as a resource) and the update check. 'notes' are for the user; 'abilities' are for Atlas itself (second person, what it can now do). Newest first. Set 'released' to true when that version ships; the build workflow reads the entry whose version matches the app.",
  "versions": [
   {
-    "version": "0.13.0",
-    "versionCode": 37,
-    "date": "2026-12-29",
-    "released": false,
-    "notes": [
-      "**Your phone now keeps your reminders, memories, Log and settings in a database.** A change writes only what changed, instead of the whole file. The first time Atlas opens after the update, it copies everything over, checks the copy against the original, and leaves your old file in place. After that, the old file is kept up to date as a safety copy.",
-      "**Syncing and Device Link on your phone run on Atlas's new engine**, written in Rust. If it can't do something, the old code does it instead, and Atlas counts that.",
-      "**What you'll notice: very little.** Everything should look and work as before. Me has a new part near the bottom, About, which shows what runs on the new engine and how often the old code stepped in. Your PC app works as before.",
-      "**How to go back:** in Me → About, turn off Use the New Engine. Then force stop Atlas in your phone's App Info and open it again. The old code carries on with the same data.",
-      "**The new engine now checks trading, but only by comparing.** After each trading action on your phone, it works out what it would have done and counts any difference, which you can see in Me → About. It can't place, change or stop an order.",
-      "**Restoring a backup on your phone keeps a copy first** of the reminders, memories and Log you have now. If something is missing afterwards, Me → Put Back What Was Kept adds it again. It asks first, because it can also bring back things you deleted.",
-      "If your phone can't open the database and the old file is missing too, Atlas says so and changes nothing, instead of starting empty.",
-      "Fixed: Atlas on your phone could crash when a second finger touched the screen while you swiped between pages."
-    ],
-    "abilities": [
-      "On the phone, the user's reminders, memories, Log and settings are kept in a database, and the old file is kept up to date as a safety copy. Chats and bots are still in files of their own.",
-      "Me → About on the phone shows which parts of you run on the new engine and how often the old code stepped in. To go back, the user turns off Use the New Engine there, force stops Atlas and opens it again; the data stays the same.",
-      "On the phone, the new engine compares each trading action with what it would have done, and Me → About shows the count. It only compares: it can't place, change or stop an order. If a difference is counted, tell the user plainly.",
-      "If something is missing after a restore on the phone, Me → Put Back What Was Kept can add it again. Only the user can press it, and it can bring back things they deleted."
-    ]
+   "version": "0.13.0",
+   "versionCode": 37,
+   "date": "2026-12-29",
+   "released": false,
+   "notes": [
+    "**Atlas changes its own settings when you ask.** Say or type “light mode please”, “talk slower” or “stop cutting me off”, and it's done at once. “Put it back” returns the last change. What starts sending your words or your voice to a cloud service, and which AI or voice service you use, needs your yes every time.",
+    "**Your own things stay yours.** Keys, LIVE trading and its limits, permissions, linking, connections and erasing can't be changed by Atlas, even if you ask. It tells you where to do it yourself. Words in a page or an email never change a setting: only your own latest message can.",
+    "**A long request is shown whole.** When Atlas asks to send a long email, all of it is in the chat, not only the beginning. If something is too long to show, a yes in the chat doesn't count for it.",
+    "**Your phone now keeps your reminders, memories, Log and settings in a database.** A change writes only what changed, instead of the whole file. The first time Atlas opens after the update, it copies everything over, checks the copy against the original, and leaves your old file in place. After that, the old file is kept up to date as a safety copy.",
+    "**Syncing and Device Link on your phone run on Atlas's new engine**, written in Rust. If it can't do something, the old code does it instead, and Atlas counts that.",
+    "**More of Atlas runs in Rust, on both your devices.** One copy of the rules now answers on your phone and in your PC app: times and dates, triggers, what bots may do, tidy wording, and the limits checked before every trade. The old code is still there and steps in if the new one can't. On your PC, ask Atlas for its status to see which one answered.",
+    "**Whose yes it is, is decided by the new code alone on your phone.** If it can't run, a typed or spoken yes doesn't count, and you can still tap Allow.",
+    "**What you'll notice of the new engine: very little.** Everything should look and work as before. On your phone, Me has a new part near the bottom, About, which shows what runs on the new engine and how often the old code stepped in.",
+    "**Still being tried, and off:** New Engine for Thinking, in Me → About on your phone. With it on, the phone talks to your AI services through the new engine.",
+    "**How to go back:** in Me → About, turn off Use the New Engine. Then force stop Atlas in your phone's App Info and open it again. The old code carries on with the same data.",
+    "**The new engine now checks trading, but only by comparing.** After each trading action on your phone, it works out what it would have done and counts any difference, which you can see in Me → About. It can't place, change or stop an order.",
+    "**“Done without asking” lists only what was really done.** An action that failed no longer stands there.",
+    "On your PC, Esc takes back what you're saying, or quiets Atlas, before it closes a terminal that opened by itself. If you read a request while another app had the keyboard, Atlas tells you to click on it first.",
+    "**Restoring a backup on your phone keeps a copy first** of the reminders, memories and Log you have now. If something is missing afterwards, Me → Put Back What Was Kept adds it again. It asks first, because it can also bring back things you deleted.",
+    "If your phone can't open the database and the old file is missing too, Atlas says so and changes nothing, instead of starting empty.",
+    "Fixed: Atlas on your phone could crash when a second finger touched the screen while you swiped between pages."
+   ],
+   "abilities": [
+    "You can change your own settings with change_setting when the user's own latest message asks for it, and undo the last change when they say “put it back”. If it says it needs their yes, ask in one short line. If it refuses, say where they do it by hand. Never say a setting changed unless the tool says so.",
+    "You can't change AI keys, Share My AI Keys, trading limits, LIVE trading, permissions, linked devices, connections, sign-ins, updates or erasing, whoever asks. Tell the user where it is in Me.",
+    "A request you put to the user is shown whole in the chat. If the app says that it isn't all there, a yes in the chat doesn't count for it: tell them to allow it on its card, or to make it shorter.",
+    "On the phone, the user's reminders, memories, Log and settings are kept in a database, and the old file is kept up to date as a safety copy. Chats and bots are still in files of their own.",
+    "Me → About on the phone shows which parts of you run on the new engine and how often the old code stepped in. To go back, the user turns off Use the New Engine there, force stops Atlas and opens it again; the data stays the same.",
+    "On the phone, the new engine compares each trading action with what it would have done, and Me → About shows the count. It only compares: it can't place, change or stop an order. If a difference is counted, tell the user plainly.",
+    "If something is missing after a restore on the phone, Me → Put Back What Was Kept can add it again. Only the user can press it, and it can bring back things they deleted.",
+    "On the PC, self_status says whether the new code (Rust) or the old JavaScript answered the shared rules, and how often the old one stepped in. If the two differed even once, tell the user plainly.",
+    "New Engine for Thinking in Me → About on the phone is the user's to switch. It changes the next time Atlas starts."
+   ]
   },
   {
     "version": "0.12.7",
