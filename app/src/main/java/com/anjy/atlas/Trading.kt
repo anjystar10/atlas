@@ -521,7 +521,7 @@ object Trading {
             return JSONObject().put("id", c.optString("id")).put("symbol", c.optString("name").uppercase()).put("tickSize", if (tick.isNaN()) "unreadable" else BigStr(tick)).put("tickValue", if (tv.isNaN()) "unreadable" else tv)
                 .put("pointValue", if (pv.isFinite()) pv else "unreadable").put("futures", true).put("qtyStep", "1").put("minQty", "1")
                 // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (TradeRules.dollarContract)
-                .also { o -> if (TradeRules.dollarContract(c.optString("id"), c.optString("name"))) o.put("quote", "USD") }.also { contracts[s] = it; contracts[it.optString("symbol")] = it }
+                .also { o -> if (TradeRules.dollarContract(c.optString("id"), c.optString("name"), pv)) o.put("quote", "USD") }.also { contracts[s] = it; contracts[it.optString("symbol")] = it }
         }
         private fun BigStr(d: Double) = java.math.BigDecimal(d.toString()).stripTrailingZeros().toPlainString()
         override fun remoteAccounts(): JSONArray = safe("/api/Account/search", JSONObject().put("onlyActiveAccounts", true)).optJSONArray("accounts") ?: JSONArray()

@@ -113,10 +113,10 @@ class TradeRulesTest {
     /** LIVE-R7: only contracts surely worth dollars; Rust and the Kotlin beside it say the same of every one. */
     @Test fun onlyContractsSurelyInDollars() {
         val before = RustCore.fallbacks.get()
-        for (id in listOf("CON.F.US.ENQ.Z26", "CON.F.US.EP.H7", "CON.F.US.CLE.F27", "CON.F.US.RP.Z26", "CON.F.US.XYZ.Z26", "CON.F.EU.FDAX.Z26", "x CON.F.US.ENQ.Z26", "CON.F.US.enq.Z26", "")) for (name in listOf("NQZ6", "esh27", "CLF7", "RPZ6", "XYZZ6", "NQ", "")) {
-            val rust = RustCore.bool(RustCore.call("trade.dollarContract", RustCore.args("id" to id, "name" to name))!!); assertEquals("$id $name", rust, TradeRules.dollarContractKt(id, name)); assertEquals("$id $name", rust, TradeRules.dollarContract(id, name))
+        for (id in listOf("CON.F.US.ENQ.Z26", "CON.F.US.EP.H7", "CON.F.US.CLE.F27", "CON.F.US.RP.Z26", "CON.F.US.XYZ.Z26", "CON.F.EU.FDAX.Z26", "x CON.F.US.ENQ.Z26", "CON.F.US.enq.Z26", "")) for (name in listOf("NQZ6", "esh27", "CLF7", "RPZ6", "XYZZ6", "NQ", "")) for (pv in listOf(20.0, 50.0, 0.0, -20.0, Double.NaN)) {
+            val rust = RustCore.bool(RustCore.call("trade.dollarContract", RustCore.args("id" to id, "name" to name, "pointValue" to pv))!!); assertEquals("$id $name $pv", rust, TradeRules.dollarContractKt(id, name, pv)); assertEquals("$id $name $pv", rust, TradeRules.dollarContract(id, name, pv))
         }
-        assertTrue(TradeRules.dollarContract("CON.F.US.ENQ.Z26", "NQZ6")); assertFalse(TradeRules.dollarContract("CON.F.US.XYZ.Z26", "XYZZ6")); assertEquals(before, RustCore.fallbacks.get())
+        assertTrue(TradeRules.dollarContract("CON.F.US.ENQ.Z26", "NQZ6", 20.0)); assertFalse(TradeRules.dollarContract("CON.F.US.ENQ.Z26", "NQZ6", 50.0)); assertFalse(TradeRules.dollarContract("CON.F.US.CLE.Z26", "CLZ6", 1000.0)); assertEquals(before, RustCore.fallbacks.get())
     }
 
     @Test fun allowedSymbolsNeedMoreThanAPrefix() {

@@ -171,7 +171,9 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             json!({ "starts": d.starts, "waiting": d.waiting, "hint": d.hint })
         }
         "threads.transcript" => json!(threads::transcript(&x["thread"], &bots_list_of(x), x["max"].as_u64().unwrap_or_default() as usize)),
-        "trade.dollarContract" => json!(trade::dollar_contract(&text(x, "id"), &text(x, "name"))),
+        "trade.dollarContract" => {
+            json!(trade::dollar_contract(&text(x, "id"), &text(x, "name"), trade::number_of(x.get("pointValue"))))
+        }
         "trade.check" => match trade::check(&x["order"], &x["inst"], &x["market"], &x["account"], &x["state"], &x["plan"]) {
             Ok(c) => json!({ "ok": true, "order": c.order, "needsApproval": c.needs_approval, "coveredByPlan": c.covered_by_plan,
                 "coveredByLimits": c.covered_by_limits, "estUsd": c.est_usd, "worstCaseUsd": c.worst_case_usd, "summary": c.summary }),

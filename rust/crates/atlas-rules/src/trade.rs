@@ -166,28 +166,46 @@ fn in_dollars(inst: &Value, sym: &str, futures: bool) -> bool {
     let (base, quote) = (word("base"), word("quote"));
     DOLLARS.contains(&quote) && (futures || (!base.is_empty() && sym.strip_suffix(quote) == Some(base)))
 }
-/// Futures that are surely worth dollars, by the name a trader uses ...
-const DOLLAR_NAMES: [&str; 51] = [
-    "ES", "MES", "NQ", "MNQ", "RTY", "M2K", "YM", "MYM", "NKD", "6A", "6B", "6C", "6E", "6J", "6M", "6N", "6S", "E7",
-    "M6A", "M6B", "M6E", "CL", "QM", "MCL", "NG", "QG", "MNG", "RB", "HO", "PL", "GC", "MGC", "SI", "SIL", "HG", "MHG",
-    "ZC", "ZW", "ZS", "ZM", "ZL", "HE", "LE", "ZT", "ZF", "ZN", "TN", "ZB", "UB", "MBT", "MET",
-];
-/// ... and by the code in the contract's id, which is often another one (NQ is ENQ).
-const DOLLAR_IDS: [&str; 51] = [
-    "EP", "MES", "ENQ", "MNQ", "RTY", "M2K", "YM", "MYM", "NKD", "DA6", "BP6", "CA6", "EU6", "JY6", "MX6", "NE6",
-    "SF6", "EEU", "M6A", "M6B", "M6E", "CLE", "NQM", "MCLE", "NGE", "NQG", "MNG", "RBE", "HOE", "PLE", "GCE", "MGC",
-    "SIE", "SIL", "CPE", "MHG", "ZCE", "ZWA", "ZSE", "ZME", "ZLE", "HE", "GLE", "TUA", "FVA", "TYA", "TNA", "USA",
-    "ULA", "MBT", "GMET",
+/// Futures that are surely worth dollars: the name a trader uses, the code in ProjectX's contract id, and what one point of the price is worth in
+/// dollars. A contract is here only when all three were confirmed on 2027-01-02 (LIVE-R7); the sources stand in `docs/rewrite/futures-dollars.md`.
+/// What isn't confirmed stays out, also if it is surely in dollars (oil, gold, silver, copper, grains, Treasuries): refused is the safe side.
+const DOLLAR_CONTRACTS: [(&str, &str, f64); 24] = [
+    ("ES", "EP", 50.0),
+    ("MES", "MES", 5.0),
+    ("NQ", "ENQ", 20.0),
+    ("MNQ", "MNQ", 2.0),
+    ("RTY", "RTY", 50.0),
+    ("M2K", "M2K", 5.0),
+    ("NKD", "NKD", 5.0),
+    ("MBT", "MBT", 0.1),
+    ("MET", "GMET", 0.1),
+    ("6A", "DA6", 100_000.0),
+    ("M6A", "M6A", 10_000.0),
+    ("6B", "BP6", 62_500.0),
+    ("M6B", "M6B", 6250.0),
+    ("6C", "CA6", 100_000.0),
+    ("6E", "EU6", 125_000.0),
+    ("M6E", "M6E", 12_500.0),
+    ("E7", "EEU", 62_500.0),
+    ("6J", "JY6", 12_500_000.0),
+    ("6S", "SF6", 125_000.0),
+    ("6M", "MX6", 500_000.0),
+    ("6N", "NE6", 100_000.0),
+    ("HE", "HE", 400.0),
+    ("LE", "GLE", 400.0),
+    ("QG", "NQG", 2500.0),
 ];
 js_re!(CONTRACT_ID, r"^CON\.F\.US\.([A-Z0-9]+)\.[FGHJKMNQUVXZ][0-9]{1,2}$");
 js_re!(NAMED_MONTH, r"[FGHJKMNQUVXZ][0-9]{1,2}$");
 
-/// Is this futures contract surely worth dollars? The broker doesn't say what it is priced in, so only what is on both lists is, by its id and by
-/// its name; every other one is refused, also one in dollars that nobody has put here yet (LIVE-R7).
-pub fn dollar_contract(id: &str, name: &str) -> bool {
-    let root = js::exec(&CONTRACT_ID, id).and_then(|m| m.get(1).copied().flatten());
+/// Is this futures contract surely worth dollars? The broker doesn't say what it is priced in. So its id, its name and its own dollars per point
+/// (`point_value`: tick value over tick size) must all be those of one contract on the list; every other one is refused (LIVE-R7).
+pub fn dollar_contract(id: &str, name: &str, point_value: f64) -> bool {
+    let root = js::exec(&CONTRACT_ID, id).and_then(|m| m.get(1).copied().flatten()).unwrap_or_default();
     let named = js::replace(&NAMED_MONTH, &js::upper(name), false, "");
-    root.is_some_and(|r| DOLLAR_IDS.contains(&r)) && DOLLAR_NAMES.contains(&named.as_str())
+    DOLLAR_CONTRACTS
+        .iter()
+        .any(|(n, code, worth)| *n == named && *code == root && (point_value - worth).abs() <= worth * 1e-6)
 }
 js_re!(FUTURES_MONTH, r"^[FGHJKMNQUVXZ]\d{1,2}$");
 
@@ -468,7 +486,6 @@ const APART: f64 = 1.2;
 
 const NOT_DOLLARS_PAIR: &str = "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.";
 const CURRENCY_UNREAD: &str = "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment.";
-const NOT_DOLLARS_CONTRACT: &str = "Atlas can't be sure that this contract is priced in dollars, so what the order is worth and can lose can't be checked against this account's limits.";
 
 /// Checks one order against the account's limits, the user's plan and today's state.
 /// `order`: `{symbol, side, qty?, notional?, type, limit?, stop?, stopLoss?, takeProfit?, closing?}`;
@@ -570,13 +587,15 @@ pub fn check(
         // no word on the currency at all: the exchange's answer was incomplete, and another try may bring it (LIVE-R8)
         let unread = inst.get("quote").and_then(Value::as_str).unwrap_or_default().is_empty();
         let why = if futures {
-            NOT_DOLLARS_CONTRACT
+            format!(
+                "Atlas opens a contract only when it knows for certain what its price is worth in dollars, and {sym} isn't on that list. Your limits couldn't be checked for it, so nothing was sent. Closing a position you already have in it still works."
+            )
         } else if unread {
-            CURRENCY_UNREAD
+            CURRENCY_UNREAD.to_owned()
         } else {
-            NOT_DOLLARS_PAIR
+            NOT_DOLLARS_PAIR.to_owned()
         };
-        no("currency", why.into());
+        no("currency", why);
     }
 
     // the price this order will (roughly) fill at

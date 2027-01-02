@@ -198,7 +198,7 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
     if (!c) throw new BrokerError(`No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).`, 'symbol');
     const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1',
       // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (traderules.js, dollarContract)
-      quote: dollarContract(c.id, c.name) ? 'USD' : null };
+      quote: dollarContract(c.id, c.name, numberOf(c.tickValue) / numberOf(c.tickSize)) ? 'USD' : null };
     contracts.set(s, out); contracts.set(out.name, out); return out;
   }
   return {

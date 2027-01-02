@@ -114,12 +114,16 @@ object TradeRules {
      * dollars, so an order that opens or adds needs one of them (LIVE-R1). Same list on the PC and in the Rust core.
      */
     private val DOLLARS = setOf("USD", "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "DAI")
-    /** Futures that are surely worth dollars, by the name a trader uses and by the code in the contract's id. The same lists as in Rust (trade.rs, dollar_contract), which says yes too or it isn't (LIVE-R7). */
-    private val DOLLAR_NAMES = "ES MES NQ MNQ RTY M2K YM MYM NKD 6A 6B 6C 6E 6J 6M 6N 6S E7 M6A M6B M6E CL QM MCL NG QG MNG RB HO PL GC MGC SI SIL HG MHG ZC ZW ZS ZM ZL HE LE ZT ZF ZN TN ZB UB MBT MET".split(" ").toSet()
-    private val DOLLAR_IDS = "EP MES ENQ MNQ RTY M2K YM MYM NKD DA6 BP6 CA6 EU6 JY6 MX6 NE6 SF6 EEU M6A M6B M6E CLE NQM MCLE NGE NQG MNG RBE HOE PLE GCE MGC SIE SIL CPE MHG ZCE ZWA ZSE ZME ZLE HE GLE TUA FVA TYA TNA USA ULA MBT GMET".split(" ").toSet()
+    /** Futures that are surely worth dollars: "name code dollars-per-point", each confirmed (docs/rewrite/futures-dollars.md). The same list as in Rust (trade.rs, dollar_contract), which says yes too or it isn't (LIVE-R7). */
+    private val DOLLAR_CONTRACTS = "ES EP 50, MES MES 5, NQ ENQ 20, MNQ MNQ 2, RTY RTY 50, M2K M2K 5, NKD NKD 5, MBT MBT 0.1, MET GMET 0.1, 6A DA6 100000, M6A M6A 10000, 6B BP6 62500, M6B M6B 6250, 6C CA6 100000, 6E EU6 125000, M6E M6E 12500, E7 EEU 62500, 6J JY6 12500000, 6S SF6 125000, 6M MX6 500000, 6N NE6 100000, HE HE 400, LE GLE 400, QG NQG 2500"
+        .split(", ").map { it.split(" ") }
     private val CONTRACT_ID = Regex("CON\\.F\\.US\\.([A-Z0-9]+)\\.[FGHJKMNQUVXZ][0-9]{1,2}"); private val NAMED_MONTH = Regex("[FGHJKMNQUVXZ][0-9]{1,2}$")
-    internal fun dollarContractKt(id: String, name: String) = CONTRACT_ID.matchEntire(id)?.let { it.groupValues[1] in DOLLAR_IDS } == true && name.uppercase().replace(NAMED_MONTH, "") in DOLLAR_NAMES
-    fun dollarContract(id: String, name: String): Boolean = dollarContractKt(id, name) && RustCore.rule("trade.dollarContract", RustCore.args("id" to id, "name" to name), { RustCore.bool(it) }) { true }
+    internal fun dollarContractKt(id: String, name: String, pointValue: Double): Boolean {
+        val code = CONTRACT_ID.matchEntire(id)?.groupValues?.get(1) ?: return false; val named = name.uppercase().replace(NAMED_MONTH, "")
+        return DOLLAR_CONTRACTS.any { (a, c, worth) -> a == named && c == code && abs(pointValue - worth.toDouble()) <= worth.toDouble() * 1e-6 }
+    }
+    fun dollarContract(id: String, name: String, pointValue: Double): Boolean = dollarContractKt(id, name, pointValue) &&
+        RustCore.rule("trade.dollarContract", RustCore.args("id" to id, "name" to name, "pointValue" to pointValue), { RustCore.bool(it) }) { true }
     /** Is this instrument surely priced in dollars, by the broker's own word for it (quote)? A pair's name has to say the same: base and quote, and nothing else. */
     private fun inDollars(inst: JSONObject, sym: String): Boolean {
         val quote = inst.opt("quote") as? String ?: return false; val base = inst.opt("base") as? String
@@ -375,7 +379,7 @@ object TradeRules {
         if (!closing && l.symbols.isNotEmpty() && l.symbols.none { symbolAllowedKt(sym, it) }) no("symbol", "$sym isn't on this account's allowed list (${l.symbols.joinToString(", ")}).")
         if (!closing && !inHours(l.hours, state.optInt("minuteOfDay"), state.optInt("isoDay"))) no("hours", "It's outside the trading hours set for this account (${l.hours?.start}–${l.hours?.end}).")
         if (!closing && !(pv > 0)) no("bad_instrument", "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.")
-        if (!closing && !dollars) no("currency", if (futures) "Atlas can't be sure that this contract is priced in dollars, so what the order is worth and can lose can't be checked against this account's limits." else if ((inst.opt("quote") as? String).isNullOrEmpty()) "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment." else "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.")
+        if (!closing && !dollars) no("currency", if (futures) "Atlas opens a contract only when it knows for certain what its price is worth in dollars, and $sym isn't on that list. Your limits couldn't be checked for it, so nothing was sent. Closing a position you already have in it still works." else if ((inst.opt("quote") as? String).isNullOrEmpty()) "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment." else "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.")
 
         val first = if (side == "buy") market.opt("ask") else market.opt("bid")   // none (or 0): the last price; one that can't be read is never replaced
         var ref = when (type) {
