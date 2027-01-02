@@ -824,6 +824,8 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             json!(projects::check_plan(&|n| files.iter().any(|f| f == n), x["check"].as_str()))
         }
         "projects.tail" => json!(projects::tail(&text(x, "text"), x["max"].as_u64().unwrap_or(12_000) as usize)),
+        // the shortest wait before the first word (fast.rs)
+        fast if fast.starts_with("fast.") => crate::fast::call(fast, x)?,
         other => return Err(format!("no rule {other:?} in this version of the core")),
     })
 }

@@ -60,6 +60,7 @@ pub mod bots;
 pub mod browser;
 pub mod consent;
 pub mod dispatch;
+pub mod fast;
 pub mod home;
 mod js;
 pub mod link;

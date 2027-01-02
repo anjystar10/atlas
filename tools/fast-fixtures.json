@@ -1,0 +1,795 @@
+{
+ "about": "Which tools go with a request (fast.rs, board R42). need: these groups must be sent; none: nothing but the core; all: everything. The apps check their own real tool lists against the same file.",
+ "core": [
+  "set_reminder",
+  "update_reminder",
+  "remember",
+  "forget",
+  "read_log",
+  "web_search",
+  "read_page",
+  "start_focus",
+  "answer_approval"
+ ],
+ "tools": [
+  "set_reminder",
+  "update_reminder",
+  "remember",
+  "forget",
+  "read_log",
+  "web_search",
+  "read_page",
+  "start_focus",
+  "answer_approval",
+  "change_setting",
+  "open_app",
+  "list_apps",
+  "open_link",
+  "open_path",
+  "list_files",
+  "read_file",
+  "write_file",
+  "run_command",
+  "look_at_screen",
+  "click",
+  "type_text",
+  "press_keys",
+  "scroll",
+  "on_phone",
+  "deploy_bot",
+  "save_skill",
+  "set_routine",
+  "bots",
+  "autonomy",
+  "web",
+  "email_list",
+  "email_read",
+  "email_search",
+  "email_draft",
+  "email_send",
+  "file_read",
+  "file_search",
+  "about_atlas",
+  "self_status",
+  "whats_around",
+  "check_updates",
+  "update_atlas",
+  "trade_accounts",
+  "trade_quote",
+  "trade_order",
+  "trade_close",
+  "trade_stop_all",
+  "calendar_add",
+  "calendar_events",
+  "find_contact",
+  "phone_alarm",
+  "phone_timer",
+  "send_sms",
+  "messages_recent",
+  "reply_message",
+  "get_location",
+  "vault_list",
+  "generate_image",
+  "make_document",
+  "project_new",
+  "project_run"
+ ],
+ "pick": [
+  {
+   "text": "What's the capital of Peru?",
+   "none": true
+  },
+  {
+   "text": "how far is the moon",
+   "none": true
+  },
+  {
+   "text": "Who won the 1998 World Cup?",
+   "none": true
+  },
+  {
+   "text": "why is the sky blue",
+   "none": true
+  },
+  {
+   "text": "explain quantum tunnelling like I'm ten",
+   "none": true
+  },
+  {
+   "text": "tell me a joke",
+   "none": true
+  },
+  {
+   "text": "Thanks!",
+   "none": true
+  },
+  {
+   "text": "hey atlas",
+   "none": true
+  },
+  {
+   "text": "what's 15% of 240?",
+   "none": true
+  },
+  {
+   "text": "who is taller, Messi or Ronaldo?",
+   "none": true
+  },
+  {
+   "text": "what does ephemeral mean",
+   "none": true
+  },
+  {
+   "text": "is it true that bats are blind",
+   "none": true
+  },
+  {
+   "text": "How do vaccines work?",
+   "none": true
+  },
+  {
+   "text": "when did Nigeria become independent",
+   "none": true
+  },
+  {
+   "text": "describe the French Revolution and why it began",
+   "none": true
+  },
+  {
+   "text": "ok thanks",
+   "none": true
+  },
+  {
+   "text": "do you think aliens exist",
+   "none": true
+  },
+  {
+   "text": "what is the meaning of life",
+   "none": true
+  },
+  {
+   "text": "which is heavier, iron or lead?",
+   "none": true
+  },
+  {
+   "text": "Tell me about Ada Lovelace.",
+   "none": true
+  },
+  {
+   "text": "how old is the universe",
+   "none": true
+  },
+  {
+   "text": "do the thing we talked about",
+   "all": true
+  },
+  {
+   "text": "sort it",
+   "all": true
+  },
+  {
+   "text": "abeg help me",
+   "all": true
+  },
+  {
+   "text": "fais-le maintenant",
+   "all": true
+  },
+  {
+   "text": "wetin dey happen",
+   "all": true
+  },
+  {
+   "text": "Kini iroyin?",
+   "all": true
+  },
+  {
+   "text": "ina kwana",
+   "all": true
+  },
+  {
+   "text": "yes",
+   "all": true
+  },
+  {
+   "text": "do it",
+   "all": true
+  },
+  {
+   "text": "go ahead",
+   "all": true
+  },
+  {
+   "text": "the second one",
+   "all": true
+  },
+  {
+   "text": "that one",
+   "all": true
+  },
+  {
+   "text": "Tunde",
+   "all": true
+  },
+  {
+   "text": "again",
+   "all": true
+  },
+  {
+   "text": "handle everything",
+   "all": true
+  },
+  {
+   "text": "arrange something nice for her",
+   "all": true
+  },
+  {
+   "text": "make it better",
+   "all": true
+  },
+  {
+   "text": "¿qué hora es?",
+   "all": true
+  },
+  {
+   "text": "今天天气怎么样",
+   "all": true
+  },
+  {
+   "text": "",
+   "all": true
+  },
+  {
+   "text": "send an email to Tunde saying I'm late",
+   "need": [
+    "mail",
+    "phone",
+    "link"
+   ]
+  },
+  {
+   "text": "any new mail?",
+   "need": [
+    "mail"
+   ]
+  },
+  {
+   "text": "did Sarah reply?",
+   "need": [
+    "mail",
+    "phone"
+   ]
+  },
+  {
+   "text": "have I heard back from the bank",
+   "need": [
+    "mail"
+   ]
+  },
+  {
+   "text": "what's in my inbox and is anything urgent",
+   "need": [
+    "mail"
+   ]
+  },
+  {
+   "text": "tell Bob I'm running late"
+  },
+  {
+   "text": "text mum happy birthday",
+   "need": [
+    "phone",
+    "link"
+   ]
+  },
+  {
+   "text": "message Chidi on WhatsApp",
+   "need": [
+    "phone",
+    "link",
+    "device"
+   ]
+  },
+  {
+   "text": "call my sister",
+   "need": [
+    "phone",
+    "link"
+   ]
+  },
+  {
+   "text": "what's on my calendar tomorrow",
+   "need": [
+    "phone"
+   ]
+  },
+  {
+   "text": "am I free on Friday?",
+   "need": [
+    "phone"
+   ]
+  },
+  {
+   "text": "set a timer for ten minutes",
+   "need": [
+    "phone"
+   ]
+  },
+  {
+   "text": "wake me at six",
+   "need": [
+    "phone"
+   ]
+  },
+  {
+   "text": "where am I",
+   "need": [
+    "phone"
+   ]
+  },
+  {
+   "text": "buy one contract of NQ",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "close my gold position",
+   "need": [
+    "trade",
+    "device"
+   ]
+  },
+  {
+   "text": "how are my trades doing?",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "what's gold at?",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "am I up or down today",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "move my stop to break even",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "flatten everything",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "what's my drawdown",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "go long ES at market with a 10 point stop",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "what's bitcoin's price",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "cancel the order",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "open Spotify",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "what's on my screen?",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "click the blue button",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "run npm install in that folder",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "find my CV in Downloads",
+   "need": [
+    "device",
+    "files"
+   ]
+  },
+  {
+   "text": "turn off the wifi",
+   "need": [
+    "device",
+    "settings"
+   ]
+  },
+  {
+   "text": "play some music",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "take a screenshot",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "type hello into it",
+   "need": [
+    "device"
+   ]
+  },
+  {
+   "text": "what files are on my desktop",
+   "need": [
+    "device",
+    "files"
+   ]
+  },
+  {
+   "text": "check my phone for a code from GTBank",
+   "need": [
+    "link",
+    "phone"
+   ]
+  },
+  {
+   "text": "do it on my laptop",
+   "need": [
+    "link"
+   ]
+  },
+  {
+   "text": "research the best laptops under $800 and compare them",
+   "need": [
+    "bots",
+    "link"
+   ]
+  },
+  {
+   "text": "send a bot to find me a flat in Lekki",
+   "need": [
+    "bots"
+   ]
+  },
+  {
+   "text": "how are my bots doing?",
+   "need": [
+    "bots"
+   ]
+  },
+  {
+   "text": "every morning at 8 give me the news",
+   "need": [
+    "bots"
+   ]
+  },
+  {
+   "text": "when I ask for a report, do it like this",
+   "need": [
+    "bots"
+   ]
+  },
+  {
+   "text": "book me a flight to Abuja on Friday",
+   "need": [
+    "web",
+    "bots"
+   ]
+  },
+  {
+   "text": "log in to my bank's website",
+   "need": [
+    "web",
+    "vault"
+   ]
+  },
+  {
+   "text": "sign me up for that newsletter",
+   "need": [
+    "web"
+   ]
+  },
+  {
+   "text": "fill in the form at example.com",
+   "need": [
+    "web"
+   ]
+  },
+  {
+   "text": "use a deeper voice",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "dark mode please",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "what version are you?",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "what can you do?",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "what's new in the last update",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "stop asking me for every little thing",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "talk slower",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "call me Anjy from now on",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "how much battery have I got left?",
+   "need": [
+    "settings"
+   ]
+  },
+  {
+   "text": "make a spreadsheet of my expenses",
+   "need": [
+    "files"
+   ]
+  },
+  {
+   "text": "draw me a logo for a coffee shop",
+   "need": [
+    "files"
+   ]
+  },
+  {
+   "text": "summarise this pdf",
+   "need": [
+    "files"
+   ]
+  },
+  {
+   "text": "write me a CV",
+   "need": [
+    "files"
+   ]
+  },
+  {
+   "text": "what's my Netflix password",
+   "need": [
+    "vault"
+   ]
+  },
+  {
+   "text": "which logins have I saved?",
+   "need": [
+    "vault"
+   ]
+  },
+  {
+   "text": "build me a website for my shop",
+   "need": [
+    "project",
+    "link",
+    "bots"
+   ]
+  },
+  {
+   "text": "fix the bug in my notes app",
+   "need": [
+    "project",
+    "link"
+   ]
+  },
+  {
+   "text": "run the tests in the project",
+   "need": [
+    "project"
+   ]
+  },
+  {
+   "text": "can you code a snake game",
+   "need": [
+    "project"
+   ]
+  },
+  {
+   "text": "remind me to email Sarah at 5pm",
+   "need": [
+    "mail"
+   ]
+  },
+  {
+   "text": "what should I do about the email from Bob?",
+   "need": [
+    "mail"
+   ]
+  },
+  {
+   "text": "why don't you close it?",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "what's gold at, and buy one if it's under 2000",
+   "need": [
+    "trade"
+   ]
+  },
+  {
+   "text": "and tomorrow?",
+   "need": [
+    "phone"
+   ],
+   "before": "what's on my calendar today?",
+   "last": [
+    "phone"
+   ],
+   "idleMs": 20000
+  },
+  {
+   "text": "is it still open?",
+   "need": [
+    "trade"
+   ],
+   "before": "buy one contract of NQ",
+   "last": [
+    "trade",
+    "device"
+   ],
+   "idleMs": 60000
+  },
+  {
+   "text": "what about the other one?",
+   "need": [
+    "mail"
+   ],
+   "before": "read me the email from Tunde",
+   "last": [
+    "mail"
+   ],
+   "idleMs": 60000
+  },
+  {
+   "text": "what about the other one?",
+   "need": [
+    "mail"
+   ],
+   "before": "read me the email from Tunde",
+   "last": [
+    "mail"
+   ],
+   "idleMs": 9000000
+  },
+  {
+   "text": "What's the capital of Peru?",
+   "all": true,
+   "pending": true
+  },
+  {
+   "text": "What's the capital of Peru?",
+   "need": [
+    "trade",
+    "mail"
+   ],
+   "keeps": true,
+   "last": [
+    "trade",
+    "mail"
+   ],
+   "idleMs": 60000
+  },
+  {
+   "text": "What's the capital of Peru?",
+   "none": true,
+   "keeps": true,
+   "last": [
+    "trade",
+    "mail"
+   ],
+   "idleMs": 600000
+  },
+  {
+   "text": "What's the capital of Peru?",
+   "none": true,
+   "last": [
+    "trade",
+    "mail"
+   ],
+   "idleMs": 60000
+  },
+  {
+   "text": "what is this?",
+   "need": [
+    "files"
+   ],
+   "media": true
+  },
+  {
+   "text": "what are my open issues on github",
+   "need": [
+    "other"
+   ],
+   "extra": [
+    {
+     "name": "mcp_github_list_issues",
+     "about": "List issues in a GitHub repository"
+    }
+   ]
+  },
+  {
+   "text": "add milk to my todoist",
+   "need": [
+    "other"
+   ],
+   "extra": [
+    {
+     "name": "mcp_todoist_create",
+     "about": "Creates a task"
+    }
+   ]
+  },
+  {
+   "text": "How do vaccines work?",
+   "none": true,
+   "extra": [
+    {
+     "name": "mcp_github_list_issues",
+     "about": "List issues in a GitHub repository"
+    }
+   ]
+  }
+ ]
+}
