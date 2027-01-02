@@ -47,7 +47,7 @@ The voice itself sounds as flat as before: that is a separate job, not part of 0
 
 | # | Do this | You should see |
 |---|---|---|
-| ★ 18 | If you have a Bybit practice account: ask for a small order in ETHBTC. | Refused, in words: Atlas can't be sure it's priced in dollars. |
+| ★ 18 | If you have a Bybit practice account: ask for a small order in ETHBTC. | No order is placed, and Atlas says why, or offers ETHUSDT instead. |
 | 19 | Ask for a small practice order in ETHUSDT, then close it. | It goes through as before, both times, without a new question. |
 
 **An app that dims or tints the whole phone screen stops every yes on the phone.** Atlas then says "Another app is showing something over Atlas, so nothing was allowed.

@@ -4,8 +4,8 @@
   {
     "version": "0.12.7",
     "versionCode": 36,
-    "date": "2026-12-30",
-    "released": false,
+    "date": "2027-01-03",
+    "released": true,
     "notes": [
       "**Only your own hand can say yes.** Another app or program on your phone or PC could press Allow for you. Atlas now asks Windows or Android where each press came from, and a yes counts only from your own mouse, touchpad, touch screen, pen or keyboard. If Atlas can't tell, nothing is allowed and it says so. Deny and Stop always work.",
       "**That covers** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits. One gap is left on your PC: when you answer a bot's own question, on its page, in its conversation or on its card, Atlas checks that you pressed Send yourself, but not who wrote the words. Such an answer can give the bot more time for today. It can't pay, send, delete or trade: those still ask you. Read the words before you send.",
@@ -30,7 +30,7 @@
       "A yes answers only what your last finished reply asked, and only once all of it was in view on the device they answer on (in the HUD: in its terminal, which opens by itself), or was read aloud to its end, with nothing newer below it. An address or code in it has to be seen: the voice doesn't read those out. If a yes didn't count for that reason, say so and ask again, that one thing alone.",
    "Spoken replies start with their first sentence while the rest is being written. Daniel is the backup voice on both devices, a download in Me; the Windows and Android computer voices are gone. He speaks English only.",
    "This check is about presses only. It can't stop a harmful program that already runs on the user's PC from changing files, so commands they don't recognise should still be refused.",
-   "You can only open trades priced in dollars (USDT, USDC, USD). A pair priced in anything else, such as bitcoin or euros, is refused on LIVE and PAPER: offer the same coin's USDT or USDC pair. What the user holds can always be closed."
+   "You can only open trades priced in dollars (USDT, USDC, USD). A pair priced in anything else, such as bitcoin or euros, is refused on LIVE and PAPER: offer the same coin's USDT or USDC pair. What the user holds can still be closed; if it can't be done from here, the answer says so."
     ]
   },
   {
