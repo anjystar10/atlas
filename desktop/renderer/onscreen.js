@@ -42,12 +42,12 @@ function view(el) {
 function scroller(el) { for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p; return document.scrollingElement; }
 /** Brings the question into view: its beginning at the top when it isn't all there, below whatever lies over the page's top (the chat's head). True: it stood there already. */
 function place(el) {
-  const r0 = el.getBoundingClientRect(), x = (r0.left + r0.right) / 2, begins = () => el.getBoundingClientRect().top + askedFrom(el) + 4;
+  const r0 = el.getBoundingClientRect(), x = (r0.left + r0.right) / 2, begins = () => el.getBoundingClientRect().top + Math.max(2, askedFrom(el) - 10);   // with a little room above: all of its first line has to show
   const there = (y) => { const t = document.elementFromPoint(x, y); return !!t && el.contains(t); };
   if (there(begins()) && there(r0.bottom - 3)) return true;
   const top = scroller(el).getBoundingClientRect().top, y0 = begins(); if (there(y0) && !there(y0 - 40) && y0 - top < 260) return true;   // its beginning, right below what covers the top
   const box = scroller(el), how = box.style.scrollBehavior; box.style.scrollBehavior = 'auto';   // at once: the chat's page glides, and where it will stand couldn't be read yet
-  box.scrollTop += begins() - box.getBoundingClientRect().top - 12; const was = box.scrollTop;
+  box.scrollTop += begins() - box.getBoundingClientRect().top - 4; const was = box.scrollTop;
   for (let i = 0; i < 40 && !there(begins()) && box.scrollTop > 0; i++) box.scrollTop -= 12;
   if (!there(begins())) box.scrollTop = was;   // a sheet lies over all of it
   box.style.scrollBehavior = how; return false;
@@ -82,4 +82,6 @@ export function asksNow(m, { still = () => true, placed = () => {} } = {}) { ask
 export function printed(key, el) { lines.set(key, { el, seen: new Seen(), all: false }); place(el); start(); }
 /** null: not printed, or no longer there; else whether all of it was in view. */
 export function sawPrinted(key) { const x = lines.get(key); return x && x.el.isConnected ? x.all : null; }
+/** Which parts of what is asked weren't in view yet, in hundredths of the message, for each place it's drawn in. */
+export const unseen = () => (asking ? [...asking.seen].map(([where, s]) => [where, s.h, [...Array(STRIPS).keys()].filter((i) => !s.strips.has(i)).map((i) => i / 2)]) : []);
 export const again = (key) => { const x = lines.get(key); if (x) place(x.el); };

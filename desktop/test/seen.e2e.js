@@ -67,7 +67,7 @@ app.whenReady().then(async () => {
   await js("document.querySelector('[data-k=classic]').click(), 0"); await sleep(900); await js("document.querySelector('.nav[data-tab=atlas]').click(), 0"); await sleep(600);
   await ask(LETTER); const begins = await js("(() => { const q = [...document.querySelectorAll('#chat .msg.atlas strong')].at(-1), r = q.getBoundingClientRect(), t = document.elementFromPoint(r.left + 5, r.top + r.height / 2); return !!t && (t === q || q.contains(t)); })()");
   check('the normal window: the question stands there from its beginning, not under the head', begins, await over()); got = await typed('#ask'); check('not read to its end: a typed yes counts for nothing', got === 0, got);
-  await read('#page'); got = await typed('#ask'); check('the normal window: read by scrolling, his typed yes counts', got === 1, { got, over: await over(), told });
+  await read('#page'); const unseen = await js("import('./onscreen.js').then((s) => JSON.stringify(s.unseen ? s.unseen() : null))"); got = await typed('#ask'); check('the normal window: read by scrolling, his typed yes counts', got === 1, { got, unseen, over: await over() });
   await ask(LETTER); await js("document.querySelector('.nav[data-tab=home]').click(), 0"); await sleep(400); await ask(LETTER); got = await spoken(); check('on another page than the chat: a yes counts for nothing', got === 0, got);
   if (bad.length) throw new Error(bad.length + ' wrong: ' + bad.join(' | ')); console.log(`ok: a yes counts only for what he saw (scale ${f})`); app.exit(0);
 }).catch(bye);
