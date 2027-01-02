@@ -91,15 +91,20 @@ object Bots {
     private fun file() = AtomicFile(File(app.filesDir, "bots.json"))
 
     /** Loads the journal once and picks up where things were left. Main thread. */
+    internal fun journal(ctx: Context): List<BotJob> {
+        try {
+            val f = AtomicFile(File(ctx.filesDir, "bots.json"))
+            if (f.baseFile.exists()) return BotJob.parseList(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8)))
+        } catch (e: Exception) { Log.w(TAG, "journal unreadable", e) }
+        return emptyList()
+    }
+
     fun init(ctx: Context) {
         if (loaded) return
         app = ctx.applicationContext
         loaded = true
         BotExtras.init(app)
-        try {
-            val f = file()
-            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8))))
-        } catch (e: Exception) { Log.w(TAG, "journal unreadable", e) }
+        jobs.addAll(journal(app))
         // a request saved by an older Atlas shows what its sentence leaves out too, so it can still be allowed (R16-R11)
         jobs.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
         val now = System.currentTimeMillis()
