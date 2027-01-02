@@ -473,7 +473,7 @@ pub fn whose(ui: &crate::AppWindow, field: &str, words: &str, how: &str) -> Whos
         "click" => true,
         _ => false,
     };
-    let yours = sent && by_a_device(ui) && BOXES.with_borrow(|b| b.yours(field, words));
+    let yours = !how.is_empty() || sent && by_a_device(ui) && BOXES.with_borrow(|b| b.yours(field, words));
     if yours { Whose::Typed } else { Whose::Unproven }
 }
 
