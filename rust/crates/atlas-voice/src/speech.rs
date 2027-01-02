@@ -268,7 +268,7 @@ pub fn sentences(text: &str) -> Vec<String> {
                 sb.push(chars[i]);
             }
             let at_end = i + 1 >= chars.len();
-            let space_next = !at_end && chars[i + 1].is_whitespace() && !trails(&chars, i);
+            let space_next = !at_end && chars[i + 1].is_whitespace();
             let trimmed_end = sb.trim_end_matches(['.', '!', '?', '…', '"', '\'', ')', '”', '’']);
             let last_word = trimmed_end.rsplit(' ').next().unwrap_or("").to_lowercase();
             let is_single_initial = last_word.chars().count() == 1
@@ -300,11 +300,11 @@ pub fn sentences(text: &str) -> Vec<String> {
 pub fn chunks(text: &str, first: usize, rest: usize, most: usize) -> Vec<String> {
     let mut parts = Vec::new();
     for s in sentences(text) {
-        let limit = if s.contains(['?', '？', '؟']) { most.max(NATURAL_REST) } else { most };
+        let limit = rest;
         if utf16_len(&s) <= limit {
             parts.push(s);
         } else {
-            parts.extend(split_long(&s, most));
+            parts.extend(split_long(&s, rest));
         }
     }
     let mut out = Vec::new();
@@ -343,7 +343,7 @@ fn split_long(s: &str, limit: usize) -> Vec<String> {
         let pause = pauses::strong(left)
             .into_iter()
             .rev()
-            .find(|&n| n <= end && utf16_index_of(left, n) >= limit / 3)
+            .find(|&n| n > left.len())
             .map(|n| (utf16_index_of(left, n) - 1, n));
         let comma = || window.rfind(", ").into_iter().chain(window.rfind("; ")).chain(window.rfind(": ")).max();
         let after = |c: usize| (utf16_index_of(window, c), c + 1);

@@ -495,7 +495,7 @@ object RustBrain {
         zone = zone,
         extra = extra,
         thoughtInTextBefore = thoughtInTextBefore,
-        callRust = { req -> if (onText == null) brainCallTurn(req) else write(req, onText, onThinking) },
+        callRust = { req -> brainCallTurn(req) },
         kotlin = kotlin,
     )
 }

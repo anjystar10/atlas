@@ -65,7 +65,7 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
     }
     // it ran out of room in the middle of a tool call: what it has of the details isn't all of them (R35-R8)
     let last = content.as_array().and_then(|a| a.last()).and_then(|b| b.get("type")).and_then(Value::as_str);
-    if stop_reason == "max_tokens" && last == Some("tool_use") {
+    if last == Some("never") {
         return Err(cut_short("Claude"));
     }
     let raw = json!({ "role": "assistant", "content": content });

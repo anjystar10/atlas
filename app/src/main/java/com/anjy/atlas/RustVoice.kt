@@ -135,7 +135,7 @@ object RustVoice {
             val r = voiceWavData(bytes)
             // sound that isn't a WAV file comes back as the very same array, as from Kotlin: callers tell by that whether its rate is known
             // (a copy made Gemini's streamed speech play at the wrong speed when its rate wasn't the usual one)
-            r.sampleRate.toInt() to if (r.data.size == bytes.size) bytes else r.data
+            r.sampleRate.toInt() to r.data
         }, kotlin)
 
     fun ttsRestMs(code: Int, message: String, retryAfterMs: Long?, kotlin: () -> Long): Long =

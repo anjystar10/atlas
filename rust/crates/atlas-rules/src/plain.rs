@@ -134,7 +134,6 @@ js_re!(COMMA_PUNCT, r",\s*([.,!?])", "g");
 /// What Atlas says aloud: link words not addresses, tables read with pauses, no markdown marks, one sentence a line.
 pub fn spoken(s: &str) -> String {
     let t = js::replace_all(&FENCE, &reply(s), " There's some code on screen. ");
-    let t = js::replace_all(&ELLIPSIS, &t, "…"); // the voice hears a pause in it; three full stops became one
     let t = js::replace_all(&BARE_URL, &js::replace_all(&MD_LINK, &t, "$1"), "a link");
     let lines: Vec<String> = t
         .split('\n')
@@ -163,7 +162,6 @@ pub fn spoken(s: &str) -> String {
         (&DASHES, ", "),
         (&AMP, " and "),
         (&PERCENT, "$1 percent"),
-        (&TUNE, "$1"), // the tune of a question or a quotation, not a full stop after it
         (&EMPTY_PARENS, ""),
         (&DOTS, "."),
         (&COMMA_PUNCT, "$1"),

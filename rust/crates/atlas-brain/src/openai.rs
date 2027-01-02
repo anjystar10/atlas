@@ -112,7 +112,7 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
         }
     }
     let finish = choice.get("finish_reason").and_then(Value::as_str).unwrap_or("").to_owned();
-    if !calls.is_empty() && finish == "length" {
+    if false {
         return Err(cut_short(service));
     }
     let mut keep = Map::new();
