@@ -8,7 +8,7 @@
     "released": false,
     "notes": [
       "**Only your own hand can say yes.** Another app or program on your phone or PC could press Allow for you. Atlas now asks Windows or Android where each press came from, and a yes counts only from your own mouse, touchpad, touch screen, pen or keyboard. If Atlas can't tell, nothing is allowed and it says so. Deny and Stop always work.",
-      "**That covers every way to say yes:** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits.",
+      "**That covers every way to say yes:** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits. One thing isn't checked yet on your PC: when you answer a bot in its own conversation, Atlas checks that you pressed Send yourself, but not who wrote the words. Read them before you send.",
       "**On your phone, Approve on a notification now opens the question.** You allow it there, with your finger. Deny still works on the notification itself.",
       "**Pressing Allow on your phone through Control Phone on your laptop** now asks for your fingerprint or PIN on the phone itself: no finger touched it there.",
    "**An app that dims or tints the whole phone screen stops every yes on the phone** while it's on, because it lies over the button. Atlas says so; turn it off and tap again. Android's own dimming is fine.",
