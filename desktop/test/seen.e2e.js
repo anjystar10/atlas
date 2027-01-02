@@ -18,7 +18,8 @@ const out = (o) => new Promise((r) => { const p = spawn('powershell.exe', ['-NoP
 // the pretend AI: it asks about what waits, and tries to allow it whenever the last message is a yes
 let ref = '', told = '';
 const ai = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => {
-  const last = JSON.parse(b).messages.at(-1), text = typeof last.content === 'string' ? last.content : JSON.stringify(last.content); r.writeHead(200, { 'content-type': 'text/event-stream' });
+  const last = JSON.parse(b).messages.at(-1), text = (typeof last.content === 'string' ? last.content : JSON.stringify(last.content)).split('[END OF DATA FROM THE ATLAS APP]\n\n').at(-1);   // (his own words stand after what the app adds: fast.js)
+  r.writeHead(200, { 'content-type': 'text/event-stream' });
   const say = (delta, finish_reason = null) => r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
   if (last.role === 'tool') { told = text; say({ content: 'Right. ' }); say({}, 'stop'); }
   else if (/^yes/i.test(text)) { say({ tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'answer_approval', arguments: JSON.stringify({ ref, yes: true }) } }] }); say({}, 'tool_calls'); }
