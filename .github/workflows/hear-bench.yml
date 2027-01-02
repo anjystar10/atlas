@@ -1,0 +1,122 @@
+name: Hearing on the phone, compared
+
+# Which engine could hear him on the phone itself: three that would fit, and the laptop's own, on public Nigerian English (OpenSLR SLR70, CC BY-SA 4.0).
+# Never his own recordings, no AI service, no key. Starts only when tools/hearbench/GO changes: it takes several machines for an hour or two.
+on:
+  push:
+    branches: ['atlas-hear*']
+    paths: ['tools/hearbench/GO']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hear-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy==2.1.3 soxr==0.5.0.post1 pytest==8.3.4 && python -m pytest tools/hearbench -q
+      - uses: actions/cache@v4
+        with: { path: slr70, key: slr70-2019-08-06 }
+      - name: The public recordings (1.2 GB, a mirror of openslr.org/70)
+        run: |
+          mkdir -p slr70 && cd slr70
+          for f in en_ng_female.zip en_ng_male.zip line_index_female.tsv line_index_male.tsv; do [ -s $f ] || curl -fsSL --retry 5 --retry-all-errors -o $f https://openslr.trmal.net/resources/70/$f; done
+          test "$(stat -c %s en_ng_female.zip)" = 759856787 && test "$(stat -c %s en_ng_male.zip)" = 454098409
+          sha256sum * | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: python tools/hearbench/hearbench.py pick slr70 clips | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: clips, path: clips, retention-days: 3 }
+
+  # the phone's candidates, on ARM like a phone, two threads
+  phone:
+    needs: clips
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: parakeet, file: sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8, sha: 45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d }
+          - { engine: moonshine, file: sherpa-onnx-moonshine-base-en-quantized-2026-02-27, sha: 43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891 }
+          # GitHub shows no fingerprint for this old file: the run prints the one it got
+          - { engine: whisper, file: sherpa-onnx-whisper-small.en, sha: '' }
+          - { engine: qwen-small, file: sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25, sha: 393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q --require-hashes --no-deps -r tools/hearbench/requirements.txt && pip install -q numpy==2.1.3
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: clips }
+      - name: The engine
+        run: |
+          curl -fsSL --retry 5 -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/${{ matrix.file }}.tar.bz2
+          got=$(sha256sum m.tar.bz2 | cut -d' ' -f1); echo "${{ matrix.file }}: $(stat -c %s m.tar.bz2) bytes, $got" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -z "${{ matrix.sha }}" ] || [ "$got" = "${{ matrix.sha }}" ]
+          mkdir model && tar -xjf m.tar.bz2 -C model && rm m.tar.bz2 && find model -name '*.onnx' -o -name '*.ort' | xargs ls -la
+      - run: mkdir -p out && HEAR_MACHINE="$(lscpu | sed -n 's/^Model name: *//p' | head -1) (ARM)" python tools/hearbench/hearbench.py run ${{ matrix.engine }} model clips out/${{ matrix.engine }}.json --threads 2
+      - uses: actions/upload-artifact@v4
+        with: { name: 'out-${{ matrix.engine }}', path: out, retention-days: 14 }
+
+  # what hears him today through the laptop: the app's own server with the same model, on a processor (his laptop uses its graphics card, so the time means nothing)
+  laptop:
+    needs: clips
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -y -q sox libsox-fmt-all ffmpeg > /dev/null
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q qwen-asr==0.0.6
+      - uses: actions/download-artifact@v4
+        with: { name: clips, path: clips }
+      - name: Write them down with the app's own server
+        run: |
+          mkdir -p out
+          nohup python desktop/hear-server/server.py --device cpu --model Qwen/Qwen3-ASR-1.7B --port 47900 --token lab-token > out/server.log 2>&1 &
+          for i in $(seq 1 180); do
+            h=$(curl -s -H "X-Atlas-Token: lab-token" http://127.0.0.1:47900/health || true)
+            echo "$h" | grep -q '"ready": true' && break
+            echo "$h" | grep -q '"error": "' && { echo "$h"; cat out/server.log; exit 1; }
+            sleep 10
+          done
+          echo "$h" | grep -q '"ready": true'
+          HEAR_URL=http://127.0.0.1:47900 HEAR_TOKEN=lab-token HEAR_MACHINE="$(lscpu | sed -n 's/^Model name: *//p' | head -1)" python tools/hearbench/hearbench.py run laptop "" clips out/laptop-${{ matrix.part }}.json --part ${{ matrix.part }}/4 --threads "$(nproc)"
+          rm out/server.log
+      - uses: actions/upload-artifact@v4
+        with: { name: 'out-laptop-${{ matrix.part }}', path: out, retention-days: 14 }
+
+  compare:
+    needs: [phone, laptop]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q whisper-normalizer==0.1.0
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'out-*', path: out }
+      - run: PYTHONUTF8=1 python tools/hearbench/hearbench.py report out | tee report.md && cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: report, path: report.md, retention-days: 30 }
