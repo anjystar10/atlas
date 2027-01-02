@@ -65,6 +65,27 @@ The new app answers no real request. Its Allow buttons reach stand-ins only, and
 Phone: the chat store, vault and connections, instructions and tools, sending and fetching e-mail, web, pictures, MCP, driving the bots' browser, sending
 orders, the speaking queue and what may be said early, phone control. PC: everything he uses today; for the new app, connecting any page to real data.
 
+## What moves to Rust next, in this order
+
+King Anjy, 2027-01-02: whatever a job touches is rewritten in Rust as part of that job. So this is the order when nothing else decides it: what he uses most and is
+safest to move comes first. "One source" means one Rust rule that both apps ask; the platform's code only gathers the facts.
+Every step keeps the old copy behind Rust, and for anything about consent a missing Rust answers **no**.
+
+| # | Logic, and where it is now | What it takes |
+|---|---|---|
+| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes (`Conversation.kt`, `Aware.kt`, `RealHand.kt`; `aware.js`, `realhand.js`, `brain.js`) | New rules in `atlas-rules`, one set of shared cases from 0.12.7's tests. Reading the hand and the screen stays with each app. With the final 0.12.7 |
+| 2 | **Atlas's own settings** (R39, `settings.rs` has the rules) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
+| 3 | **What may be said early, and when** (`InStep`, `Claims`, `Asks`, the speaking queue; `instep.js`, `asks.js`, `speech.js`) | Rules to `atlas-voice`, and that crate into the PC's part: it isn't there yet. Playing sound stays with each app |
+| 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
+| 5 | **The PC's AI calls and reading them as they come** (`brain.js`, `streamread.js`) | `atlas-brain` does this for the phone. The PC's part needs answers that arrive in pieces; keys stay in the main process. First switch the phone's on by default, when he says so |
+| 6 | **Atlas's instructions and the list of its tools** (`Brain.kt`, `Tools.kt`; `brain.js`) | Plain text building, but large, and the two apps' differ: settle one wording first |
+| 7 | **The chat's store; the PC's store and sync** (`Conversation.kt`, `store.js`, `sync.js`) | `atlas-core` and `atlas-sync` exist. The PC needs the phone's way back (the old file kept beside) and a trial on a copy of real-sized data |
+| 8 | **Bots: missions, steps, triggers running** (`Bots.kt`, `BotExtras.kt`, `TrigRun.kt`; `bots.js`, `botx.js`) | The Rust runtime is written. It needs a switch, and real missions on the emulator |
+| 9 | **E-mail, connections (MCP), the bots' browser, web: fetching and sending** | New Rust clients, one at a time; sending e-mail last, with its own review |
+| 10 | **Order placing, keys and signing** (`Trading.kt`, `SecretStore.kt`; `tradecore.js`, `brokers.js`, `secrets.js`) | Last, **each with its own review**. Shadow mode has to show no differences first |
+
+Staying with each platform: Android's screens, notifications, alarms and phone control, and the page of today's Windows app, which `atlas-win` replaces.
+
 ## Making it one: what had to change
 
 0.12.7 and 0.14.0 each worked alone. Joined without care, these would have been lost without any error:
