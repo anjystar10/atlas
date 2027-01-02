@@ -1,0 +1,526 @@
+// The pieces every screen is built from: frosted glass panes, pill buttons, chips, fields, switches and icons. Each
+// one is the Slint form of a class in desktop/renderer/style.css (named in its comment), so a change to the look is
+// made here once.
+
+import { Theme, Motion } from "theme.slint";
+import { Steady } from "globals.slint";
+import { Sight } from "types.slint";
+
+// .card: a pane of frosted glass. A soft top-to-bottom sheen, a rim that's brighter along the top edge (light
+// catching the glass), round corners and a soft shadow underneath.
+export component Glass inherits Rectangle {
+    in property <length> radius: Theme.r-card;
+    in property <bool> raised: true;
+    border-radius: radius;
+    background: @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: 1px;
+    border-color: @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 28%, Theme.rim-low 100%);
+    drop-shadow-color: raised ? Theme.shadow.with-alpha(Theme.dark ? 0.30 : 0.10) : transparent;
+    drop-shadow-blur: raised ? 40px : 0px;
+    drop-shadow-offset-y: raised ? 14px : 0px;
+}
+
+// .btn and .btn.primary: a pill. Glass by default; `primary` is the theme's lit gradient with a glow under it.
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> small: false;
+    in property <bool> ghost: false;
+    // .btn.yes: allows what a bot asks for. Gold, as everything that needs you is, and as nothing else is
+    in property <bool> gold: false;
+    in property <string> icon: "";          // an SVG path in a 24×24 box, drawn before the text
+    // a part laid over it (YesBtn's) has the pointer, or is being pressed
+    in property <bool> hovered: false;
+    in property <bool> held: false;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    min-width: lay.preferred-width;
+    height: small ? 32px : 46px;
+    border-radius: self.height / 2;
+    background: gold ? @linear-gradient(180deg, Theme.need 0%, Theme.need 100%)
+        : primary ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%)
+        : ghost ? (ta.has-hover || hovered ? Theme.glass : transparent)
+        : @linear-gradient(180deg, Theme.glass2 0%, Theme.glass 100%);
+    border-width: ghost ? 0px : 1px;
+    border-color: primary || gold ? #ffffff40 : @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 40%);
+    drop-shadow-color: gold ? Theme.need.with-alpha(0.30) : primary ? Theme.glow : transparent;
+    drop-shadow-blur: primary || gold ? 24px : 0px;
+    drop-shadow-offset-y: primary ? 8px : 0px;
+    opacity: ta.has-hover || hovered ? 1.0 : 0.96;
+    // .btn:active { transform: scale(.97) }
+    transform-scale-x: ta.pressed || held ? 97% : 100%;
+    transform-scale-y: ta.pressed || held ? 97% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 80ms; }
+    // .btn:hover { filter: brightness(1.12) }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: ta.has-hover || hovered ? #ffffff10 : transparent;
+        animate background { duration: 150ms; }
+    }
+    if primary: Rectangle {
+        // inset 0 1px 0 rgba(255,255,255,.35): the lit top edge of the pill
+        y: 1px;
+        x: parent.border-radius * 0.6;
+        width: parent.width - 2 * self.x;
+        height: 1px;
+        background: @linear-gradient(90deg, #ffffff00 0%, #ffffff59 50%, #ffffff00 100%);
+    }
+    lay := HorizontalLayout {
+        padding-left: small ? 12px : 18px;
+        padding-right: small ? 12px : 18px;
+        spacing: 8px;
+        alignment: center;
+        if icon != "": Path {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - 16px) / 2;
+            commands: icon;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: primary ? Theme.on-primary : Theme.fg;
+            stroke-width: 1.5px;
+            stroke-line-cap: round;
+            fill: transparent;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-weight: gold ? 600 : 500;
+            font-size: small ? 13px : 15px;
+            color: gold ? Theme.need-ink : primary ? Theme.on-primary : danger ? Theme.danger : Theme.fg;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The one way to answer a request: yes or no. Lay it over whatever the button looks like (YesBtn and NoBtn below, ALLOW
+// and DENY in the HUD). `key` names exactly what is being answered, the request's own id included, so a press can only
+// ever answer what was shown when the finger went down.
+//
+// - A yes (`waits`) counts only if this button, for this key, had been on the screen in this place for 700 ms before the
+//   press, with its card, and never as the second click of two. A no needs no waiting.
+// - The rule is kept in src/steady.rs. While an accepted yes is being handled, and only then, the services let through
+//   what says yes (the `yes` marks in src/gate.rs). A button without this reaches nothing.
+//
+// Only a person can press it: with the mouse, or with Tab and then Enter or Space (a held key counts once). It offers no
+// default action to the accessibility tree, which any program could call; its owner gives the name and the role.
+export component YesArea inherits Rectangle {
+    in property <string> key;
+    // false while something of Atlas's own covers it, or it is scrolled out of its page
+    in property <bool> in-view: true;
+    in property <bool> waits: true;
+    // Space presses it too (not in the HUD, where Space talks)
+    in property <bool> space: true;
+    // the id of what a yes here answers, exactly as the service knows it. The key has to name it too
+    in property <string> answers;
+    // Tab reaches it (not the ground behind a sheet)
+    in property <bool> takes-keys: true;
+    in property <MouseCursor> cursor: pointer;
+    // the card whose words it answers, in the window; without one, the button itself
+    in property <length> card-x: root.absolute-position.x;
+    in property <length> card-y: root.absolute-position.y;
+    in property <length> card-w: root.width;
+    in property <length> card-h: root.height;
+    out property <bool> has-hover: ta.has-hover;
+    out property <bool> pressed: ta.pressed;
+    out property <bool> has-focus: keys.has-focus;
+    callback yes();
+
+    pure function sight() -> Sight {
+        return {
+            x: middle.absolute-position.x,
+            y: middle.absolute-position.y,
+            in-view: root.in-view,
+            card-x: root.card-x,
+            card-y: root.card-y,
+            card-w: root.card-w,
+            card-h: root.card-h,
+        };
+    }
+    function answer(by-mouse: bool) {
+        if (Steady.press(root.key, root.answers, root.sight(), by-mouse, root.waits)) {
+            root.yes();
+            Steady.done();
+        }
+    }
+    // pressed with a key somewhere else that belongs to it (Enter in the box of an answer)
+    public function press-key() {
+        root.answer(false);
+    }
+    // a button that has only just been made has been seen by nobody, whatever stood here before
+    init => { Steady.look(root.key, { in-view: false }); }
+    // its middle: a pressed button shrinks around it
+    middle := Rectangle {
+        x: root.width / 2;
+        y: root.height / 2;
+        width: 0px;
+        height: 0px;
+    }
+    Timer {
+        interval: 100ms;
+        running: Motion.live && root.waits;
+        triggered => { Steady.look(root.key, root.sight()); }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.cursor;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                Steady.down(root.key, root.sight());
+            }
+        }
+        clicked => { root.answer(true); }
+    }
+    keys := FocusScope {
+        enabled: root.takes-keys;
+        focus-on-click: false;
+        // (not here and now: Slint is still telling this very button about it)
+        focus-lost(reason) => {
+            if (reason == FocusReason.window-activation) {
+                Steady.let-go += 1;
+            }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Return || (root.space && e.text == " ")) {
+                if (!e.repeat) {
+                    root.answer(false);
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+// The ring around a button that has the keyboard's focus. Lay it over the button.
+export component FocusRing inherits Rectangle {
+    in property <length> corner: root.height / 2 + 3px;
+    in property <length> line: 2px;
+    in property <color> ink: Theme.accent-ink;
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.corner;
+        border-width: root.line;
+        border-color: root.ink;
+    }
+}
+
+// The yes of a request or of a sheet, as a pill (see YesArea).
+export component YesBtn inherits Btn {
+    in property <string> key;
+    in property <string> answers;
+    in property <bool> in-view: true;
+    // false while a press on it says yes to nothing (Send, when no question waits)
+    in property <bool> waits: true;
+    in property <length> card-x: root.absolute-position.x;
+    in property <length> card-y: root.absolute-position.y;
+    in property <length> card-w: root.width;
+    in property <length> card-h: root.height;
+    callback yes();
+    accessible-action-default => { }
+    hovered: area.has-hover;
+    held: area.pressed;
+    area := YesArea {
+        key: root.key;
+        answers: root.answers;
+        in-view: root.in-view;
+        waits: root.waits;
+        card-x: root.card-x;
+        card-y: root.card-y;
+        card-w: root.card-w;
+        card-h: root.card-h;
+        yes => { root.yes(); }
+    }
+    if area.has-focus: FocusRing { }
+    public function press-key() {
+        area.press-key();
+    }
+}
+
+// The no of a request, or a button that takes something back: it always counts, but only for what it was pressed on.
+export component NoBtn inherits Btn {
+    in property <string> key;
+    callback no();
+    accessible-action-default => { no(); }
+    hovered: area.has-hover;
+    held: area.pressed;
+    area := YesArea {
+        key: root.key;
+        waits: false;
+        yes => { root.no(); }
+    }
+    if area.has-focus: FocusRing { }
+}
+
+// .round and .round.go: the ask bar's circular buttons (attach, camera, talk/send).
+export component RoundBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> go: false;
+    in property <string> label;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: go ? @radial-gradient(circle, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.glass;
+    border-width: 1px;
+    border-color: go ? #ffffff40 : Theme.rim-low;
+    drop-shadow-color: go ? Theme.glow : transparent;
+    drop-shadow-blur: go ? 18px : 0px;
+    drop-shadow-offset-y: go ? 6px : 0px;
+    transform-scale-x: ta.pressed ? 94% : 100%;
+    transform-scale-y: ta.pressed ? 94% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 80ms; }
+    Path {
+        width: 20px;
+        height: 20px;
+        commands: icon;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: go ? Theme.on-primary : Theme.fg;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .chip and .chip.on
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on: false;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checked: on;
+    accessible-action-default => { clicked(); }
+    min-width: t.preferred-width + 28px;
+    height: 34px;
+    border-radius: 17px;
+    background: on ? @linear-gradient(180deg, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.glass;
+    border-width: 1px;
+    border-color: on ? #ffffff40 : Theme.rim-low;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 500;
+        font-size: 14px;
+        color: on ? Theme.on-primary : Theme.fg;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .switch: a toggle with a white knob that slides.
+export component Switch inherits Rectangle {
+    in-out property <bool> on: false;
+    in property <string> label;
+    callback toggled(bool);
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: on;
+    accessible-action-default => { on = !on; toggled(on); }
+    width: 46px;
+    height: 28px;
+    border-radius: 14px;
+    background: on ? @linear-gradient(90deg, Theme.primary-a 0%, Theme.primary-b 100%) : Theme.rim-low;
+    animate background { duration: 200ms; }
+    knob := Rectangle {
+        x: root.on ? 21px : 3px;
+        y: 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: white;
+        drop-shadow-color: #0000004d;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        animate x { duration: 200ms; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.on = !root.on;
+            root.toggled(root.on);
+        }
+    }
+}
+
+// .field: a text field. The focus ring is the accent at 22 %.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> serif: false;
+    callback accepted(string);
+    border-radius: Theme.r-field;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.rim-low;
+    height: 48px;
+    drop-shadow-color: input.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
+    drop-shadow-blur: 0px;
+    drop-shadow-spread: input.has-focus ? 3px : 0px;
+    Text {
+        x: 16px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.faint;
+        font-family: serif ? Theme.serif : Theme.sans;
+        font-size: serif ? Theme.t-read : Theme.t-body;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        text <=> root.text;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.fg;
+        font-family: serif ? Theme.serif : Theme.sans;
+        font-size: serif ? Theme.t-read : Theme.t-body;
+        selection-background-color: Theme.select;
+        accessible-label: root.placeholder;
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+// h1.title, .sub, .eyebrow: a page's heading, its line of explanation, and the small label above a section.
+export component Title inherits Text {
+    font-family: Theme.serif;
+    font-weight: 600;
+    font-size: Theme.t-display;
+    color: Theme.fg;
+    letter-spacing: -0.6px;
+    accessible-role: text;
+}
+
+export component Sub inherits Text {
+    font-family: Theme.serif;
+    font-size: Theme.t-read;
+    color: Theme.muted;
+    wrap: word-wrap;
+    line-height-factor: 1.5;
+}
+
+export component Eyebrow inherits Text {
+    font-family: Theme.sans;
+    font-weight: 600;
+    font-size: Theme.t-label;
+    color: Theme.muted;
+    letter-spacing: 0.3px;
+}
+
+// The sidebar's icons: the same SVG paths as desktop/renderer/index.html, in a 24×24 box.
+export global Icons {
+    out property <string> star: "M12 2.5l2.2 6.6 6.8.4-5.4 4.2 1.9 6.8L12 16.6l-5.5 3.9 1.9-6.8L3 9.5l6.8-.4z";
+    out property <string> chat: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-7L7 20.5v-4H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z";
+    out property <string> book: "M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z";
+    out property <string> bot: "M7.5 8H16.5A3.5 3.5 0 0 1 20 11.5V15.5A3.5 3.5 0 0 1 16.5 19H7.5A3.5 3.5 0 0 1 4 15.5V11.5A3.5 3.5 0 0 1 7.5 8ZM12 8V4.5M9 13h.01M15 13h.01M9.5 16h5M13 4A1 1 0 1 1 11 4A1 1 0 1 1 13 4Z";
+    out property <string> person: "M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8ZM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6";
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> camera: "M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5zM15.5 12.5A3.5 3.5 0 1 1 8.5 12.5A3.5 3.5 0 1 1 15.5 12.5Z";
+    out property <string> mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3";
+    out property <string> send: "M12 19V5M6 11l6-6 6 6";
+    out property <string> stop: "M8 8h8v8H8z";
+    out property <string> hud: "M3 12a9 9 0 1 0 18 0A9 9 0 1 0 3 12ZM12 7v10M7 12h10";
+}
+
+// A small arrow that points right, or down when `open`. Drawn, because none of the app's fonts has one.
+export component Arrow inherits Rectangle {
+    in property <bool> open;
+    in property <color> ink: Theme.muted;
+    width: 8px;
+    height: 8px;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        commands: root.open ? "M0.5 2L7.5 2L4 6.8z" : "M2 0.5L6.8 4L2 7.5z";
+        fill: root.ink;
+        stroke: transparent;
+    }
+}
+
+// The star on your chief of staff. Drawn, for the same reason.
+export component Star inherits Rectangle {
+    width: 13px;
+    height: 13px;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: Icons.star;
+        fill: Theme.warm;
+        stroke: transparent;
+    }
+}
+
+// .nav: one entry of the sidebar. Muted until hovered; the open page glows with the accent-to-blue gradient.
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> on: false;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: on;
+    accessible-action-default => { clicked(); }
+    height: 44px;
+    border-radius: 14px;
+    background: on ? @linear-gradient(180deg, Theme.accent.with-alpha(0.26) 0%, Theme.blue.with-alpha(0.18) 100%)
+        : ta.has-hover ? Theme.glass : transparent;
+    border-width: 1px;
+    border-color: on ? @linear-gradient(180deg, Theme.rim 0%, Theme.rim-low 30%) : transparent;
+    animate background { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 12px;
+        spacing: 12px;
+        Path {
+            width: 19px;
+            height: 19px;
+            y: (parent.height - 19px) / 2;
+            commands: root.icon;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: root.on || ta.has-hover ? Theme.fg : Theme.muted;
+            stroke-width: 1.4px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            font-size: Theme.t-body;
+            color: root.on || ta.has-hover ? Theme.fg : Theme.muted;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

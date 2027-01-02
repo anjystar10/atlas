@@ -1,0 +1,35 @@
+// What the HUD's terminal shows: the conversation and command output, line by line, in the HUD's mono type
+// (desktop/renderer/hud.css .tl-*). The pane around it (head, input, Ctrl+`) is the shell's. First version by the
+// shell (R5); owned by screens A (R7) from here on.
+
+import { Theme, Hud } from "../shell/theme.slint";
+import { Term } from "../shell/globals.slint";
+
+export component TerminalContent inherits Flickable {
+    content-height: log.preferred-height + 24px;
+    // follow the newest line: keep the view at the bottom as lines arrive
+    content-y: min(0px, self.height - self.content-height);
+    log := VerticalLayout {
+        x: 24px;
+        y: 12px;
+        width: root.width - 48px;
+        spacing: 6px;
+        for l in Term.lines: HorizontalLayout {
+            spacing: 8px;
+            if l.kind == "you" || l.kind == "atlas": Text {
+                text: l.kind == "you" ? "you ▸" : "atlas ▸";
+                font-family: Theme.mono;
+                font-size: 13px;
+                color: l.kind == "you" ? Hud.alert : Hud.ice;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: l.text;
+                font-family: Theme.mono;
+                font-size: 13px;
+                wrap: word-wrap;
+                color: l.kind == "step" ? Hud.dim : l.kind == "sys" ? #A9C4E0 : l.kind == "err" ? Hud.bad : l.kind == "cmd" ? Hud.violet : l.kind == "you" ? Hud.fg : #CFE0F5;
+            }
+        }
+    }
+}

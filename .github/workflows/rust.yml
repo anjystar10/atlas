@@ -6,7 +6,7 @@ name: Rust core
 on:
   push:
     # the rewrite's branches, the release branch it ships on (0.12.0: v120), and main once it's merged there
-    branches: ['rewrite*', 'rewrite/**', 'v120', 'main']
+    branches: ['rewrite*', 'rewrite/**', 'atlas-one*', 'v120', 'main']
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,8 @@ defaults:
     working-directory: rust
     shell: bash
 
+# atlas-win (the native PC app, phase 7) is built, tested and measured by atlas-win.yml: Slint and Skia need system
+# libraries and a long first build, so the workspace jobs here leave it out (--exclude atlas-win).
 jobs:
   lint:
     name: fmt + clippy
@@ -42,7 +44,7 @@ jobs:
       - name: rustfmt
         run: cargo fmt --all --check
       - name: clippy (warnings are errors)
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude atlas-win --all-targets --locked -- -D warnings
       - name: Brain stub fixtures match tools/deep/stub.py (P3-R5, P3-R18)
         working-directory: .
         run: python3 tools/make-brain-stub-fixtures.py --check
@@ -68,12 +70,12 @@ jobs:
           workspaces: rust
           cache-on-failure: true
       - name: Tests, including the fixture oracle (tools/*.json)
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --exclude atlas-win --locked
       - name: Docs build without warnings
         if: runner.os == 'Linux'
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps --locked
+        run: cargo doc --workspace --exclude atlas-win --no-deps --locked
 
   parity:
     name: fixtures + differential (Rust vs the PC's JavaScript)
@@ -88,7 +90,7 @@ jobs:
         working-directory: .
         run: |
           for g in make-bots2-fixtures.mjs make-autonomy-fixtures.mjs make-thread-fixtures.mjs make-trigger-fixtures.mjs \
-                   make-trade-stop-fixtures.mjs make-trade-failclosed-fixtures.mjs make-trade-number-fixtures.mjs make-mail-fixtures.js \
+                   make-trade-stop-fixtures.mjs make-trade-failclosed-fixtures.mjs make-trade-number-fixtures.mjs make-mail-fixtures.js make-mind-fixtures.mjs \
                    make-scan3-fixtures.mjs; do   # scan3 last: it writes its compact "generated" keys at the end
             node --no-warnings "desktop/test/$g" > /dev/null
           done

@@ -1,0 +1,102 @@
+// Your devices: the phone link (Device Link) and who's online. First version by the shell (R5); owned by screens
+// B (R8) from here on.
+
+import { Theme } from "../shell/theme.slint";
+import { Glass, Btn, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section } from "../shell/kit.slint";
+import { Shell } from "../shell/globals.slint";
+
+export struct DeviceRow {
+    name: string,
+    // "Phone · seen 2 min ago"
+    note: string,
+    online: bool,
+}
+
+export global LinkData {
+    in property <bool> linked;
+    in property <[DeviceRow]> devices;
+    callback link-phone();
+}
+
+export component LinkScreen inherits Page {
+    HorizontalLayout {
+        padding-top: 24px;
+        alignment: start;
+        Btn {
+            text: "‹ Me";
+            ghost: true;
+            small: true;
+            clicked => { Shell.navigate("me"); }
+        }
+    }
+    PageHead {
+        title: "Your Devices";
+        sub: "Link your phone and this PC: chats, memory, reminders and tasks follow you, encrypted end to end.";
+    }
+    Section { label: LinkData.linked ? "Linked" : "Not linked"; }
+    Glass {
+        height: list.preferred-height;
+        list := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            if LinkData.devices.length == 0: Text {
+                text: "No other device yet.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+                height: self.preferred-height + 24px;
+                vertical-alignment: center;
+            }
+            for row[i] in LinkData.devices: VerticalLayout {
+                if i > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.rim-low;
+                }
+                HorizontalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: row.name;
+                            font-family: Theme.serif;
+                            font-size: Theme.t-read;
+                            color: Theme.fg;
+                        }
+                        Text {
+                            text: row.note;
+                            font-family: Theme.sans;
+                            font-size: Theme.t-label;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Text {
+                        text: row.online ? "Online" : "Away";
+                        vertical-alignment: center;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.t-label;
+                        color: row.online ? Theme.done : Theme.muted;
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 18px;
+        alignment: start;
+        Btn {
+            text: LinkData.linked ? "Link Another Device" : "Link Your Phone";
+            primary: true;
+            clicked => { LinkData.link-phone(); }
+        }
+    }
+    Rectangle { height: 40px; }
+}

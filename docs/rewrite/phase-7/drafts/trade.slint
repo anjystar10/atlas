@@ -1,0 +1,122 @@
+// Trading: your accounts, open positions and the stop switch. It only shows what atlas-trade decides; it never
+// decides or sends anything itself (ROADMAP §2 rule 3: money fails closed). First version by the shell (R5);
+// owned by screens B (R8) from here on.
+
+import { Theme } from "../shell/theme.slint";
+import { Glass, Btn, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section } from "../shell/kit.slint";
+import { Shell } from "../shell/globals.slint";
+
+export struct PositionRow {
+    symbol: string,
+    // "Long 0.5 BTC", in words
+    side: string,
+    // "+$12.40", "−$3.10"
+    pnl: string,
+    up: bool,
+}
+
+export global TradeData {
+    // "DEMO" or "LIVE", and the account in words
+    in property <string> mode: "DEMO";
+    in property <string> account;
+    in property <[PositionRow]> positions;
+    // the rules in force, in words ("Max loss today $50 · 2 trades left")
+    in property <string> rules;
+    callback stop-all();
+}
+
+export component TradeScreen inherits Page {
+    HorizontalLayout {
+        padding-top: 24px;
+        alignment: start;
+        Btn {
+            text: "‹ Me";
+            ghost: true;
+            small: true;
+            clicked => { Shell.navigate("me"); }
+        }
+    }
+    PageHead {
+        title: "Trading";
+        sub: "Your accounts and what's open. Atlas trades only inside your limits; outside them it asks you.";
+    }
+    Section { label: TradeData.mode + " · " + TradeData.account; }
+    Glass {
+        height: list.preferred-height;
+        list := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            if TradeData.positions.length == 0: Text {
+                text: "Nothing open.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+                height: self.preferred-height + 24px;
+                vertical-alignment: center;
+            }
+            for row[i] in TradeData.positions: VerticalLayout {
+                if i > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.rim-low;
+                }
+                HorizontalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: row.symbol;
+                            font-family: Theme.serif;
+                            font-size: Theme.t-read;
+                            color: Theme.fg;
+                        }
+                        Text {
+                            text: row.side;
+                            font-family: Theme.sans;
+                            font-size: Theme.t-label;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Text {
+                        text: row.pnl;
+                        vertical-alignment: center;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.t-label;
+                        color: row.up ? Theme.done : Theme.danger;
+                    }
+                }
+            }
+        }
+    }
+    Section { label: "Rules"; }
+    Glass {
+        height: r.preferred-height;
+        r := HorizontalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: TradeData.rules;
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.fg;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            Btn {
+                text: "Stop All Trading";
+                danger: true;
+                clicked => { TradeData.stop-all(); }
+            }
+        }
+    }
+    Rectangle { height: 40px; }
+}

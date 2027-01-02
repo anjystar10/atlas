@@ -1,0 +1,374 @@
+// Atlas's main window, its tray icon and how they fit together.
+//
+// The window holds the two faces of the PC app: the classic window (sidebar and pages) and the HUD (full-window,
+// voice-first). Over the background sits the aurora: two soft lights in the theme's colours, as style.css draws
+// them behind everything. On Windows the window has no system frame (the content runs up to the top, as in the
+// Electron app) and draws its own minimise / maximise / close; on Linux the window manager's frame stays.
+//
+// The window only draws what it's given and reports what you do (callbacks); Rust decides (src/app.rs).
+
+import { Theme, Hud, Motion } from "shell/theme.slint";
+import { Shell, OrbFrames, Term, Steady } from "shell/globals.slint";
+import { Sidebar } from "shell/sidebar.slint";
+import { HudScreen } from "shell/hud.slint";
+import { ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight } from "shell/types.slint";
+// The screens (ui/screens/, owned by their builders): build.rs generates ScreenHost, which shows the real screen for
+// the page when its file exists and the shell's placeholder otherwise (docs/rewrite/phase-7.md "Screens").
+import { ScreenHost } from "@generated/screens.slint";
+
+export { Theme, Hud, Motion, Shell, OrbFrames, Term, Steady, ChatLine, HudCard, TermLine, BotRow, LogRow, Swatch, Capability, Sight }
+
+// The window's own buttons when it has no system frame (Windows): minimise, maximise, close, as the Electron
+// app's title bar overlay shows them.
+component Caption inherits Rectangle {
+    in property <bool> maximized;
+    in property <color> ink;
+    callback minimize();
+    callback maximize();
+    callback close();
+    width: 138px;
+    height: 36px;
+    HorizontalLayout {
+        for b[i] in [{ k: "min", path: "M0 5h10" }, { k: "max", path: "M0.5 0.5h9v9h-9z" }, { k: "close", path: "M0 0l10 10M10 0L0 10" }]: Rectangle {
+            width: 46px;
+            accessible-role: button;
+            accessible-label: b.k == "min" ? "Minimise" : b.k == "max" ? "Maximise" : "Close";
+            background: ta.has-hover ? (b.k == "close" ? #C42B1C : ink.with-alpha(0.10)) : transparent;
+            Path {
+                width: 10px;
+                height: 10px;
+                commands: b.path;
+                viewbox-width: 10;
+                viewbox-height: 10;
+                stroke: ta.has-hover && b.k == "close" ? white : root.ink;
+                stroke-width: 1px;
+                fill: transparent;
+            }
+            ta := TouchArea {
+                clicked => {
+                    if (b.k == "min") {
+                        root.minimize();
+                    } else if (b.k == "max") {
+                        root.maximize();
+                    } else {
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Atlas";
+    icon: @image-url("images/icon.png");
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 760px;
+    min-height: 560px;
+    no-frame: frameless;
+    background: hud ? Hud.bg : Theme.bg;
+    default-font-family: Theme.sans;
+    default-font-size: Theme.t-body;
+
+    // ---- what Rust tells the window (the screens get theirs through their own globals)
+    in property <bool> frameless: false;
+    in property <string> side-foot: "Not linked to your phone";
+    // the HUD core's tick paths (src/hudpaths.rs)
+    in property <string> ticks-major;
+    in property <string> ticks-minor;
+    in property <[string]> ticks-lit;
+    // the HUD
+    in property <string> hud-meta;
+    in property <bool> online: true;
+    in property <string> state: "idle";
+    in property <string> state-words: "STANDING BY";
+    in property <string> hud-line;
+    in property <string> heard;
+    in property <float> mic-level;
+    in property <float> out-level;
+    in property <bool> listening;
+    in property <bool> muted;
+    in property <[HudCard]> cards;
+    in-out property <bool> term-open: false;
+    in-out property <bool> term-full: false;
+    in-out property <string> term-input;
+    out property <bool> hud: Shell.hud;
+
+    // ---- what you did (Rust acts on it)
+    callback listen();
+    callback hud-tool(string);
+    // the job, the request its card showed, and yes or no
+    callback approve(string, string, bool);
+    // true: taken; false: refused for now, so the line stays in the input
+    callback term-submit(string) -> bool;
+    callback hide-to-tray();
+    callback toggle-maximized();
+    callback escape();
+    // once a second while the HUD can be seen: the clock and the cards' timers move on
+    callback second();
+
+    // ---- the one clock (Motion.t): 30 frames a second on the HUD, 15 for the classic orb, none when nothing
+    // animated can be seen. The HUD core's own clock runs faster while Atlas is busy, and never jumps.
+    property <bool> orb-visible: hud || Shell.page == "home" || Shell.page == "chat";
+    property <duration> tick: hud ? 33ms : 66ms;
+    property <float> core-spin: state == "thinking" ? 0.9 : state == "working" ? 0.6 : state == "speaking" ? 0.4 : state == "listening" ? 0.35 : 0.18;
+    in-out property <float> core-t: 0;
+    frame-timer := Timer {
+        interval: root.tick;
+        running: Motion.live && !Motion.reduce && !root.minimized && root.orb-visible;
+        triggered => {
+            Motion.t += root.tick / 1s;
+            if (root.hud) {
+                root.core-t += root.tick / 1s * (0.6 + root.core-spin * 1.6 + (root.listening ? root.mic-level * 1.2 : 0));
+            }
+        }
+    }
+
+    Timer {
+        interval: 1s;
+        running: Motion.live && !root.minimized && (root.hud || root.orb-visible);
+        triggered => { root.second(); }
+    }
+
+    // ---- the aurora behind the classic window (body::before in style.css)
+    // (the ellipses' centres and half-axes are style.css's, worked out for its box, which is 20 % larger all round)
+    if !hud: Rectangle {
+        for g in [
+            { x: 0.08, y: 0.01, rx: 0.392, ry: 0.343, c: Theme.aurora1 },
+            { x: 0.99, y: 0.92, rx: 0.343, ry: 0.294, c: Theme.aurora2 },
+            { x: 0.78, y: -0.06, rx: 0.294, ry: 0.245, c: Theme.aurora2 },
+            { x: 0.57, y: 0.388, rx: 0.63, ry: 0.682, c: Theme.primary-b.with-alpha(0.26) },
+        ]: Rectangle {
+            // a round light, squeezed into the ellipse (a circle gradient reaches the square's corners: 70.7 % is
+            // the middle of its sides)
+            width: root.width * g.rx * 2;
+            height: self.width;
+            x: root.width * g.x - self.width / 2;
+            y: root.height * g.y - self.height / 2;
+            transform-scale-y: (root.height * g.ry * 2) / self.height * 100%;
+            background: @radial-gradient(circle, g.c 0%, g.c.with-alpha(0) 70.7%);
+        }
+    }
+
+    // a sheet that closes takes the focus with it: give the keys back to the window, so Escape and the rest work at once
+    property <bool> dimmed: Shell.dim;
+    changed dimmed => {
+        if (!root.dimmed) {
+            keys.focus();
+        }
+    }
+
+    // another window took the keyboard from an answering button: it doesn't get it back by itself (R25-R8)
+    property <int> let-go: Steady.let-go;
+    changed let-go => {
+        if (!Shell.dim) {
+            keys.focus();
+        }
+    }
+
+    // ---- keys that work everywhere in the window (hud.js onKey)
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control && event.modifiers.alt && (event.text == "h" || event.text == "H")) {
+                Shell.set-hud(!root.hud);
+                return accept;
+            }
+            if (root.hud && event.modifiers.control && event.text == "`") {
+                root.term-open = !root.term-open;
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                root.escape();
+                return accept;
+            }
+            if (root.hud && event.text == " " && !root.term-open) {
+                // held down, it is still one press
+                if (!event.repeat) {
+                    root.listen();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        // ---- the classic window: the sidebar and the page area, where the screen for Shell.page sits
+        if !root.hud: HorizontalLayout {
+            spacing: 0px;
+            Sidebar { foot: root.side-foot; }
+            Rectangle {
+                horizontal-stretch: 1;
+                // #titlebar: 44 px kept for dragging the window (and the window's buttons on Windows)
+                ScreenHost {
+                    y: 44px;
+                    height: parent.height - 44px;
+                    page: Shell.page;
+                }
+            }
+        }
+
+        // ---- the HUD
+        if root.hud: HudScreen {
+            meta: root.hud-meta;
+            online: root.online;
+            state: root.state;
+            state-words: root.state-words;
+            line: root.hud-line;
+            heard: root.heard;
+            mic-level: root.mic-level;
+            out-level: root.out-level;
+            listening: root.listening;
+            muted: root.muted;
+            cards: root.cards;
+            term-open: root.term-open;
+            term-full <=> root.term-full;
+            term-input <=> root.term-input;
+            orb-calm: OrbFrames.calm;
+            orb-busy: OrbFrames.busy;
+            ticks-major: root.ticks-major;
+            ticks-minor: root.ticks-minor;
+            ticks-lit: root.ticks-lit;
+            core-t: root.core-t;
+            right-room: root.frameless ? 150px : 24px;
+            tool(k) => { root.hud-tool(k); }
+            talk => { root.listen(); }
+            approve(id, request, ok) => {
+                root.approve(id, request, ok);
+                // the keys go back to the window: Enter and Space must not fall on the next request
+                keys.focus();
+            }
+            term-submit(t) => { return root.term-submit(t); }
+            term-close => {
+                root.term-open = false;
+                keys.focus();
+            }
+        }
+    }
+
+    // ---- a screen's sheet is open: the parts around the page dim with it (.overlay in style.css)
+    if !root.hud && Shell.dim: Rectangle {
+        x: 0;
+        width: 232px;
+        background: #03030c8c;
+        TouchArea { }
+    }
+    if !root.hud && Shell.dim: Rectangle {
+        x: 232px;
+        y: 0;
+        width: root.width - 232px;
+        height: 44px;
+        background: #03030c8c;
+        TouchArea { }
+    }
+
+    // ---- no system frame (Windows): a strip along the top to drag the window by, and its own buttons
+    if root.frameless: WindowMoveArea {
+        x: root.hud ? 0px : 232px;
+        width: root.width - self.x - 138px;
+        height: root.hud ? 12px : 36px;
+    }
+    // #hudgo: Atlas fills the screen (Ctrl+Alt+H)
+    if !root.hud && !Shell.dim: Rectangle {
+        x: root.width - self.width - (root.frameless ? 158px : 20px);
+        y: 5px;
+        width: 72px;
+        height: 32px;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #ffffff40;
+        background: @linear-gradient(100deg, Theme.primary-a 0%, Theme.primary-b 100%);
+        drop-shadow-color: Theme.glow;
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 6px;
+        accessible-role: button;
+        accessible-label: "HUD: Atlas fills the screen";
+        accessible-action-default => { Shell.set-hud(true); }
+        Rectangle {
+            border-radius: 16px;
+            background: hudgo.has-hover ? #ffffff1c : transparent;
+        }
+        Text {
+            text: "HUD";
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: 14px;
+            color: Theme.on-primary;
+        }
+        hudgo := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Shell.set-hud(true); }
+        }
+    }
+    if root.frameless: Caption {
+        x: root.width - self.width;
+        y: 0;
+        maximized: root.maximized;
+        ink: root.hud ? Hud.dim : Theme.muted;
+        minimize => { root.minimized = true; }
+        maximize => { root.toggle-maximized(); }
+        close => { root.hide-to-tray(); }
+    }
+
+    // ---- .toast: a short message at the bottom of the classic window (the HUD shows it in its heard line)
+    if !root.hud && Shell.toast-text != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 120px;
+        width: min(toast.preferred-width + 36px, parent.width - 80px);
+        height: 42px;
+        border-radius: 21px;
+        background: Theme.dark ? Theme.surface : #0A0D16;
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 10px;
+        accessible-role: text;
+        accessible-label: Shell.toast-text;
+        toast := Text {
+            width: parent.width - 36px;
+            text: Shell.toast-text;
+            horizontal-alignment: center;
+            font-family: Theme.sans;
+            font-weight: 500;
+            color: #F3EFE6;
+            overflow: elide;
+        }
+    }
+
+    public function focus-keys() {
+        keys.focus();
+    }
+}
+
+// The tray icon (Shell_NotifyIconW on Windows, StatusNotifierItem on Linux): the same menu as the Electron app's.
+export component AtlasTray inherits SystemTrayIcon {
+    icon: @image-url("images/icon.png");
+    // not just "Atlas" while the Electron app may be running beside it
+    tooltip: "Atlas Native";
+    title: "Atlas Native";
+    callback open();
+    callback talk();
+    callback stop-trading();
+    callback quit();
+    clicked => { root.open(); }
+    Menu {
+        MenuItem {
+            title: "Open Atlas";
+            activated => { root.open(); }
+        }
+        MenuItem {
+            title: "Talk to Atlas";
+            activated => { root.talk(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Stop All Trading";
+            activated => { root.stop-trading(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit Atlas";
+            activated => { root.quit(); }
+        }
+    }
+}

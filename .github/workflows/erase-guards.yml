@@ -4,7 +4,7 @@ name: Erase guards
 # so only when that file changes. Publishes nothing.
 on:
   push:
-    branches: ['erase-atlas']
+    branches: ['erase-atlas', 'atlas-one']
     paths: ['.github/workflows/erase-guards.yml', 'desktop/test/erase.guards.mjs']
 permissions:
   contents: read

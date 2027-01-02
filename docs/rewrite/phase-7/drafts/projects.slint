@@ -1,0 +1,101 @@
+// Projects: the folders and repositories Atlas and its bots work in (desktop/projects.js). First version by the
+// shell (R5); owned by screens B (R8) from here on.
+
+import { Theme } from "../shell/theme.slint";
+import { Glass, Btn, Title, Sub, Eyebrow, Icons } from "../shell/widgets.slint";
+import { Page, PageHead, Section } from "../shell/kit.slint";
+import { Shell } from "../shell/globals.slint";
+
+export struct ProjectRow {
+    name: string,
+    // where it lives and what's going on
+    note: string,
+    state: string,
+}
+
+export global ProjectsData {
+    in property <[ProjectRow]> projects;
+    callback add-project();
+}
+
+export component ProjectsScreen inherits Page {
+    HorizontalLayout {
+        padding-top: 24px;
+        alignment: start;
+        Btn {
+            text: "‹ Bots";
+            ghost: true;
+            small: true;
+            clicked => { Shell.navigate("bots"); }
+        }
+    }
+    PageHead {
+        title: "Projects";
+        sub: "Folders and repositories your bots work in, with what each one is doing there.";
+    }
+    Section { label: "Projects"; }
+    Glass {
+        height: list.preferred-height;
+        list := VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            if ProjectsData.projects.length == 0: Text {
+                text: "No projects yet.";
+                font-family: Theme.sans;
+                font-size: Theme.t-body;
+                color: Theme.muted;
+                wrap: word-wrap;
+                height: self.preferred-height + 24px;
+                vertical-alignment: center;
+            }
+            for row[i] in ProjectsData.projects: VerticalLayout {
+                if i > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.rim-low;
+                }
+                HorizontalLayout {
+                    padding-top: 13px;
+                    padding-bottom: 13px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: row.name;
+                            font-family: Theme.serif;
+                            font-size: Theme.t-read;
+                            color: Theme.fg;
+                        }
+                        Text {
+                            text: row.note;
+                            font-family: Theme.sans;
+                            font-size: Theme.t-label;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Text {
+                        text: row.state;
+                        vertical-alignment: center;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.t-label;
+                        color: Theme.accent-ink;
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 18px;
+        alignment: start;
+        Btn {
+            text: "Add a Project";
+            icon: Icons.plus;
+            clicked => { ProjectsData.add-project(); }
+        }
+    }
+    Rectangle { height: 40px; }
+}
