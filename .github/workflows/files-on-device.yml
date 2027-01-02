@@ -9,6 +9,11 @@ on:
     paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt', 'app/src/main/java/com/anjy/atlas/Fast.kt', 'app/src/main/java/com/anjy/atlas/Providers.kt']
 permissions:
   contents: read
+# a newer push to the same branch replaces the runs of the older one (never on main or v08)
+concurrency:
+  group: files-on-device-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/v08' }}
+
 jobs:
   files:
     strategy:

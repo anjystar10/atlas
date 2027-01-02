@@ -8,6 +8,11 @@ on:
 env:
   LLAMA_CPP_REF: 9e2a04a439edc49f08c5acdafefae19dfa25a658
 
+# a newer push to the same branch replaces the runs of the older one (never on main or v08)
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/v08' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest

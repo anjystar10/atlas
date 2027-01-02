@@ -7,6 +7,11 @@ on:
     paths: ['desktop/**', '.github/workflows/real-hand.yml']
     branches-ignore: [main, v08]
 
+# a newer push to the same branch replaces the runs of the older one (never on main or v08)
+concurrency:
+  group: real-hand-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/v08' }}
+
 jobs:
   pc:
     runs-on: windows-latest
