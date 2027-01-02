@@ -478,3 +478,7 @@ const stopFromOtherR = (state, rec) => strict('trade.stop', () => stops(state, r
 const addStopR = (stopsHad, id) => strict('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id), (_r, own) => own);
 
 module.exports = { given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, summary, bybitPayload, money: moneyR };
+
+// (only on this branch, which is never merged: a combined rule nobody wrote a case for)
+const nobodyR = (x) => strict('trade.nobody', () => ({ x }), () => false, () => false);
+module.exports.nobody = nobodyR;
