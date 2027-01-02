@@ -6888,9 +6888,9 @@ Pass at the tip `9f9fb859`, one commit on `0fe9bf06`. I read the whole change, e
 - His own newest edit has a small gap too: sync can list it while its save is still being written, since `saved()` only looks for failures. It matters only if Atlas is killed after the edit went up and before that one write ends.
 - Fix: no `unsaved`, but `onDisk < made`: then `saved()` saves again, which also waits for a write that is under way, and throws if it's still behind. The chat already works by its newest number. A test: the newer save fails, the older succeeds, `saved()` must save again. Status: open.
 
-**Tests:** real. Two hold the older save at the file while the real sync brings something in, then start Atlas again and look at what the cloud was told to delete; the third holds the triggers' older text the same way. On the old code each must fail by reading. None has a save that fails.
+**Tests:** real. Two hold the older save at the file while the real sync brings something in, then start Atlas again and look at what the cloud was told to delete; the third holds the triggers' older text the same way. None has a save that fails.
 
-**CI:** the red 53360848343 was running; 53360848389, 53360850298 and 53360855346 were queued.
+**CI:** the red 53360848343 fails on exactly these three tests of 16, for the right reasons: the skill and the conversation were "deleted for everyone", and the triggers' file held the older text. On the fix, 53360850298 and 53360855346 were running and Compile check 53360848389, which runs these tests, was still queued.
 
 REVIEWED v128-saves 9f9fb859: 1 open (V128-S1, low). By reading.
-Verdict: **ship after** green runs, and the red run failing on these three tests. V128-S1 is two lines and best taken along.
+Verdict: **ship after** green runs on the fix, Compile check above all. V128-S1 is two lines and best taken along.
