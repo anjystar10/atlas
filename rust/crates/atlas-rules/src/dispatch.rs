@@ -12,8 +12,8 @@ use crate::approvals::guess_category;
 use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
-    around, attach, bot_files, bots, browser, link, mail, plain, projects, schedule, sync, templates, threads, trade,
-    triggers, uishape, updates,
+    around, attach, bot_files, bots, browser, home, link, mail, mind, plain, projects, schedule, sync, templates,
+    threads, trade, triggers, uishape, updates,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -137,8 +137,8 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         "triggers.clean" => triggers::clean_trigger(&x["t"], x["i"].as_u64().unwrap_or(0) as usize, int(x, "now"), local),
         "triggers.summary" => json!(triggers::summary(&x["t"])),
         "triggers.goal" => {
-            let id = x["t"]["id"].as_str().unwrap_or("");
-            json!({ "goal": triggers::goal_for(&x["bot"], &x["t"], &x["ev"]), "key": triggers::event_key("b1", id, &x["ev"]), "claim": triggers::claim_key("b1", id, &x["ev"]) })
+            let (id, bot) = (x["t"]["id"].as_str().unwrap_or(""), x["botId"].as_str().unwrap_or("b1"));
+            json!({ "goal": triggers::goal_for(&x["bot"], &x["t"], &x["ev"]), "key": triggers::event_key(bot, id, &x["ev"]), "claim": triggers::claim_key(bot, id, &x["ev"]) })
         }
         "triggers.notification" => {
             let at = x["at"].as_i64().unwrap_or_default();
@@ -367,6 +367,92 @@ fn sheets_of(v: &Value) -> Vec<(String, Vec<Vec<String>>)> {
     v.as_array().map(|a| a.iter().map(|s| (text(s, "name"), rows_of(&s["rows"]))).collect()).unwrap_or_default()
 }
 
+/// Home's list. A job: `{id, parent, who, goal, state, what, token, question, updatedAt}` (`what` and `token` of its waiting
+/// request, if it has one); a task: `{id, title, startAt}`. The note of a reminder is its time in milliseconds: the app puts
+/// it in words.
+fn home_items(x: &Value) -> Value {
+    let list = |k: &str| x[k].as_array().cloned().unwrap_or_default();
+    let jobs: Vec<home::Job> = list("jobs")
+        .iter()
+        .map(|j| home::Job {
+            id: text(j, "id"),
+            helper: j["parent"].as_bool().unwrap_or(false),
+            who: text(j, "who"),
+            goal: text(j, "goal"),
+            stand: match j["state"].as_str() {
+                Some("awaiting_approval") if j["token"].is_string() => {
+                    home::Stand::Approval { what: text(j, "what"), token: text(j, "token") }
+                }
+                Some("awaiting_answer") => home::Stand::Question(text(j, "question")),
+                Some("awaiting_approval" | "needs_review") => home::Stand::Check,
+                Some("completed") => home::Stand::Done,
+                _ => home::Stand::Other,
+            },
+            updated_at: j["updatedAt"].as_f64().unwrap_or(0.0),
+        })
+        .collect();
+    let tasks: Vec<home::Task> = list("tasks")
+        .iter()
+        .map(|t| home::Task { id: text(t, "id"), title: text(t, "title"), start_at: t["startAt"].as_f64() })
+        .collect();
+    let max = x["max"].as_u64().unwrap_or(home::MAX as u64) as usize;
+    let items = home::items(&jobs, &tasks, x["now"].as_f64().unwrap_or(0.0), max, |ms| ms.to_string());
+    items
+        .iter()
+        .map(|i| {
+            let mut v = json!({ "kind": i.kind.as_str(), "id": i.id, "title": i.title, "note": i.note });
+            if i.kind == home::Kind::Approval {
+                v["token"] = json!(i.token);
+            }
+            v
+        })
+        .collect()
+}
+
+/// What the Atlas Mind is made of: each cluster's id, its things, and whether something in it works or needs you.
+fn mind_parts(x: &Value) -> Value {
+    let list = |k: &str| x[k].as_array().cloned().unwrap_or_default();
+    let yes = |v: &Value| v.as_bool().unwrap_or(false);
+    let src = mind::Source {
+        memories: strs(&x["memories"]),
+        tasks: list("tasks")
+            .iter()
+            .map(|t| mind::Task {
+                title: text(t, "title"),
+                open: yes(&t["open"]),
+                start_at: t["startAt"].as_f64(),
+                when: text(t, "when"),
+            })
+            .collect(),
+        bots: list("bots").iter().map(|b| mind::Bot { id: text(b, "id"), name: text(b, "name") }).collect(),
+        jobs: list("jobs")
+            .iter()
+            .map(|j| mind::Job {
+                bot: text(j, "bot"),
+                helper: yes(&j["helper"]),
+                waiting: yes(&j["waiting"]),
+                running: yes(&j["running"]),
+            })
+            .collect(),
+        accounts: list("accounts")
+            .iter()
+            .map(|a| mind::Account { name: text(a, "name"), mode: text(a, "mode") })
+            .collect(),
+        devices: list("devices")
+            .iter()
+            .map(|d| mind::Device { name: text(d, "name"), online: yes(&d["online"]) })
+            .collect(),
+        apps: strs(&x["apps"]),
+    };
+    mind::parts_from(&src)
+        .iter()
+        .map(|c| {
+            let items: Value = c.items.iter().map(|i| json!({ "title": i.title, "note": i.note })).collect();
+            json!({ "id": c.part.id, "items": items, "busy": c.busy, "needs": c.needs })
+        })
+        .collect()
+}
+
 /// The rules the differential set doesn't cover: stateful steps, the phone's own rules, and helpers the apps call.
 fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
     Ok(match rule {
@@ -423,6 +509,17 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
                 "project": crate::approvals::project_category(&text(x, "tool"), &args),
             })
         }
+        // ---------------------------------------------------------------- what the user's own words say
+        "consent.userSaid" => json!(crate::user_said(&text(x, "text")).map(crate::Said::as_str)),
+        "consent.consent" => {
+            let c = crate::consent(&text(x, "text"));
+            json!({ "yes": c.yes, "always": c.always, "why": c.why })
+        }
+        "consent.refused" => json!(crate::refused(&text(x, "text"))),
+        // ---------------------------------------------------------------- Home and the Mind (the PC)
+        "home.items" => home_items(x),
+        "home.countLine" => json!(home::count_line(x["n"].as_u64().unwrap_or(0) as usize)),
+        "mind.parts" => mind_parts(x),
         // ---------------------------------------------------------------- triggers and schedules (stateful steps)
         "triggers.dedupe" => {
             let (fresh, state) = triggers::dedupe(&x["state"], &text(x, "key"), int(x, "now"));
@@ -484,6 +581,11 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             "stopId": trade::stop_id_of(&x["state"]),
             "record": trade::stop_record(&x["state"]),
             "fromOther": trade::stop_from_other(&x["state"], &x["rec"]),
+        }),
+        "trade.guard" => json!(match trade::guard_of(&x["order"], &x["positions"]) {
+            trade::Guard::Yes => "yes",
+            trade::Guard::No => "no",
+            trade::Guard::Unsure => "unsure",
         }),
         "trade.protects" => json!(trade::protects_position(&x["order"], &x["positions"])),
         "trade.addStop" => json!(trade::add_stop(&x["stops"], &text(x, "id"))),

@@ -440,4 +440,38 @@ function guardOf(order, positions) {
 /** Whether an order must be left alone: it guards a position, or may. */
 function protectsPosition(order, positions) { return guardOf(order, positions) !== 'no'; }
 
-module.exports = { given, unknownArgs, askedOrder, planOf, planText, numberOf, sane, usable, sendable, heldMatch, guardOf, protectsPosition, stopIdOf, stopRecord, stopFromOther, addStop, symbolAllowed, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo, roundTo, decimalsOf, inHours, starts, rollDay, lossToday, check, planCovers, standingCovers, summary, bybitPayload, money };
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app gets is below: Rust first, the copy when Rust can't.
+// These rules hold his money: both copies answer every time, and if they ever differ the stricter answer holds, or nothing is sent (rules.js, strict).
+const { rule, strict, same, noNaN } = require('./rules');
+const DIFFER = "Nothing was sent: Atlas's two checks of this didn't agree. Try again, or do it in your broker's own app.";
+/** What the check looks at in an account: never its connection. */
+const acct = (a) => (a ? { id: a.id, name: a.name, mode: a.mode, limits: a.limits } : a);
+const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst, market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan),
+  (r, own) => (!own.ok ? own : !r.ok && Array.isArray(r.reasons) && r.reasons.length ? r : r.ok && same(r.order, own.order) ? { ...own, needsApproval: r.needsApproval || own.needsApproval, coveredByPlan: r.coveredByPlan && own.coveredByPlan, coveredByLimits: r.coveredByLimits && own.coveredByLimits } : { ok: false, reasons: [{ code: 'differ', text: DIFFER }] }));
+const floorToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => floorTo(value, step), () => null, (o) => o.floor);
+const roundToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => roundTo(value, step), () => null, (o) => o.round);
+const moneyR = (x) => strict('trade.money', () => ({ x: Number(x) }), () => money(x), (_r, own) => own);
+const symbolAllowedR = (sym, entry) => strict('trade.symbol', () => ({ sym: String(sym || ''), entry: String(entry || '') }), () => symbolAllowed(sym, entry), () => false);
+const inHoursR = (hours, minuteOfDay, isoDay) => strict('trade.inHours', () => ({ hours: hours || null, minuteOfDay, isoDay }), () => inHours(hours, minuteOfDay, isoDay), () => false);
+const unknownArgsR = (tool, args) => strict('trade.unknownArgs', () => ({ tool, args: noNaN(args || {}) }), () => unknownArgs(tool, args), (r, own) => own || r);
+const askedOrderR = (args) => strict('trade.asked', () => ({ args: noNaN(args || {}) }), () => askedOrder(args), (r, own) => (own.error ? own : r.error ? r : { error: DIFFER }));
+const planOfR = (args, account, now) => strict('trade.plan', () => noNaN({ args: args || {}, account: acct(account), now }), () => planOf(args, account, now), (r, own) => (own.error ? own : r.error ? r : { error: DIFFER }));
+const planTextR = (p, label, now) => strict('trade.planText', () => noNaN({ plan: p, label: String(label), now }), () => planText(p, label, now), (_r, own) => own);
+const rollDayR = (state, day, equity) => strict('trade.rollDay', () => noNaN({ state, day, equity }), () => rollDay(state, day, equity),
+  (r, own) => ({ ...own, dayStartEquity: own.dayStartEquity == null || r.dayStartEquity == null ? null : Math.max(own.dayStartEquity, r.dayStartEquity), ordersToday: Math.max(Number(own.ordersToday) || 0, Number(r.ordersToday) || 0) }));
+const heldMatchR = (asked, held) => strict('trade.held', () => ({ asked: asked == null ? null : String(asked), held: (Array.isArray(held) ? held : []).map((p) => ({ symbol: p.symbol, contractId: p.contractId })) }), () => heldMatch(asked, held), () => ({ none: true }));
+const positionsOf = (ps) => noNaN((Array.isArray(ps) ? ps : []).map((p) => p && { symbol: p.symbol, size: p.size, type: p.type, contractId: p.contractId }));
+const orderOf = (o) => (o ? { symbol: o.symbol, side: o.side } : null);
+/** An order that may protect a position is kept: 'yes' over 'unsure' over 'no'. */
+const guardOfR = (order, positions) => strict('trade.guard', () => ({ order: orderOf(order), positions: positionsOf(positions) }), () => guardOf(order, positions), (r, own) => (r === 'yes' || own === 'yes' ? 'yes' : 'unsure'));
+const protectsPositionR = (order, positions) => strict('trade.protects', () => ({ order: orderOf(order), positions: positionsOf(positions) }), () => protectsPosition(order, positions), () => true);
+const stops = (state, rec) => noNaN({ state: state ? { killed: state.killed, killedAt: state.killedAt, resumedAt: state.resumedAt, stopId: state.stopId, stops: state.stops } : {}, rec: rec ?? null });
+const stopIdOfR = (state) => strict('trade.stop', () => stops(state, null), () => stopIdOf(state), (r, own) => own || r, (o) => o.stopId);
+const stopRecordR = (state) => strict('trade.stop', () => stops(state, null), () => stopRecord(state), (r, own) => (r && r.killed && !(own && own.killed) ? r : own), (o) => o.record);
+/** (Taking a stop in only ever stops trading, so a stop either copy sees is taken.) */
+const stopFromOtherR = (state, rec) => strict('trade.stop', () => stops(state, rec), () => stopFromOther(state, rec), (r, own) => own || r, (o) => o.fromOther);
+const addStopR = (stopsHad, id) => rule('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id));
+
+module.exports = { given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, summary, bybitPayload, money: moneyR };

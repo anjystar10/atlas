@@ -39,8 +39,8 @@ test('everything main.js loads is inside the installer', () => {
     const f = queue.shift();
     if (seen.has(f)) continue;
     seen.add(f);
-    // (the native part is built by `npm ci` on Windows; the last test here checks it)
-    if (!f.startsWith('hand/build/')) assert.ok(fs.existsSync(path.join(root, f)), `${f} is required but does not exist`);
+    // (the native parts are built by `npm ci` on Windows; the last tests here check them)
+    if (!f.startsWith('hand/build/') && !f.startsWith('rulecore/build/')) assert.ok(fs.existsSync(path.join(root, f)), `${f} is required but does not exist`);
     if (!packed(f)) missing.push(f);
     if (f.endsWith('.js')) queue.push(...localRequires(f));
   }
@@ -78,4 +78,8 @@ test('every file of the app can be read as JavaScript', async () => {
 test('the check for his own hand is built and goes into the installer (R31)', { skip: process.platform !== 'win32' || !process.env.CI ? 'built on Windows, in CI' : false }, () => {
   const f = 'hand/build/atlas_hand.node'; assert.ok(pkg.build.files.includes(f) && pkg.build.asarUnpack.includes(f));
   const n = createRequire(import.meta.url)(path.join(root, f)); assert.equal(n.start(), true); assert.deepEqual(n.notes(), []);
+});
+test('the shared rules in Rust are built, go into the installer, and answer', { skip: process.platform !== 'win32' || !process.env.CI ? 'built on Windows, in CI' : false }, () => {
+  const f = 'rulecore/build/atlas_rules.node'; assert.ok(pkg.build.files.includes(f) && pkg.build.asarUnpack.includes(f));
+  assert.equal(createRequire(import.meta.url)(path.join(root, f)).call('consent.userSaid', '{"text":"yes"}'), '"yes"');
 });
