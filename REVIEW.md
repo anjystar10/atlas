@@ -6835,3 +6835,41 @@ Pass at `35cec51d`, only what is its own: the difference from `atlas-one` `0b3a7
 
 Open at `35cec51d`: 9 (3 medium, 6 low), 0 high.
 Verdict: **ship after FAST-R1, R2 and R3**, with a result from the red branch. No `REVIEWED` line until then.
+
+## 0.12.7, the last join (`v127-final`), 2027-01-02
+
+Pass at `ade1e979`, the join only: `5399e157` against a fresh merge of its two parents, and the two commits after it, read whole. By reading, plus one small script of mine on the PC's text rule. No app tests were run here.
+
+**The join lost nothing.** A fresh merge of `3eaa2309` and `b7136546` differs from it in `CHANGELOG.json` only, where both texts conflicted: the newer text about the lost files and the trading text are both in, word for word. No line of code was settled by hand.
+
+**How an answer sounds (`06c93e73`).**
+- The same two rules, now inside the Rust rule and its Kotlin copy instead of around them, in the same place as on the PC and in `atlas-one`. Every use on the phone goes through that one function, so nothing is done twice.
+- Compared on 300,000 made-up answers, by the PC's own code in the old order and in the new: **the words are the same every time.** Two differences, in pauses only: "Wait ..." with a space before the dots is now read as "Wait…", and dots right after a web address no longer make a pause. Both are as the PC does it. With odd marks ("?)" and empty brackets) a full stop can be there or not.
+- The rule that cuts out the first sentence isn't touched, and the first sentence fits the start of the whole at least as often as before. The phone's tests, which hold the shared sound cases and the cutting, are green with the real Rust.
+
+**The two changed tests prove the same as before.** What is checked didn't change. They now ask once the made-up AI has received the first request, instead of after 250 ms, and that list is emptied before each run. If the request never comes, the check still fails.
+
+**The change list** is true for the joined version, but for one word too many in what Atlas is told about itself: FINAL-R1. **`TEST-0.12.7.md`** is right and doable; step 18: FINAL-R2.
+
+**CI at the time of writing**, all five on `ade1e979`:
+
+| Run | State | What depends on it |
+|---|---|---|
+| Compile check 53352696823 | phone part green; PC part waiting | The PC's whole suite. It has no result for LIVE-R1 yet, since it was skipped on `v127-quote`. `npm test` must have really run |
+| Rust core 53352697563 | waiting | That Rust and JavaScript agree again, and that the phone's Rust part builds |
+| Files on device 53352706795 | waiting | The two changed chat tests, the lost-files fix on a phone |
+| Real hand on device 53352702240 | running | His own tap on the phone |
+| Real hand 53352696743 | running | His own press on the PC |
+
+Red 53310105906 (`v127-threads2-red`): the phone's tests for the lost files fail for the right reasons.
+
+### FINAL-R1 (low): "What the user holds can always be closed" isn't always so
+- `CHANGELOG.json`, 0.12.7, the last ability. A coin without a USDT pair at Bybit can't be closed from Atlas (LIVE-R8); he is told so then. Fix: "can still be closed; if it can't be done from here, the answer says so." Status: open.
+
+### FINAL-R2 (low): step 18 may show other words
+- `TEST-0.12.7.md`, step 18. Atlas is now told that such pairs are refused, so it may say that itself and offer ETHUSDT without trying. That is right too. Fix: "You should see: no order is placed, and Atlas says why, or offers ETHUSDT." Otherwise he stops at a step that went well. Status: open.
+
+Open at `ade1e979` from this pass: 2 (both low), and the low ones from the parts that were joined. LIVE-R6 (medium: the phone app is a debug build) is older, is in the version he has now too, and doesn't get worse here.
+
+REVIEWED v127-final ade1e97975f679ebea9b54220fd9c23972bcb2ab: 2 open (low), 0 high, 0 medium in the join
+Verdict: **good for the release copies once all five runs above are green.** Nothing in the code stops it. Without a green PC part and Rust core it doesn't go out. After that, his own steps marked ★, and his yes. At the release itself: `released` and the date of 0.12.7 in `CHANGELOG.json` still say "not yet".
