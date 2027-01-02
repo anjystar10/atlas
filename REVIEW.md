@@ -6144,6 +6144,40 @@ Pass over that one commit, on `bb9343dd` (0.12.7 with two test scripts changed).
 Open at `53ac1140`: 6 (ONE-S6 to ONE-S9 medium; ONE-S10, ONE-S11 low). **No REVIEWED line for 0.12.7 at this commit.**
 Verdict: **ship after ONE-S6, ONE-S7 and ONE-S8,** which are all in that one script, **and ONE-S9 or its sentence in the changelog,** with Files on device green. It is already better than the published 0.12.7 in everything else I looked at. I only need to see that one change.
 
+### Second pass, at `22eeb9c7` (`53ac1140..22eeb9c7`), 2027-01-02
+
+Read: all of the difference. By reading and CI only; I ran nothing.
+
+**CI, looked up by me:** nothing has finished on `22eeb9c7` itself. On `515746be`, whose PC code is the same, the real Windows window is green (Real hand 53304107892), with the new checks on real pages. **The phone's half hasn't passed a run yet:** there a test didn't compile (53304108064), mended in `4d888047`. It is tested in `29c2f316` (53307004084, 53307004086, 53307004636, 53307008182), which hadn't finished when I wrote this. On `53ac1140` Files on device 53284405157 ended green.
+
+| Finding | Now | Why |
+|---|---|---|
+| ONE-S6 codes shown | **Closed** | No value is read off a page any more; only the name and kind of the field Atlas types into. What it typed came from its own instructions, and is hidden for password, card and code fields |
+| ONE-S7 left out in silence | **Closed** | Every website request now says that the rest of the page isn't shown. What Atlas typed on that site stands there, whichever form or page of it |
+| ONE-S8 one number hides a message | **Closed** | What a field is decides, not what is in it. A message with a long number is whole |
+| ONE-S9 a bot's press | **Told honestly, low now** | The change list says it doesn't show it yet, and his bot's browser can be opened |
+
+**Can he get stuck?** No. After 60 fields on one site, or with the window gone, a yes doesn't count, and it says so; he can start again or do it himself. A yes still counts on payment pages.
+
+**Low, none holds the release back:**
+- **ONE-S12: "look at the page first" can't be done for the chat's own browser.** I found no button that opens it, on either device: both lists show bots only. Best before the release, one sentence in `typed.js` and `BrowserRules.kt` (the tests hold the two alike): "Anything else already on this page isn't shown here. If you're not sure, say no and do it yourself."
+- **ONE-S13: a record can be wrong in two rare cases.** The text is noted before it is typed, so if typing fails, the request shows the new text while the old still stands there. And what was hidden on a payment page is shown on a later page of the same site, if its field's name didn't give it away. Fix: take the note back when typing fails; keep "payment page" with the note.
+- Still open: ONE-S9, ONE-S10, ONE-S11, and R31-R7.
+
+**The change list.** "Every way to say yes" isn't true while R31-R7 is open, and the gap is also on a bot's page and on its card in the HUD, not only in its conversation. Exact words for the second point:
+
+> **That covers** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits. One gap is left on your PC: when you answer a bot's own question, on its page, in its conversation or on its card, Atlas checks that you pressed Send yourself, but not who wrote the words. Such an answer can give the bot more time for today. It can't pay, send, delete or trade: those still ask you. Read the words before you send.
+
+And for the website sentences, since not every press asks, and the record is per site:
+
+> When it asks before pressing something on a website, it shows everything Atlas itself typed on that site, and says that whatever else is on the page isn't shown.
+
+The rest of that point, and the other points this commit touches, are true as written.
+
+Open at `22eeb9c7`: 0 high, 0 medium; low: ONE-S9 to ONE-S13, and R31-R7.
+REVIEWED v127-release-try 22eeb9c76dee08a552d1883fb1912d6dd13b9e63 (0.12.7): 0 high, 0 medium open; low only
+Verdict: **ship, once the four runs on `29c2f316` are green and the two change list texts above are in.** Without the phone's green run it doesn't go out. `29c2f316` itself isn't part of this pass.
+
 ## R41: the shared Rust rules in today's PC app (`atlas-one-pc`), 2027-01-02
 
 Pass at `f6435d4449ccdf986d8195cbe1a1df3529dd3c1b`, all of `72e28954..f6435d44` read. By reading and CI only; nothing was run.
