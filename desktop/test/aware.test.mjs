@@ -162,7 +162,7 @@ test('the chat loop: the model sees the brief and the right tool runs for each r
   db.prefs.keys = { openai: [{ key: 'sk-test', restUntil: 0, bad: false, fails: 0 }] };
   db.prefs.provider = 'openai';
   let phoneTask = null; brain.ui.onPhone = async (t) => { phoneTask = t; return 'Sent to your phone.'; };
-  const lastUser = (b) => [...b.messages].reverse().find((m) => m.role === 'user').content;
+  const lastUser = (b) => [...b.messages].reverse().find((m) => m.role === 'user').content.split('[END OF DATA FROM THE ATLAS APP]\n\n').at(-1);   // (his own words, after what the app adds: fast.js)
   script = (b) => {
     const last = b.messages[b.messages.length - 1];
     if (last.role === 'tool') return { text: 'Done: ' + last.content.slice(0, 40) };
@@ -179,7 +179,7 @@ test('the chat loop: the model sees the brief and the right tool runs for each r
 
   const r1 = await brain.send('what are my bots doing?', { hand: true });
   assert.match(r1.text, /Done:/);
-  const sys = requests[0].messages[0].content;
+  const sys = requests[0].messages.map((m) => m.content).join('\n');   // (the brief stands in the instructions, or with Rust next to his words)
   assert.match(sys, /What's going on right now/); assert.match(sys, /needs OK from the bot “Order the blue socks/);
   assert.ok(requests[0].tools.some((t) => t.function.name === 'bots') && requests[0].tools.some((t) => t.function.name === 'web'));
   assert.match(requests[1].messages.at(-1).content, /Compare three budget laptops/);

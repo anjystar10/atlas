@@ -26,7 +26,7 @@ def last_user_text(contents):
     for c in reversed(contents):
         if c.get("role") == "user":
             for p in c.get("parts", []):
-                if "text" in p: return p["text"]
+                if "text" in p: return p["text"].split("[END OF DATA FROM THE ATLAS APP]\n\n")[-1]   # his own words, after what the app adds (fast.rs)
     return ""
 
 def answer(req):
