@@ -6026,6 +6026,64 @@ It takes no focus from him or from another app, and doesn't bring Atlas forward.
 REVIEWED v127-release c0e1d3ff94c8f54293a519839f756ecf911f799f (the whole joined 0.12.7): 0 high, 0 medium open; low only
 Verdict: **ship, once his own checks in `TEST-0.12.7.md` pass and he says yes.** If a step refuses his own hand, it doesn't go out.
 
+## 0.12.7, what a request shows (`v127-release-try` at `53ac1140205635d25d981543ffa93186fa91a39f`), 2027-01-02
+
+Pass over that one commit, on `bb9343dd` (0.12.7 with two test scripts changed). It is the fix for ONE-S1, ONE-S2, ONE-S5 and V127-R4. By reading and CI only; I ran nothing but one word list against the pattern of ONE-S6.
+
+**CI, looked up by me:** Real hand 53284405156, Real hand on device 53284405158 and Compile check 53284405166 green. **Files on device 53284405157 hadn't finished when I wrote this; everything here depends on it.** Red, `v127-release-sends-red` `7f02c7d1`, for the right reasons: Compile check 53284411646 fails three tests on the PC and two on the phone. ONE-S1's own red is in Files on device 53284411606, also unfinished.
+
+| Finding | Now | Why |
+|---|---|---|
+| ONE-S1 where the question begins | **Closed** | The first mark counts. It is set in one place, and every screen of the phone uses that. One rare case is left: ONE-S11 |
+| ONE-S2 what is sent | **Closed for texts, replies, emails, connections' tools and files. Not for websites** | ONE-S6 to ONE-S9 |
+| ONE-S5 a link's address | **Closed** | Both devices show `[words](address)` in a request |
+| V127-R4 a long request | **Closed** | Whole up to 20,000 letters. Longer, cut or unreadable: it says so, and a yes doesn't count |
+
+**Every kind of request in the chat:**
+- **Complete:** text message, reply to a notification, email, a project's command, a connection's tool, a file to save, a command on the PC, LIVE orders (the last five in boxes of their own).
+- **Nothing is sent, and the sentence says less than it could:** deleting emails gives their number, not which ones.
+- **Never asked about, as before:** reminders, alarms, opening apps, tapping and typing in other apps. No request, so nothing hidden in one.
+- **Still incomplete:** websites, as below.
+
+**Can he get stuck?** Over 20,000 letters it can't be allowed from the chat, and the text says so; he can ask for it in parts. On a payment page a yes still counts. A page whose filled-in fields change by themselves is refused each time; then he does it himself.
+
+**Outside these places:** the PC's chat browser can ask again (it ended in an error before), and money on a page now always asks in the chat, on both. Both are right. Nothing else changed.
+
+### ONE-S6 (medium): codes and some passwords are not recognised, and are then shown
+- `formread.js` and `BotBrowser.FORM_JS`, `secret`. A field that isn't marked as a password goes by its name. Not recognised: "Verification code", "Enter the 6-digit code", "Passcode", "passwd", "Recovery phrase", "API key", "CVN", "Account number". Such a value is written into the chat, so it is saved, synced to the other device and sent to the AI with the next message.
+- The changelog says "Passwords, codes and card numbers are never shown".
+- Fix: add these names (any "code", "passwd", "pwd", "passphrase", "recovery", "seed", "secret", "token", "key"), and treat a short run of digits alone in a field as a code. Hiding one too many costs little. Then say "Atlas hides…" in the changelog, not "never". Status: open.
+
+### ONE-S7 (medium): what stands in another part of the page is left out without a word
+- Same script: only fields of the pressed thing's own form are read, or, when it has none, only those outside any form. If the button doesn't belong to the form, which is common, the filled-in text isn't listed, the detail is empty, and the request counts as whole. Parts of a page in a frame of their own or in a closed component aren't looked at either.
+- Fix: list the rest under "Also filled in on this page:"; if there is a frame or component that can't be read, say `UNREAD`. Status: open.
+
+### ONE-S8 (medium): one long number hides a whole message, and a yes still counts
+- Same script, `card`. If any 13 to 19 digits in a text pass the card check (about one in ten do by chance, two phone numbers in a row too), the whole field is replaced by "(not shown…)". He then allows a message he hasn't seen. The changelog says that what can't be shown in full can't be allowed.
+- Fix: hide the digits only, and show the rest. Hide a whole field only if it is a secret by its name or kind. Status: open.
+
+### ONE-S9 (medium): a bot's press on a website still doesn't say what it sends
+- `bots.js` and `Bots.kt`, `detailFor`. For a click the detail is empty, so the card and the chat say only "Click “Send” on …", and a yes counts. In ONE-S2 I wrote that a bot's request is complete. That is wrong for clicks and Enter; it is true where the arguments hold the text.
+- Older than this commit, but the new changelog line promises it.
+- Fix: the same `sends` in `detailFor`, compared again before the press. If that is too much for this release, say in the changelog that a bot's press on a website doesn't show it yet; then this one may wait, as low. Status: open.
+
+### ONE-S10 (low): on a payment page a changed value isn't noticed
+- `aware.js` and `Aware.kt`: before the press the text of the request is compared, and there it holds only the names of the fields. The same for hidden passwords. The notes say "anything different stops it".
+- Fix: let the script give a fingerprint of all values, compare it, and never show it. Status: open.
+
+### ONE-S11 (low): three small things
+- The phone's talking screen shows a request through `Plain.reply`, which takes away lines that look like the AI's inner workings, and calls it whole. Fix: count it there only if nothing was taken away.
+- A request without detail whose sentence already stands in the reply gets no mark of its own. If the mark's words come later in that reply, seeing starts there. Fix: always write the mark.
+- A reply to a notification can read "Send the reply" without saying to whom, and after his yes nobody checks that the notification still belongs to the same person. Fix: refuse both.
+- Status: open.
+
+**The changelog:** true for emails, texts and links. Not exactly true: "never shown" (ONE-S6), "what is filled in on a website" (ONE-S7, ONE-S9), "can't be allowed with a yes" (ONE-S8).
+
+**Not verified:** real websites, his devices, a real AI.
+
+Open at `53ac1140`: 6 (ONE-S6 to ONE-S9 medium; ONE-S10, ONE-S11 low). **No REVIEWED line for 0.12.7 at this commit.**
+Verdict: **ship after ONE-S6, ONE-S7 and ONE-S8,** which are all in that one script, **and ONE-S9 or its sentence in the changelog,** with Files on device green. It is already better than the published 0.12.7 in everything else I looked at. I only need to see that one change.
+
 ## R41: the shared Rust rules in today's PC app (`atlas-one-pc`), 2027-01-02
 
 Pass at `f6435d4449ccdf986d8195cbe1a1df3529dd3c1b`, all of `72e28954..f6435d44` read. By reading and CI only; nothing was run.
