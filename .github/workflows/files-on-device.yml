@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['v127-release*', 'fix-own-folder', 'v124', 'atlas-one*', 'atlas-netguard*', 'atlas-fast*', 'self-settings']
-    paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt', 'app/src/main/java/com/anjy/atlas/SettingsRules.kt']
+    paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'tools/ci/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt', 'app/src/main/java/com/anjy/atlas/SettingsRules.kt']
 permissions:
   contents: read
 # a newer push to the same branch replaces the runs of the older one (never on main or v08)
@@ -50,6 +50,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: The voices' files, for a phone without a network
+        run: |
+          python3 tools/ci/voice-shelf.py fetch "$RUNNER_TEMP/shelf"
+          nohup python3 tools/ci/voice-shelf.py serve "$RUNNER_TEMP/shelf" 8766 > "$RUNNER_TEMP/shelf.log" 2>&1 &
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -61,6 +65,7 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             bash tools/ci/offline-emulator.sh
+            adb reverse tcp:8766 tcp:8766
             adb shell am instrument -w com.anjy.atlas.test/com.anjy.atlas.FilesOnDevice | tee "$RUNNER_TEMP/files.txt"
             adb root
             adb wait-for-device

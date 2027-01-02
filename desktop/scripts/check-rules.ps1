@@ -32,6 +32,21 @@ function Assert-Rust($exe, $how) {
   Write-Host $s
 }
 
+# On a PC without Atlas the installer itself crashes now and then with this very code, before it writes anything (electron-builder's own code, docs/rewrite/v127.md):
+# then, and only then, it is run again. Anything else it ends with, or a crash that left something behind, is a fault. $run runs it once and gives what it ended
+# with; $there says whether Atlas is installed. Gives the number of tries.
+$knownCrash = -1073741819; $mostTries = 6
+function Install-Atlas([scriptblock]$run, [scriptblock]$there) {
+  foreach ($try in 1..$mostTries) {
+    $code = & $run
+    if ($code -eq 0) { return $try }
+    if ($code -ne $knownCrash) { throw "the installer ended with $code (try $try)" }
+    if (& $there) { throw "the installer crashed after it had begun to install (try $try)" }
+    Write-Host "::warning::try ${try}: the installer crashed as it is known to on a PC without Atlas ($code)"
+  }
+  throw "the installer crashed $mostTries times"
+}
+
 Assert-Rust (Join-Path $packed 'Atlas.exe') 'the packed app'
 
 if ($Breaks) {
@@ -44,17 +59,26 @@ if ($Breaks) {
     Write-Host "ok: $how is noticed"
   }
   Copy-Item $keep $part -Force
+  # and the installer's tries: [what it ends with, each time], is something installed after a crash, the tries it takes (0: it must fail)
+  foreach ($c in @(@(@(0), $false, 1), @(@($knownCrash, $knownCrash, 0), $false, 3), @(@(1, 0), $false, 0), @(@(-1073740791, 0), $false, 0), @(@($knownCrash, 0), $true, 0), @((@($knownCrash) * 9), $false, 0))) {
+    $script:ends = [System.Collections.Generic.Queue[int]]::new([int[]]$c[0]); $installed = $c[1]
+    $tries = try { Install-Atlas { $script:ends.Dequeue() } { $installed } } catch { 0 }
+    if ($tries -ne $c[2]) { throw "an installer that ends with $($c[0] -join ', ') took $tries tries, not $($c[2])" }
+  }
+  Write-Host 'ok: only the known crash, with nothing installed, is tried again'
 }
 
 if ($Setup) {
-  # (on a PC without Atlas the installer itself crashes now and then, before it writes anything: electron-builder's own code, docs/rewrite/v127.md)
-  foreach ($try in 1..6) {
-    $i = Start-Process $Setup '/S' -Wait -PassThru; Write-Host "try ${try}: the installer ended with $($i.ExitCode)"
-    if ($i.ExitCode -eq 0) { break }
-    Write-Host "::warning::try ${try}: the installer crashed ($($i.ExitCode))"; Start-Sleep 8
-  }
-  if ($i.ExitCode -ne 0) { throw 'the installer never ended well' }
-  foreach ($n in 1..60) { $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Atlas.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($exe) { break }; Start-Sleep 1 }
+  $programs = "$env:LOCALAPPDATA\Programs"
+  function Find-Atlas { Get-ChildItem $programs -Recurse -Filter Atlas.exe -ErrorAction SilentlyContinue | Select-Object -First 1 }
+  if (Find-Atlas) { throw 'Atlas is installed here already, so this would prove nothing' }
+  $before = @(Get-ChildItem $programs -ErrorAction SilentlyContinue).Count
+  # (after a crash it waits a moment: an installer can end before Windows shows its files)
+  $tries = Install-Atlas { (Start-Process $Setup '/S' -Wait -PassThru).ExitCode } { Start-Sleep 8; @(Get-ChildItem $programs -ErrorAction SilentlyContinue).Count -ne $before }
+  $said = "The installer: $tries $(if ($tries -eq 1) { 'try' } else { 'tries' }) (only the known crash, with nothing installed, is tried again; at most $mostTries)`n"
+  if ($env:GITHUB_STEP_SUMMARY) { $said | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+  Write-Host $said
+  foreach ($n in 1..60) { $exe = Find-Atlas; if ($exe) { break }; Start-Sleep 1 }
   if (-not $exe) { throw 'it did not install' }
   if ((Get-FileHash (Join-Path $exe.DirectoryName $inApp)).Hash -ne (Get-FileHash (Join-Path $packed $inApp)).Hash) { throw 'another part was installed' }
   Assert-Rust $exe.FullName 'the installed app'
