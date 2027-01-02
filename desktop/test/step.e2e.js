@@ -112,18 +112,19 @@ app.whenReady().then(async () => {
   await ask('yes', [{ do: 'answer_approval', args: { ref, yes: true } }]); check('so his yes counts, once', await js('window.paid') === 1, await js('window.paid'));
 
   // 5. he is writing something in Atlas
-  await front(); await js("(() => { const t = document.querySelector('#hudterm'); if (t && t.hidden) document.querySelector('[data-k=text]').click(); })(), 0"); await sleep(500); await js("window.host0 = [...document.querySelectorAll('#termin, #ask')].find((x) => x.getBoundingClientRect().height), host0.focus(), 0"); let tries = null;
-  r = await ask('Look at my screen', [LOOK], async () => { for (let i = 0; i < 12; i++) { await wc.insertText('a '); await sleep(300); } tries = { shown: shown(), status: await js('B.convo.status'), text: await js('host0.value'), pictures: seen.length }; await js("host0.value = '', 0"); });
+  await front(); await js("(() => { const t = document.querySelector('#hudterm'); if (t && t.hidden) document.querySelector('[data-k=text]').click(); })(), 0"); await sleep(500); const box = await js("document.querySelector('#termin') ? '#termin' : '#ask'"); await click(box); await js(`window.host0 = document.querySelector('${box}'), 0`); await wc.insertText('a '); await sleep(300); let tries = null;
+  r = await ask('Look at my screen', [LOOK], async () => { for (let i = 0; i < 12; i++) { await wc.insertText('a '); await sleep(300); } tries = { shown: shown(), box, at: await js('document.activeElement.id'), status: await js('B.convo.status'), text: await js('host0.value'), pictures: seen.length }; await js("host0.value = '', 0"); });
   check('while he types in Atlas the window stays and says so; his words are untouched', tries.shown && /typing/.test(tries.status || '') && tries.text.length >= 20 && tries.pictures === 1, tries); check('then it goes on', seen.length === 2 && seen[1].away && seen[1].picture, seen.map((s) => s.told.slice(0, 120)));
 
   // 6. nothing changes
   const b3 = notes.look(); await front(); await ask('Press there', [LOOK, ...Array(5).fill({ click: at('empty') })]); const b4 = notes.look();
-  check('three tries that change nothing, then no more', b4.blank - b3.blank === 3 && /Three tries/.test((seen[4] || {}).told) && seen[4].picture, { clicks: b4.blank - b3.blank, told: seen.map((s) => s.told.slice(0, 200)) });
+  const nothing = seen.filter((s) => /^Clicked.*(?:Nothing on the screen changed|Three tries)/.test(s.told)).length, went = seen.filter((s) => /^Clicked/.test(s.told)).length, last = seen.at(-1).told;   // (the first may change something: the app comes to the front)
+  check('three tries that change nothing, then no more', nothing === 3 && b4.blank - b3.blank === went && went < 5 && /^Error: Three tries/.test(last) && seen.find((s) => /^Clicked.*Three tries/.test(s.told)).picture, { clicks: b4.blank - b3.blank, told: seen.map((s) => s.told.slice(0, 200)) });
 
   // 7. Stop on the strip, while it types
-  await front(); const b5 = notes.look().text.length; r = await ask('Write a long text', [LOOK, { click: at('box') }, type('z'.repeat(3000))], async () => {
+  await front(); const b5 = notes.look().text.length; r = await ask('Write a long text', [LOOK, { click: at('box') }, type('z'.repeat(1200))], async () => {
     await until(() => notes.look().text.length > b5 + 20, 40000); const b = remote.bannerWindow && remote.bannerWindow('task'); if (!b) return js('B.stop(), 0'); const q = b.getBounds(); await his(screen.dipToScreenPoint({ x: q.x + q.width - 40, y: q.y + 23 })); });
-  const b6 = notes.look().text.length - b5; check('Stop on the strip stops it, and the window is back', b6 > 0 && b6 < 3000 && r.source === 'Stopped' && shown(), { typed: b6, r, shown: shown() }); await sleep(1500); check('and nothing follows', notes.look().text.length - b5 === b6, null);
+  const b6 = notes.look().text.length - b5; check('Stop on the strip stops it, and the window is back', b6 > 0 && b6 < 1200 && r.source === 'Stopped' && shown(), { told: seen.map((s) => s.told.slice(0, 200)), typed: b6, r, shown: shown() }); await sleep(1500); check('and nothing follows', notes.look().text.length - b5 === b6, null);
 
   // 8. other apps' windows
   const lists = await start('Lists.exe', 'Plans 5520', 200, 200, 'asks'), win = (action, window) => js(`B.runTool({ name: 'pc_windows', args: ${JSON.stringify({ action, window })} }, { task: B.convo.stopFlag })`);
@@ -135,7 +136,7 @@ app.whenReady().then(async () => {
   for (const side of ['left', 'right']) { const o = await win(side, 'Lists'), a = (await state(lists, 'Normal')) && lists.look().at, mid = a && a.x + a.w / 2, want = free.x + free.width * (side === 'left' ? 0.25 : 0.75); check(`on the ${side} half`, !!a && Math.abs(mid - want) < 8 && Math.abs(a.w - free.width / 2) < 24 && Math.abs(a.h - free.height) < 16, { a, free, o }); }
   await front(); const fw = await win('front', 'Notes'); check('brought to the front, from behind Atlas', await until(() => notes.look().front, 3000), fw); await pic('8-front');
   check('Atlas\'s own window is not among them', /No open window/.test((await win('minimise', 'Atlas')).out) && shown(), null);
-  const closing = async (x, yes) => { await front(); await js(`window.closed = null, B.runTool({ name: 'pc_windows', args: { action: 'close', window: ${JSON.stringify(x)} } }, { task: B.convo.stopFlag }).then((r) => { window.closed = r.out; }), 0`); if (!(await until(sheet, 6000))) return 'not asked'; await answer(yes); await until(() => js('!!window.closed'), 8000); return js('window.closed'); };
+  const closing = async (x, yes) => { await front(); await js(`window.didClose = null, B.runTool({ name: 'pc_windows', args: { action: 'close', window: ${JSON.stringify(x)} } }, { task: B.convo.stopFlag }).then((r) => { window.didClose = r.out; }), 0`); if (!(await until(sheet, 6000))) return 'not asked'; await answer(yes); await until(() => js('!!window.didClose'), 8000); return js('window.didClose'); };
   let o = await closing('Lists', false); check('closing asks; no leaves it open', /said no/.test(o) && !!lists.look(), o);
   o = await closing('Lists', true); check('yes closes it', /^Closed/.test(o) && await until(() => !fs.existsSync(path.join(dir, 'Plans5520.txt')), 3000), o);
   const unsaved = await start('Lists.exe', 'Plans 5521', 200, 200, 'asks'); await his(unsaved.look().box); await out({ how: 'made', what: 'yes' }); await sleep(300);

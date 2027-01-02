@@ -152,7 +152,7 @@ function showBanner(BrowserWindow, screen, text, onStop, which = 'phone') {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   banner.setAlwaysOnTop(true, 'screen-saver');
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>html,body{margin:0;height:100%;background:transparent;font:600 13px Segoe UI,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:600 13px Segoe UI,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
 .b{height:38px;margin:4px;border-radius:19px;background:rgba(20,14,48,.94);border:1px solid rgba(255,190,90,.75);display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;color:#fff;-webkit-app-region:drag}
 .d{width:9px;height:9px;border-radius:50%;background:#ff5a5a;box-shadow:0 0 8px #ff5a5a;animation:p 1.2s infinite}@keyframes p{50%{opacity:.35}}
 #t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button{-webkit-app-region:no-drag;border:0;border-radius:15px;height:28px;padding:0 16px;background:#F2B866;color:#1a1030;font:700 13px Segoe UI,system-ui,sans-serif;cursor:pointer}</style></head>

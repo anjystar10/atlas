@@ -111,7 +111,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
       if (!s) return { error: MISSING };
       if (s.do === 'wait') return { wait: true, say: s.say };
       if (s.do === 'giveUp') return { error: `Nothing was done on the screen: ${s.say}. Tell them you'll do it when they say so.` };
-      t.say = t.say || String(a.doing || 'getting ready').slice(0, 60); strip.show(`Atlas is working: ${t.say}`);
+      t.say = t.say || String(a.doing || '').slice(0, 60); strip.show(working(t));
       await quiet(t);
       if (s.do !== 'nothing' && !(await goAway(t, s.do))) return { error: "Atlas couldn't get its own window out of the way, so nothing was done." };
       if (task !== t) { await comeBack(t, false); return { error: 'Stopped.' }; }   // Stop came meanwhile
@@ -150,6 +150,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
     return ask('screen.look', { before: same ? was.tiles.of : [], after: same ? next.tiles.of : [], columns: next ? next.tiles.columns : 0, skip: same ? [...was.skip, ...next.skip] : [], tries: t.tries, tool: name, keys: String(a.keys || '') });
   }
 
+  const working = (t) => (t.say && t.say !== 'Working' ? `Atlas is working: ${t.say}` : 'Atlas is working');
   const paused = (t) => ({ hand: t.hand, say: HAND[t.hand] });
   /** One of the five screen tools for the chat's request [a.task]. { wait, say }: not yet, ask again; { hand }: he used the PC, ask him. */
   async function run(name, args, a) {
@@ -198,6 +199,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
     if (!t || !t.aside) { const s = sent, w = mine(); if (s && w && away(w)) { sent = null; await comeBack(s, false); } return; }   // ("minimise yourself", and then something to ask)
     hand(t);
     const b = ask('screen.back', { why: 'ask', wasAway: t.startedAway, sentAway: t.sentAway, worked: t.worked, hadKeyboard: !!(t.was && t.was.keyboard), hisHand: t.used });
+    if (!t.hand) strip.show('Atlas needs your answer in his window');
     t.aside = false; await comeBack(t, !!(b && b.focus));
   }
   /** His answer to "shall I go on?". */
@@ -215,7 +217,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
   }
   /** He pressed Stop, on the strip or in Atlas. */
   function stop() { pc.stopInput(); return end(); }
-  function say(id, text) { const t = task; if (!t || t.id !== String(id) || t.hand || t.over) return; t.last = Date.now(); t.say = String(text || '').slice(0, 60); strip.show(`Atlas is working: ${t.say}`); }
+  function say(id, text) { const t = task; if (!t || t.id !== String(id) || t.hand || t.over) return; t.last = Date.now(); t.say = String(text || '').slice(0, 60); strip.show(working(t)); }
 
   // ---- "minimise yourself", "come back"
   async function self(action, a) {
