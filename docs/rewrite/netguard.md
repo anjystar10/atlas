@@ -11,7 +11,8 @@ around it. None of King Anjy's own data was touched. A stand-in guards one door;
 | Phone, Kotlin unit tests | Java's requests go to a door that opens to nobody and notes who was asked for (`app/build.gradle.kts`) | always |
 | Phone, emulator checks (Files, Hand, Erase, Touch) | the same through `ProxySelector`, and Rust's own (`NoInternet.kt`) | always; the HTTPS check has its own servers and is left out |
 
-**Loud:** each refusal is printed; a real address also fails the run. Only GitHub's update file is expected: refused, without failing.
+**Loud:** each refusal is printed; a real address also fails the run. Only GitHub's update file is expected: refused, without failing. So is the sync cloud in the phone's erase check, which links with a
+made-up code on purpose; its first run showed that only the emulator's switched-off network had stood in the way there.
 
 **Never in his installed app.** On the PC the packed app ignores a lone `CI` or `ATLAS_GUARD`: it takes made-up data, or all of GitHub's marks with its work folder really there. On the phone nothing in the app calls it, and
 Rust looks at no variable there. Tests: `netguard.test.mjs`, `the_guard_needs_all_of_githubs_marks_or_its_own`, `NoInternetTest`.
