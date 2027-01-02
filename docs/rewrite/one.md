@@ -24,6 +24,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Choosing a key, waiting, moving to the next service | Kotlin | with that switch on, Rust answers the small questions inside it (how long to wait, whose fault it was) |
 | Whose yes it is, what it can answer, what counts as seen or heard (`YesRules`) | **Rust, and nothing behind it** | without Rust the answer is no |
 | Atlas's own settings: which it may change, and whether his own words asked for it (`SettingsRules`, `settings.rs`) | **Rust**, with Kotlin behind it | on for everyone. Reading and setting each one is Kotlin (`Self.kt`) |
+| What goes with a request (which tools and instructions), what stands still so a service can remember it, which tools may run side by side, when the line to the AI is opened ahead, answers that need no AI, where the time went | **Rust** (`fast.rs`, board R42), on the PC too | on for everyone. If Rust can't answer, everything is sent in the old order |
 | Tools Atlas uses, its instructions, deciding what may be said early (`InStep`, `Claims`, `Asks`) | Kotlin | no Rust |
 | The model on the phone itself (offline) | C++ (llama.cpp) | never meant to be Rust |
 | Web search, pictures, connections (MCP) | Kotlin | no Rust |
@@ -46,6 +47,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Part | What runs it |
 |---|---|
 | **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For most of what approves, limits or moves money both answer and the stricter one holds; [pc-rules.md](pc-rules.md) lists what Rust answers alone |
+| ...the lines to the AI's service | Chromium's network code, in the app's main process (`fastnet.js`); only the AI's calls |
 | ...everything else in it: screens, chat, AI calls, voice, bots, sync and links themselves, storage, trading, email, files | **JavaScript.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
 | ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
