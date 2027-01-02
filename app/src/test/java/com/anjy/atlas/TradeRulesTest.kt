@@ -42,12 +42,12 @@ class TradeRulesTest {
     /** PC-R9: a yes is looked at once more, whoever gave it, even if both copies were wrong in the same way. */
     @Test fun aYesIsLookedAtOnceMoreWhoeverGaveIt() {
         val later = 2_000_000_000_000L; val live = JSONObject("""{"id":"a","mode":"live"}""")
-        val plan = """{"accountId":"a","confirmed":true,"maxOrders":2,"used":1,"expiresAt":$later}"""; val limits = """{"accountId":"a","enabled":true,"expiresAt":$later}"""
+        val plan = """{"accountId":"a","confirmed":true,"symbols":["BTC"],"maxOrderUsd":20,"maxOrders":2,"used":1,"expiresAt":$later}"""; val limits = """{"accountId":"a","enabled":true,"symbols":["BTC"],"maxOrderUsd":20,"maxDailyLossUsd":5,"expiresAt":$later}"""
         fun order() = JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"limit","qty":"1","price":"9","stop":null,"stopLoss":"8","takeProfit":"12","closing":false}""")
-        val asked = JSONObject("""{"symbol":"btcusdt","side":"BUY","type":"limit","limit":9,"stopLoss":8,"takeProfit":12}""")
+        val asked = JSONObject("""{"symbol":"btcusdt","side":"BUY","type":"limit","qty":1,"limit":9,"stopLoss":8,"takeProfit":12}""")
         fun settled(o: JSONObject = order(), byPlan: Boolean = false, byLimits: Boolean = false, p: String? = null, l: String? = null, account: JSONObject = live): TradeRules.Verdict {
             val v = TradeRules.Verdict(true, emptyList(), o, false, byPlan, 9.0, 1.0, "s", byLimits)
-            return TradeRules.settle(asked, account, JSONObject().put("now", 1_900_000_000_000L).put("standing", l?.let { JSONObject(it) } ?: JSONObject.NULL), p?.let { JSONObject(it) }, v, v)
+            return TradeRules.settle(asked, JSONObject("""{"tickSize":"0.5"}"""), JSONObject("""{"bid":8.9,"ask":9,"last":9}"""), account, JSONObject().put("now", 1_900_000_000_000L).put("standing", l?.let { JSONObject(it) } ?: JSONObject.NULL), p?.let { JSONObject(it) }, v, v)
         }
         RustCore.differed.set(0)
         for (v in listOf(settled(byPlan = true, p = plan), settled(byLimits = true, l = limits), settled(account = JSONObject("""{"id":"a","mode":"paper"}""")))) assertTrue(v.ok && !v.needsApproval)
@@ -55,12 +55,38 @@ class TradeRulesTest {
         val asks = mapOf("no cover named" to settled(p = plan, l = limits), "a plan that isn't there" to settled(byPlan = true, l = limits), "limits that aren't there" to settled(byLimits = true, p = plan),
             "not confirmed" to settled(byPlan = true, p = plan.replace("true", "false")), "over" to settled(byPlan = true, p = plan.replace("$later", "1000")), "used up" to settled(byPlan = true, p = plan.replace("\"used\":1", "\"used\":2")),
             "unreadable" to settled(byPlan = true, p = plan.replace("$later", "\"soon\"")), "another account's" to settled(byPlan = true, p = plan.replace("\"a\"", "\"b\"")), "off" to settled(byLimits = true, l = limits.replace("true", "false")),
+            "a plan for less" to settled(byPlan = true, p = plan.replace("\"maxOrderUsd\":20", "\"maxOrderUsd\":8")), "for another coin" to settled(byPlan = true, p = plan.replace("BTC", "ETH")), "limits for less" to settled(byLimits = true, l = limits.replace(":5,", ":0.5,")),
             "limits without an end" to settled(byLimits = true, l = limits.replace("$later", "null")), "another account's limits" to settled(byLimits = true, l = limits.replace("\"a\"", "\"b\"")))
         for ((what, v) in asks) assertTrue("$what: he is asked", v.ok && v.needsApproval)
         assertEquals("each is counted", asks.size, RustCore.differed.getAndSet(0))
         val wrong = mapOf<String, Any>("symbol" to "ETHUSDT", "side" to "sell", "closing" to true, "price" to JSONObject.NULL, "type" to "market", "stopLoss" to JSONObject.NULL, "takeProfit" to JSONObject.NULL)
         for ((k, x) in wrong) { val v = settled(order().put(k, x), byPlan = true, p = plan); assertTrue("$k isn't what was asked: refused", !v.ok && v.reasons.single().code == "differ") }
         assertEquals(wrong.size, RustCore.differed.getAndSet(0))
+        // the size and the prices themselves (PC-R14): never more than was asked for, each price within a step
+        for ((k, x) in listOf("qty" to "1.01", "qty" to "x", "price" to "9.6", "price" to "8.4", "stopLoss" to "7.4", "takeProfit" to "12.6")) assertFalse("$k $x", settled(order().put(k, x), byPlan = true, p = plan).ok)
+        for ((k, x) in listOf("qty" to "0.9", "price" to "9.5", "stopLoss" to "8.5", "takeProfit" to "11.5")) assertTrue("$k $x", settled(order().put(k, x), byPlan = true, p = plan).ok)
+        RustCore.differed.set(0)
+    }
+
+    /** PC-R13: a stop from the other device holds if either copy sees it; an answer without its field is a stop. */
+    @Test fun aStopEitherCopySeesHolds() {
+        val stop = JSONObject("""{"killed":true,"stop":"s9"}"""); val new = JSONObject("{}"); val had = JSONObject("""{"stops":["s9"]}""")
+        fun said(answer: String, state: JSONObject, rec: JSONObject? = stop): String? { RustStandIn.pretend = { rule, _ -> if (rule == "trade.stop") answer else null }; return try { TradeRules.stopFromOther(state, rec) } finally { RustStandIn.pretend = null } }
+        RustCore.differed.set(0)
+        assertEquals("s9", said("""{"fromOther":"s9"}""", new)); assertEquals(null, said("""{"fromOther":null}""", had)); assertEquals(0, RustCore.differed.get())
+        assertEquals("Rust sees none", "s9", said("""{"fromOther":null}""", new)); assertEquals("only Rust sees one", "s9", said("""{"fromOther":"s9"}""", had))
+        for (part in listOf("{}", """{"fromOther":7}""")) for (state in listOf(new, had)) assertEquals("$part means stopped", "s9", said(part, state))
+        assertEquals("each is counted", 6, RustCore.differed.getAndSet(0))
+        assertEquals("a stop that is off there stops nothing", null, said("{}", new, JSONObject("""{"killed":false,"stop":"s9"}"""))); assertEquals(null, said("{}", new, null))
+        RustCore.differed.set(0)
+    }
+
+    /** PC-R10: nothing in the app can stand in for Rust, not in a debug build either (the one he installs is one). */
+    @Test fun theAppItselfHasNoStandInForRust() {
+        var dir: File? = File("").absoluteFile; val at = "app/src/main/java/com/anjy/atlas"
+        while (dir != null && !File(dir, at).exists()) dir = dir.parentFile
+        val own = File(dir!!, "$at/RustStandIn.kt").readText().substringAfter("object RustStandIn")
+        assertTrue(own, own.contains("JSONObject): String? = null") && !Regex("\\bva[rl]\\b").containsMatchIn(own)); assertFalse(File(dir, "$at/RustCore.kt").readText().contains("pretend"))
     }
 
     @Test fun roundingMatches() {
