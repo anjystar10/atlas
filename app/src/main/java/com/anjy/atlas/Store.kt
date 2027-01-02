@@ -7,6 +7,7 @@ import com.anjy.atlas.core.LogEntry
 import com.anjy.atlas.core.Memory
 import com.anjy.atlas.core.Settings
 import com.anjy.atlas.core.Task
+import com.anjy.atlas.core.json
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -379,16 +380,7 @@ object Store {
         o.put("settings", settingsJson(s.settings))
         o.put("tasks", JSONArray().apply {
             s.tasks.forEach { t ->
-                put(JSONObject().apply {
-                    put("id", t.id); put("title", t.title); put("notes", t.notes); put("priority", t.priority)
-                    put("startAt", t.startAt ?: JSONObject.NULL); put("durationMin", t.durationMin)
-                    put("recurrence", t.recurrence); put("status", t.status); put("createdAt", t.createdAt)
-                    put("updatedAt", t.updatedAt); put("version", t.version); put("deviceId", t.deviceId)
-                    put("completedAt", t.completedAt ?: JSONObject.NULL); put("blockedReason", t.blockedReason)
-                    put("skipReason", t.skipReason); put("seriesId", t.seriesId ?: JSONObject.NULL); put("seriesAt", t.seriesAt ?: JSONObject.NULL)
-                    put("remindedAt", t.remindedAt ?: JSONObject.NULL); put("nextCheckAt", t.nextCheckAt ?: JSONObject.NULL)
-                    put("promptedAt", t.promptedAt ?: JSONObject.NULL); put("followUpsSent", t.followUpsSent)
-                })
+                put(t.json())
             }
         })
         o.put("log", JSONArray().apply {

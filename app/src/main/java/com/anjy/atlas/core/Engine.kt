@@ -1,5 +1,8 @@
 package com.anjy.atlas.core
 
+import com.anjy.atlas.RustCore
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -52,6 +55,20 @@ class Task(
     var followUpsSent: Int = 0
 )
 
+/** The record both devices keep and sync (Store.toJson writes the same). */
+internal fun Task.json(): JSONObject = RustCore.args("id" to id, "title" to title, "notes" to notes, "priority" to priority, "startAt" to startAt, "durationMin" to durationMin, "recurrence" to recurrence,
+    "status" to status, "createdAt" to createdAt, "updatedAt" to updatedAt, "version" to version, "deviceId" to deviceId, "completedAt" to completedAt, "blockedReason" to blockedReason, "skipReason" to skipReason,
+    "seriesId" to seriesId, "seriesAt" to seriesAt, "remindedAt" to remindedAt, "nextCheckAt" to nextCheckAt, "promptedAt" to promptedAt, "followUpsSent" to followUpsSent)
+/** Takes all of it over from [o]. */
+internal fun Task.from(o: JSONObject): Task {
+    fun time(k: String) = if (o.isNull(k)) null else o.getLong(k)
+    id = o.getString("id"); title = o.getString("title"); notes = o.getString("notes"); priority = o.getString("priority"); startAt = time("startAt"); durationMin = o.getInt("durationMin"); recurrence = o.getString("recurrence")
+    status = o.getString("status"); createdAt = o.getLong("createdAt"); updatedAt = o.getLong("updatedAt"); version = o.getInt("version"); deviceId = o.getString("deviceId"); completedAt = time("completedAt")
+    blockedReason = o.getString("blockedReason"); skipReason = o.getString("skipReason"); seriesId = if (o.isNull("seriesId")) null else o.getString("seriesId"); seriesAt = time("seriesAt")
+    remindedAt = time("remindedAt"); nextCheckAt = time("nextCheckAt"); promptedAt = time("promptedAt"); followUpsSent = o.getInt("followUpsSent")
+    return this
+}
+
 class LogEntry(val id: String, val at: Long, val type: String, val taskId: String?, val title: String, val detail: String)
 
 class Memory(val id: String, var text: String, val createdAt: Long)
@@ -94,15 +111,75 @@ object Engine {
         t.remindedAt = null; t.nextCheckAt = null; t.promptedAt = null; t.followUpsSent = 0
     }
 
+    // ---- what a reminder does is decided by Rust (rust/crates/atlas-rules/src/remind.rs), for the phone and the PC alike. The Kotlin of each (…Kt) is the
+    // same and stays behind it, because a reminder has to ring whatever happens (RemindRulesTest holds the two to the same answers).
+
+    private fun seriesOf(s: AtlasState, t: Task) = s.tasks.filter { (it.seriesId ?: it.id) == (t.seriesId ?: t.id) }
+    private fun logs(s: AtlasState, now: Long, a: JSONArray) {
+        for (i in 0 until a.length()) a.getJSONObject(i).let { s.log.add(LogEntry(uid(), now, it.getString("type"), if (it.isNull("taskId")) null else it.getString("taskId"), it.getString("title"), it.getString("detail"))) }
+        if (s.log.size > 500) s.log.subList(0, s.log.size - 500).clear()
+    }
+    /** Rust's answer, written into [s]: the reminder and the next one of its series. Null: Rust couldn't answer, and nothing was changed. What he asked that can't be throws, with the words for him. */
+    private fun ask(s: AtlasState, what: String, now: Long, vararg args: Pair<String, Any?>): Pair<Task, Task?>? {
+        class Done(val error: String?, val task: Task?, val next: Task?, val log: JSONArray)
+        val d = RustCore.rule<Done?>("remind.$what", RustCore.args(*args, "device" to s.deviceId, "now" to now, "tz" to zone.id), { out ->
+            val o = RustCore.obj(out)!!
+            if (o.has("error")) Done(o.getString("error"), null, null, JSONArray())
+            else Done(null, Task("", "").from(o.getJSONObject("task")), if (o.isNull("next")) null else Task("", "").from(o.getJSONObject("next")), o.getJSONArray("log"))
+        }) { null } ?: return null
+        d.error?.let { throw AtlasException(it) }
+        val got = d.task!!; val had = s.tasks.firstOrNull { it.id == got.id }
+        val t = had?.from(got.json()) ?: got.also { s.tasks.add(it) }
+        d.next?.let { s.tasks.add(it) }
+        logs(s, now, d.log)
+        return t to d.next
+    }
+    /** What is due now: [rung], marked as rung, of which [ring] are to ring (the others were hours ago, or rang before); and when the [next] one is. */
+    class Due(val rung: List<Task>, val ring: List<Task>, val next: Long?)
+    /** [before]: what rang although it couldn't be saved, "its time:its id" to when. It doesn't ring twice. */
+    fun due(s: AtlasState, now: Long, before: Map<String, Long>): Due {
+        class Found(val due: Due, val made: List<Task>, val log: JSONArray)
+        val tasks = JSONArray().also { a -> s.tasks.forEach { if (it.status in OPEN || it.seriesId != null) a.put(it.json()) } }
+        val f = RustCore.rule<Found?>("remind.due", RustCore.args("tasks" to tasks, "before" to JSONObject(before), "off" to "phone", "device" to s.deviceId, "now" to now, "tz" to zone.id), { out ->
+            val o = RustCore.obj(out)!!; val made = o.getJSONArray("made"); fun those(k: String) = RustCore.strings(o.getJSONArray(k)).map { find(s, it) }
+            Found(Due(those("rung"), those("ring"), if (o.isNull("next")) null else o.getLong("next")), List(made.length()) { Task("", "").from(made.getJSONObject(it)) }, o.getJSONArray("log"))
+        }) { null } ?: return dueKt(s, now, before)
+        f.due.rung.forEach { it.remindedAt = now }; s.tasks.addAll(f.made); logs(s, now, f.log)
+        return f.due
+    }
+    internal fun dueKt(s: AtlasState, now: Long, before: Map<String, Long>): Due {
+        val rung = mutableListOf<Task>(); val ring = mutableListOf<Task>()
+        fun waits(t: Task) = t.status == "planned" && t.remindedAt == null && t.startAt != null
+        while (true) {
+            val t = s.tasks.firstOrNull { waits(it) && it.startAt!! <= now + 30_000 && it !in rung } ?: break
+            val at = before["${t.startAt}:${t.id}"]
+            rung.add(t); t.remindedAt = now
+            if (at == null) { if (now - t.startAt!! <= STALE_MS) ring.add(t) else log(s, now, "note", t, "missed: the phone was off at its time") }
+            // a repeating one comes round again even if this one is never answered (before, only Done or Skip made the next);
+            // counted from when it rang, or a day of failed saves would skip that day's
+            spawnNext(s, t, at ?: now, now)
+        }
+        return Due(rung, ring, s.tasks.filter { waits(it) && it.startAt!! > now }.minOfOrNull { it.startAt!! })
+    }
+    private const val STALE_MS = 6 * 60 * 60 * 1000L
+
     fun find(s: AtlasState, id: String): Task =
-        s.tasks.firstOrNull { it.id == id } ?: throw AtlasException("Task not found.")
+        s.tasks.firstOrNull { it.id == id } ?: throw AtlasException("Reminder not found.")
 
     fun create(
         s: AtlasState, title: String, now: Long, startAt: Long? = null, durationMin: Int? = 30,
         notes: String = "", priority: String = "normal", recurrence: String = "none", seriesId: String? = null, id: String? = null
     ): Task {
+        val own = id ?: uid()
+        return ask(s, "make", now, "id" to own, "title" to title, "startAt" to startAt, "durationMin" to durationMin, "notes" to notes, "priority" to priority, "recurrence" to recurrence, "seriesId" to seriesId)?.first
+            ?: createKt(s, title, now, startAt, durationMin, notes, priority, recurrence, seriesId, own)
+    }
+    internal fun createKt(
+        s: AtlasState, title: String, now: Long, startAt: Long? = null, durationMin: Int? = 30,
+        notes: String = "", priority: String = "normal", recurrence: String = "none", seriesId: String? = null, id: String? = null
+    ): Task {
         val clean = title.trim()
-        if (clean.isEmpty()) throw AtlasException("Give the task a title.")
+        if (clean.isEmpty()) throw AtlasException("Give the reminder a title.")
         val t = Task(
             id = id ?: uid(), title = clean, notes = notes, priority = priority, startAt = startAt,
             durationMin = clampDur(durationMin),
@@ -118,10 +195,15 @@ object Engine {
     fun update(
         s: AtlasState, id: String, title: String, now: Long, startAt: Long?, durationMin: Int?,
         notes: String, priority: String, recurrence: String
+    ): Task = ask(s, "change", now, "task" to find(s, id).json(), "to" to RustCore.args("title" to title, "startAt" to startAt, "durationMin" to durationMin, "notes" to notes, "priority" to priority, "recurrence" to recurrence))?.first
+        ?: updateKt(s, id, title, now, startAt, durationMin, notes, priority, recurrence)
+    internal fun updateKt(
+        s: AtlasState, id: String, title: String, now: Long, startAt: Long?, durationMin: Int?,
+        notes: String, priority: String, recurrence: String
     ): Task {
         val t = find(s, id)
         val clean = title.trim()
-        if (clean.isEmpty()) throw AtlasException("Give the task a title.")
+        if (clean.isEmpty()) throw AtlasException("Give the reminder a title.")
         val dur = clampDur(durationMin)
         val timeChanged = startAt != t.startAt || dur != t.durationMin
         t.title = clean; t.notes = notes; t.priority = priority; t.durationMin = dur; t.startAt = startAt
@@ -141,7 +223,8 @@ object Engine {
         log(s, now, "deleted", t)
     }
 
-    fun cancel(s: AtlasState, id: String, now: Long): Task {
+    fun cancel(s: AtlasState, id: String, now: Long): Task = ask(s, "cancel", now, "task" to find(s, id).json())?.first ?: cancelKt(s, id, now)
+    internal fun cancelKt(s: AtlasState, id: String, now: Long): Task {
         val t = find(s, id)
         t.status = "cancelled"
         touch(s, t, now); log(s, now, "cancelled", t)
@@ -271,7 +354,7 @@ object Engine {
 
     fun continueSeries(s: AtlasState, t: Task, now: Long): Task? = spawnNext(s, t, now)
 
-    private fun spawnNext(s: AtlasState, t: Task, now: Long): Task? {
+    private fun spawnNext(s: AtlasState, t: Task, after: Long, now: Long = after): Task? {
         val start = t.seriesAt ?: t.startAt ?: return null
         if (t.recurrence == "none") return null
         // made already (when it rang): answering it later doesn't add a second one
@@ -279,17 +362,26 @@ object Engine {
         if (s.tasks.any { it !== t && (it.seriesId ?: it.id) == series && it.status in OPEN && (it.startAt ?: 0L) > start }) return null
         var at = nextOcc(start, t.recurrence) ?: return null
         var missed = 0
-        while (at <= now && missed < 1000) { at = nextOcc(at, t.recurrence) ?: return null; missed++ }
+        while (at <= after && missed < 1000) { at = nextOcc(at, t.recurrence) ?: return null; missed++ }
         // the same id on both devices (each rings it and makes the next one): the sync takes them as one, not two
         val nextId = occurrenceId(series, at)
         if (s.tasks.any { it.id == nextId }) return null
-        val n = create(s, t.title, now, at, t.durationMin, t.notes, t.priority, t.recurrence, series, nextId)
+        val n = createKt(s, t.title, now, at, t.durationMin, t.notes, t.priority, t.recurrence, series, nextId)
         if (missed > 0) log(s, now, "note", n, "$missed past occurrence${if (missed == 1) "" else "s"} passed while Atlas was off")
         return n
     }
 
     /** kind: done | progress | delay | blocked | skipped | unblock. Returns the task and any next occurrence. */
     fun respond(
+        s: AtlasState, id: String, kind: String, now: Long,
+        minutes: Int? = null, startAt: Long? = null, reason: String = ""
+    ): Pair<Task, Task?> {
+        val t = find(s, id)
+        return ask(s, "answer", now, "task" to t.json(), "kind" to kind, "minutes" to minutes, "startAt" to startAt, "reason" to reason, "others" to JSONArray().also { a -> seriesOf(s, t).forEach { a.put(it.json()) } })
+            ?: respondKt(s, id, kind, now, minutes, startAt, reason)
+    }
+    /** kind: done | progress | delay | blocked | skipped | unblock. Returns the task and any next occurrence. */
+    internal fun respondKt(
         s: AtlasState, id: String, kind: String, now: Long,
         minutes: Int? = null, startAt: Long? = null, reason: String = ""
     ): Pair<Task, Task?> {

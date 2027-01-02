@@ -35,8 +35,6 @@ object Reminders {
     const val ACTION_LOOK = "com.anjy.atlas.LOOK"
     const val EXTRA_LOOKED = "looked"
     const val EXTRA_RUNG = "rung"
-    /** An alarm that comes this late (the phone was off) is logged as missed rather than rung. */
-    private const val STALE_MS = 6 * 60 * 60 * 1000L
     private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 
     fun fmt(ms: Long): String = Instant.ofEpochMilli(ms).atZone(Engine.zone).format(hhmm)
@@ -149,21 +147,9 @@ object Reminders {
         var next: Long? = null; var known = false
         val saved = try {
             Store.edit(ctx) { s ->
-                val done = HashSet<String>()
-                while (true) {
-                    val t = s.tasks.firstOrNull { it.status == "planned" && it.remindedAt == null && it.startAt != null && it.startAt!! <= now + 30_000 && it.id !in done } ?: break
-                    done.add(t.id)
-                    val before = rung[key(t)]
-                    t.remindedAt = now
-                    if (before == null) {
-                        if (now - t.startAt!! <= STALE_MS) { due.add(Due(t.id, t.title, t.priority == "high", t.startAt!!)); rings.add(key(t)) }
-                        else s.log.add(com.anjy.atlas.core.LogEntry(java.util.UUID.randomUUID().toString(), now, "note", t.id, t.title, "missed: the phone was off at its time"))
-                    }
-                    // a repeating one comes round again even if this one is never answered (before, only Done or Skip made the next);
-                    // counted from when it rang, or a day of failed saves would skip that day's
-                    Engine.continueSeries(s, t, before ?: now)
-                }
-                next = s.tasks.filter { it.status == "planned" && it.remindedAt == null && it.startAt != null && it.startAt!! > now }.minOfOrNull { it.startAt!! }
+                val found = Engine.due(s, now, rung)   // (Rust's to say: remind.rs)
+                found.ring.forEach { due.add(Due(it.id, it.title, it.priority == "high", it.startAt!!)); rings.add(key(it)) }
+                next = found.next
                 known = true
             }
             // the note is made now, while there's space for it, and emptied once everything in it is saved
