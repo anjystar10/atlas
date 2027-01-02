@@ -81,6 +81,10 @@ The rule that remembers which model refuses to skip its thinking is one piece of
 The old code stays behind everything as the fallback. If Rust can't connect, nothing was sent, and Kotlin asks at once, streaming too. If Rust
 did send and then failed, nobody asks again by itself in secret: it's an ordinary failure with the ordinary retry.
 
+**What a yes needs is untouched.** 0.12.7's rules (no mark means not his hand; joined waiting messages are his only if every part was; nothing newer
+below the request, and all of it shown) live in `Conversation.kt`, `Aware.kt` and `RealHand.kt`, which are 0.12.7's files unchanged. They stand above
+the AI call, so they can't tell which engine answered, and the emulator checks them both ways.
+
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
 
 ## Proof
@@ -91,6 +95,10 @@ Also closed on the way: a bot's whole answer from Claude that ran out of room in
   `RustVoiceTest` compares both copies of the cutting rules.
 - On Android itself (`files-on-device.yml`, Android 13 and 14) the whole conversation test, with its voice, Stop, cutting in and every kind of yes, runs
   twice as well: as he has it now, and with the AI's answers read by Rust (`ConversationOnDevice.throughRust`).
+
+- **Shown failing first:** branch `atlas-one-red` (never merge) is the same code joined without care: 15 tests of `SseRustTest`, 3 of `InStepTest` and one of
+  `RustVoiceTest` fail, so does Rust's check on cut-off tool calls, and on the emulator 20 checks fail on the Rust way that pass on the Kotlin one. There the pretend service only
+  streams, so a whole-answer call fails outright; against a real service it would only have been slow, which is the quiet loss described above.
 
 ## Decisions (2027-01-02)
 

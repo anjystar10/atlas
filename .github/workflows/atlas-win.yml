@@ -7,6 +7,7 @@
 # libraries and take a while to build).
 name: atlas-win
 
+# Also runs on atlas-one, the branch where every part is joined (docs/rewrite/one.md).
 on:
   push:
     branches: ['rewrite*', 'rewrite/**', 'atlas-one', 'v120']

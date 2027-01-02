@@ -2,6 +2,7 @@ name: Erase on device
 
 # Erase Atlas on real Android (tools/erase-device.sh), on made-up data in an emulator. Runs only when this file or the
 # script changes, one at a time. Publishes nothing; the APK is signed with a throwaway key.
+# Also runs on atlas-one, the branch where every part is joined (docs/rewrite/one.md).
 on:
   push:
     branches: ['erase-atlas', 'atlas-one', 'duet-real-hand-phone']
