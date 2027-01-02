@@ -1,0 +1,28 @@
+name: Fable tone measuring
+
+# R37: measures sound that an earlier "Fable tone samples" run made (its number is in tools/fablelab/measure.run), without making it again.
+on:
+  push:
+    branches: [fable-intonation]
+    paths: ['tools/fablelab/measure.run']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: gh run download "$(cat tools/fablelab/measure.run)" -n made -D out
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: |
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "setuptools<81" librosa soundfile jiwer faster-whisper resemblyzer praat-parselmouth
+      - run: python tools/fablelab/measure.py out measured.json
+      - uses: actions/upload-artifact@v4
+        with: { name: measured, path: measured.json, retention-days: 14 }
