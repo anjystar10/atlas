@@ -794,7 +794,7 @@ pub(crate) async fn number_requests(me: &Arc<Inner>) {
         .filter(|(_, a)| a.decision.is_none() && a.req.as_deref().unwrap_or_default().is_empty())
         .collect();
     for (id, a) in old {
-        let (req, detail) = (me.host.new_id(), detail_for(me, &a).await);
+        let (req, detail) = (me.host.new_id(), detail_for(me, &id, &a).await);
         me.with_job(&id, |j| {
             // only the very request read above, still unanswered
             if let Some(now) = j.approval.as_mut().filter(|now| **now == a) {
@@ -807,13 +807,13 @@ pub(crate) async fn number_requests(me: &Arc<Inner>) {
 }
 
 /// What the sentence leaves out: the whole command, text or email ([`askid::detail_of`]).
-async fn detail_for(me: &Arc<Inner>, a: &Approval) -> String {
-    let extra = match &a.tool {
-        Some(t) => {
+async fn detail_for(me: &Arc<Inner>, id: &str, a: &Approval) -> String {
+    let extra = match (&a.tool, me.snapshot_of(id)) {
+        (Some(t), Some(job)) => {
             let call = ToolCall::new(t.clone(), a.args.clone().unwrap_or_else(|| json!({})));
-            me.host.approval_extra(call).await
+            me.host.approval_extra(job, call).await
         }
-        None => String::new(),
+        _ => String::new(),
     };
     askid::detail_of(a.tool.as_deref(), a.args.as_ref(), &a.what, &extra)
 }
@@ -1268,7 +1268,7 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
         // shade, Atlas); what a tap would press was compared above, and the arguments are in the token
         let heads_up = phone && a.category.as_deref() == Some("screen");
         let same = heads_up || need_for(phone, &call, &look).is_some_and(|n| n.what == a.what);
-        if !same || detail_for(me, &a).await != a.detail {
+        if !same || detail_for(me, id, &a).await != a.detail {
             changed_since(me, id, &a);
             return;
         }
@@ -1330,7 +1330,7 @@ async fn ask_approval(me: &Arc<Inner>, id: &str, mut a: Approval) {
     let host = me.host.clone();
     let phone = me.phone();
     a.req = Some(host.new_id());
-    a.detail = detail_for(me, &a).await;
+    a.detail = detail_for(me, id, &a).await;
     let args = a.args.clone().unwrap_or(Value::Null);
     let call_args = CallArgs {
         label: Some(text::field(&args, "label")).filter(|s| !s.is_empty()),

@@ -66,6 +66,7 @@ mod js;
 pub mod link;
 pub mod mail;
 pub mod mind;
+pub mod page;
 pub mod plain;
 pub mod projects;
 pub mod schedule;

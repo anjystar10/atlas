@@ -199,10 +199,16 @@ object Messages {
         return Autonomy.chatGate(ctx, Autonomy.kindFor(ctx, c.name, c.args), need) { ask(ctx, c) }
     }
 
+    /** Who a reply goes to can be named. Without that nobody could know what he allows (ONE-S11). */
+    private fun named(c: Gemini.Call) = c.name != "reply_message" || current().any { it.id == c.args.optString("id") && it.who != "someone" }
     private fun ask(ctx: Context, c: Gemini.Call): Tools.Result {
+        if (!named(c)) return Tools.Result("Error: Atlas can't tell who that message is from, so it can't be answered from here. Tell the user to reply in the app itself.")
         val need = approval(c.name, c.args) ?: "Send this message"
         val kind = Autonomy.kindFor(ctx, c.name, c.args)
-        val ref = ChatAsk.add(need, YesRules.detail(c.name, c.args, need)) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false) }
+        val ref = ChatAsk.add(need, YesRules.detail(c.name, c.args, need)) { cx ->
+            // the notification can have changed hands since: it must still be the same person
+            if (!named(c) || approval(c.name, c.args) != need) return@add Tools.Result("That message changed or is gone, so nothing was sent. Look at the messages again and ask again.")
+            Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false) }
         return Tools.Result("Needs the user's OK first [$ref]: $need. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${need.take(60)}")
     }
 }

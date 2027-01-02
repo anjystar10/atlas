@@ -646,7 +646,7 @@ object Bots {
                             // a saved sign-in the user allowed on this site goes ahead without asking (Vault.kt), but never on a payment page
                             val trusted = !money && c.name == "browser_fill_login" && withContext(Dispatchers.IO) { Vault.find(Vault.all(app), c.args.optString("entry")) }
                                 ?.let { it.trusted && Vault.siteMatches(it.site, BotBrowser.site()) } == true
-                            if (!trusted) BrowserRules.approval(c.name, c.args, label, inForm, BotBrowser.site(), sig)?.let { what ->
+                            if (!trusted) BotBrowser.need(j.id, c.name, c.args, label, inForm, sig)?.let { what ->
                                 // its kind is the strongest risk in everything the page says, not just the button's words
                                 val kind = if (c.name == "browser_fill_login" && !money) "account" else BotExtras.Rules.guessCategory(BrowserRules.riskText(label, sig) + " " + what)
                                 askApproval(j, Approval(what, c.name, JSONObject(c.args.toString()), label, category = kind, mustAsk = money)); return
@@ -777,9 +777,14 @@ object Bots {
 
     /** What the sentence leaves out: the whole text, or the email a draft's number stands for (ApprovalId.kt). */
     private fun detailFor(a: Approval) = ApprovalId.detailOf(a.tool, a.args, a.what, approvalExtra(a.tool, a.args))
+    /** The same, with all that Atlas typed on a page when it's a step there (ONE-S9). */
+    private suspend fun detailNow(j: BotJob, a: Approval) = ApprovalId.detailOf(a.tool, a.args, a.what, approvalExtraNow(j, a.tool, a.args))
+    private val TYPED = Regex("^(Typed into|Chose|Filled) ")
+    internal suspend fun approvalExtraNow(j: BotJob, tool: String?, args: JSONObject?): String =
+        if (tool in browserTools) BotBrowser.sends(j.id, tool!!, args ?: JSONObject(), earlier = j.steps.any { TYPED.containsMatchIn(it) }) else approvalExtra(tool, args)
     /** The email a draft's number stands for, whole; empty for every other tool. */
     internal fun approvalExtra(tool: String?, args: JSONObject?): String =
-        (if (tool == "email_send") Email.draftInfo(args?.optString("draft_id"))?.let { d -> "To: ${d.to}${if (d.cc.isNotEmpty()) "\nCc: ${d.cc}" else ""}\nSubject: ${d.subject}\n\n${d.body}" } ?: "(that draft is gone)" else "")
+        (if (tool == "email_send") Email.draftInfo(args?.optString("draft_id"))?.let { d -> "To: ${d.to}${if (d.cc.isNotEmpty()) "\nCc: ${d.cc}" else ""}\nSubject: ${d.subject}\n\n${d.body}" } ?: "(that draft is gone)" else if (tool in browserTools) PageRules.NOT_SURE else "")
     /** Is the approved action still exactly the one that was shown? (A LIVE order is held to its ticket instead: Trading.kt.) */
     private suspend fun stillShown(j: BotJob, a: Approval): Boolean {
         if (a.ok == null || a.ok != ApprovalId.token(a)) return false
@@ -787,9 +792,9 @@ object Bots {
         if (tool in Trading.names || a.category == "screen" || BotRules.approvalControl(a.elementLabel)) return true   // (the screen and its labels are checked as it runs)
         val now = if (tool in browserTools) {
             val (label, inForm) = BotBrowser.inspect(app, j.id, tool, args)
-            BrowserRules.approval(tool, args, label, inForm, BotBrowser.site(), if (tool in BrowserRules.moneyTools) BotBrowser.signals(app, j.id, tool, args) else BrowserRules.Signals())
+            BotBrowser.need(j.id, tool, args, label, inForm, if (tool in BrowserRules.moneyTools) BotBrowser.signals(app, j.id, tool, args) else BrowserRules.Signals())
         } else BotRules.phoneApproval(tool, args, a.elementLabel)
-        return now == a.what && detailFor(a) == a.detail
+        return now == a.what && detailNow(j, a) == a.detail
     }
 
     /** The user decided on an approval, or answered a question: act on it before the bot carries on. */
@@ -854,7 +859,7 @@ object Bots {
     }
 
     private suspend fun askApproval(j: BotJob, a: Approval) {
-        a.req = java.util.UUID.randomUUID().toString(); a.detail = detailFor(a)
+        a.req = java.util.UUID.randomUUID().toString(); a.detail = detailNow(j, a)
         // >>> autonomy: the kind of action, then go / go with 10 seconds to Undo / ask / never (Autonomy.kt; the PC's autonomy.js)
         a.category = a.category ?: BotExtras.Rules.categoryOf(a.tool, a.args, a.what)
         // money (a payment page, or a buy/pay/order action) is the purchase kind and always waits for a tap

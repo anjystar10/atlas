@@ -96,7 +96,9 @@ class YesRulesTest {
             assertEquals(why, o.getString("text"), e.text); assertEquals(why, o.list("told"), e.told); assertEquals(why, if (o.isNull("asks")) null else o.getInt("asks"), e.asks); assertEquals(why, if (o.isNull("written")) null else o.getInt("written"), e.written)
             assertEquals(why, o.getJSONArray("shown").all { Triple(it.getString("what"), it.getString("detail"), it.getString("note")) }, e.shown.map { Triple(it.what, it.detail, it.note) }) }
         fx.getJSONArray("detail").all { c -> val a = c.getJSONObject("args"); if (!a.has("most")) assertEquals(c.getString("name"), c.getString("out"), YesRules.detail(a.getString("tool"), a.getJSONObject("args"), a.getString("what"), a.getString("extra"))) }
-        fx.getJSONArray("form").all { c -> val a = c.getJSONObject("args"); assertEquals(c.getString("name"), c.getString("out"), YesRules.form(a.optJSONArray("fields"), a.text("typed"))) }
+        fx.getJSONArray("page").all { c -> var record: JSONObject? = if (c.isNull("typed")) null else JSONObject().put("fields", JSONArray()).put("cut", false)
+            c.optJSONArray("typed")?.all { f -> record = PageRules.typed(record!!, f) }
+            assertEquals(c.getString("name"), c.getString("out"), PageRules.sends(record, c.optBoolean("earlier"), c.getString("press"), c.getString("page"))) }
         assertEquals("every answer came from Rust", 0, RustCore.fallbacks.get())
     }
 
@@ -107,5 +109,15 @@ class YesRulesTest {
         for ((f, call) in asks) assertTrue("$f: $call", if (f == "Self.kt") call.startsWith("say, \"\")") else if (f == "Aware.kt") call.startsWith("what, need.detail)") else call.startsWith("need, YesRules.detail(c.name, "))
         val long = "word ".repeat(60) + "end"; val args = JSONObject().put("to", "+234 1").put("text", long); val need = Messages.approval("send_sms", args)!!
         assertFalse(need.contains(long)); assertTrue(YesRules.detail("send_sms", args, need).contains(long))
+    }
+
+    /** ONE-S6 to S10: what a step on a page sends comes from Atlas's own record; no value is read off the page, and no request is made without it. */
+    @Test fun aPageIsNeverAskedForItsValues() {
+        fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
+        val b = src("BotBrowser.kt"); val part = b.substring(b.indexOf("private val typedBy"), b.indexOf("    fun site(): String =")); assertTrue(part.length > 800); assertFalse(Regex("\\.value\\b|innerText").containsMatchIn(part))
+        for (f in listOf("Aware.kt", "Bots.kt", "RustBots.kt")) { assertFalse(f, src(f).contains("BrowserRules.approval(")); assertTrue(f, src(f).contains("BotBrowser.need(")) }
+        assertEquals("the request and the look before it is done", 2, Regex("detailNow\\(j, a\\)").findAll(src("Bots.kt")).count())
+        RustCore.forceKotlin = true
+        assertEquals(PageRules.NOT_SURE, PageRules.sends(JSONObject(), false, "Send", "https://a.example")); assertTrue("hidden when nobody can tell", PageRules.hidden(JSONObject())); assertNull(PageRules.typed(JSONObject(), JSONObject()))
     }
 }

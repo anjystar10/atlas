@@ -496,8 +496,8 @@ object AwareTools {
     private suspend fun look(ctx: Context, tool: String, args: JSONObject): Step {
         val (label, inForm) = BotBrowser.inspect(ctx, CHAT_JOB, tool, args)
         val sig = if (tool in BrowserRules.moneyTools) BotBrowser.signals(ctx, CHAT_JOB, tool, args) else BrowserRules.Signals()
-        val what = BrowserRules.approval(tool, args, label, inForm, BotBrowser.site(), sig)   // (on a payment page every step asks, as in a bot's job)
-        return Step(label, what, if (what == null) "" else YesRules.detail(tool, args, what, BotBrowser.form(CHAT_JOB, tool, args)), BrowserRules.moneyRisk(tool, sig))
+        val what = BotBrowser.need(CHAT_JOB, tool, args, label, inForm, sig)   // (on a payment page every step asks, as in a bot's job)
+        return Step(label, what, if (what == null) "" else BotBrowser.sends(CHAT_JOB, tool, args), BrowserRules.moneyRisk(tool, sig))
     }
 
     private suspend fun web(ctx: Context, a: JSONObject): Tools.Result {

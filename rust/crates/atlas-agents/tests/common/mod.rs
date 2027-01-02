@@ -213,7 +213,7 @@ impl Host for Host2 {
         let front_app = self.0.front.lock().unwrap().clone();
         Box::pin(async move { Look { extra, front_app, ..Look::default() } })
     }
-    fn approval_extra(&self, _call: ToolCall) -> BoxFuture<'_, String> {
+    fn approval_extra(&self, _job: Job, _call: ToolCall) -> BoxFuture<'_, String> {
         let s = self.0.shows.lock().unwrap().clone();
         Box::pin(async move { s })
     }

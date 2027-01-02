@@ -141,8 +141,11 @@ A request is written into the chat whole, however long; if it can't be (over 20,
 - `closing` says where in the reply the question begins: the first request the app added, or the reply's top when the AI asked in its own words. Neither app looks for it in the text, because a letter can hold the
   same words. From there on both apps draw the request as written, not as Markdown, so a link shows its whole address.
 - `detail_of` gives all that the sentence leaves out, for every tool. Each app has to hand it over: on the phone it doesn't compile without it, on the PC it throws, and a test lists the places that ask.
-- On a website `form_script` reads what the form (or, outside any form, every box on the page) holds, in both browsers, and `form_detail` words it. Passwords and card details are named, not shown, because the chat is
-  saved. What can't be read makes a yes not count. What stands inside another site's frame or a component that hides its inside isn't read, and isn't noticed.
+- On a website he is shown what Atlas itself typed in this task, field by field, with the button and the address, and that other things on the page aren't shown (`rust/crates/atlas-rules/src/page.rs`, ONE-S6 to S10).
+  **No value is read off the page for a request.** Each app keeps the record in memory, one for each task, in the chat and for a bot, and asks the page only what it calls a field. What went into fields for passwords,
+  codes and cards is hidden, and that is said; a field goes by its name, so one with a misleading name isn't recognised. Without a record, or when it grew past 200 fields or 20,000 letters, or when something was typed
+  before Atlas was closed, the request says that it isn't sure, and a yes in the chat doesn't count. His tap on a bot's card still does: he sees the same sentence there.
+- A request the AI asks in its own words has no mark of the app's; then the whole reply has to reach him (ONE-S11).
 - An action is listed under "Done without asking" only by the tool's own line (`autonomy::listed`). A tool that brings no line isn't listed, even if it worked.
 - Without Rust one sentence says so, in the app's own words: in the reply, at `/approve`, for an answer to a bot, and when Atlas starts.
 

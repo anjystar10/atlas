@@ -169,7 +169,8 @@ export const bots = createBots({
   tools: () => [...brain.TOOLS, ...conn.declarations('bots'), ...aware.botTools(), ...(host.trading ? trade.TOOLS : [])],   // connections come and go while Atlas runs; capabilities marked for bots
   extraApproval: (name, args) => conn.approvalFor(name, args) || mail.approvalFor(name, args),   // >>> email: sending and deleting ask
   extraTools: [...(host.botBrowser ? BROWSER_TOOLS : []), ...(host.vault ? VAULT_TOOLS : []), ...(host.botFiles ? FILE_TOOLS : [])],   // project tools come through aware.botTools()
-  approvalExtra: (name, args) => mail.approvalExtra(name, args),   // an email is shown whole, not as a draft's number
+  // an email is shown whole, not as a draft's number; a step on a page with all that Atlas typed there (ONE-S9). [earlier]: what it typed before Atlas was closed is no longer known
+  approvalExtra: async (name, args, job) => (BROWSER.has(name) && host.botBrowser && job ? String((await host.botBrowser.sends(job.id, name, args, (job.steps || []).some((s) => /^(Typed into|Chose|Filled) /.test(s)))) || "(Atlas can't say for sure that this is all it typed)") : mail.approvalExtra(name, args)),
   labelFor: (c) => browserLabel(c) || filesLabel(c) || projectLabel(c) || trade.label(c) || conn.label(c.name, c.args || {}) || mail.label(c.name, c.args || {}),
   runTool: (call, opts) => (call.name === 'vault_list' ? (host.vault ? host.vault.model().then((out) => ({ out, step: 'Checked your saved sign-ins' })) : Promise.resolve({ out: "Error: the vault isn't available here." }))
     : BROWSER.has(call.name) ? runBrowser(call, opts) : FILES.has(call.name) ? runFiles(call, opts && opts.job) : PROJECTS.has(call.name) ? runProject(call, { approved: !!(opts && opts.approved) }) : trade.NAMES.has(call.name) ? trade.runForBot(call, opts) : brain.runTool(call, opts)),
@@ -299,6 +300,7 @@ aware.use({
   services: () => ({ ready: brain.PROVIDERS.filter((p) => brain.readyKey(p.id)).map((p) => p.name), dontSwitch: brain.dontSwitch() }),
   browser: host.botBrowser ? {
     check: (id, goal, name, args) => host.botBrowser.check(id, goal, name, args),
+    sends: (id, name, args) => host.botBrowser.sends(id, name, args, false),
     run: async (id, goal, name, args) => {
       // the chat's window closes itself after ten quiet minutes
       clearTimeout(chatBrowserTimer); chatBrowserTimer = setTimeout(() => host.botBrowser.close(id).catch(() => {}), 10 * 60000);

@@ -92,9 +92,9 @@ const labelOf = (el) => {
   let t = el.getAttribute('aria-label') || '';
   if (!t && el.labels && el.labels.length) t = [...el.labels].map((l) => l.innerText).join(' ');
   if (!t && el.getAttribute('aria-labelledby')) t = el.getAttribute('aria-labelledby').split(/\\s+/).map((id) => (document.getElementById(id) || {}).innerText || '').join(' ');
-  if (!t && !['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) t = el.innerText || el.textContent || '';
+  if (!t && !el.isContentEditable && !['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) t = el.innerText || el.textContent || '';
   if (!t && el.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes(el.type)) t = el.value;
-  if (!t) t = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt') || ((el.querySelector && el.querySelector('img[alt]')) || {}).alt || el.getAttribute('name') || '';
+  if (!t) t = el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || el.getAttribute('title') || el.getAttribute('alt') || ((el.querySelector && el.querySelector('img[alt]')) || {}).alt || el.getAttribute('name') || '';
   return clean(t).slice(0, 80);
 };
 const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[contenteditable=""],[contenteditable=true]';
@@ -389,6 +389,7 @@ async function run(jobId, title, name, args = {}) {
     case 'browser_fill_login': {
       const r = await require('./vault').fillLogin(wc, args.entry);
       if (/^Error/.test(r.out)) return r;
+      typedBy.set(jobId, rules.only('page.typed', () => ({ record: recordOf(jobId), field: { page: wc.getURL(), key: 'sign-in', label: `Your saved sign-in “${String(args.entry || '').slice(0, 40)}”`, value: 'filled in', hide: true } }), () => null));
       await sleep(250);
       const s = await summary(e);
       return { ...s, out: r.out + '\n\n' + s.out, step: r.step };
@@ -420,6 +421,7 @@ async function run(jobId, title, name, args = {}) {
       const d = await js(wc, DESCRIBE(target, true)); if (!d.found) return notFound();
       if (d.password) return { out: 'Passwords are never typed by Atlas Bot. Call browser_handover so the user signs in themselves, then carry on.' };
       const text = String(args.text ?? '');
+      typedBy.set(jobId, await withThis(wc, recordOf(jobId), name, args));   // before it is there: half of it may arrive
       const f = await js(wc, FOCUS_JS(target));
       if (!f.ok) return { out: `Couldn't put the cursor in [${d.id}] "${d.label}". Read the page again and try another field.` };
       if (text) wc.insertText(text); else wc.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' }), wc.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' });
@@ -436,6 +438,7 @@ async function run(jobId, title, name, args = {}) {
     case 'browser_select': {
       const r = await js(wc, SELECT_JS(target, String(args.option ?? '')));
       if (!r.ok) return { out: r.why === 'not found' ? notFound().out : r.why === 'not a dropdown' ? `[${target}] isn't a dropdown: click it instead.` : `There's no option like "${args.option}". The options are: ${(r.options || []).join(' | ')}` };
+      typedBy.set(jobId, await withThis(wc, recordOf(jobId), name, { ...args, option: r.chose }));
       await settle(wc, 300);
       const s = await summary(e, `Chose "${r.chose}".`);
       return { ...s, step: `Chose “${r.chose.slice(0, 50)}”` };
@@ -520,21 +523,36 @@ async function run(jobId, title, name, args = {}) {
   return { out: `Error: there's no browser tool called ${name}.` };
 }
 
-/**
- * All that [name] would send, for a request in the chat: what is filled in in the form of the thing it touches, and the words it writes itself. The
- * script is Rust's (yes.rs, form_script), for this browser and the phone's. fields null: it couldn't be read, and then a yes in the chat doesn't count.
- */
-const writes = (name, args) => (name === 'browser_type' ? String(args.text ?? '') : name === 'browser_select' ? String(args.option ?? '') : null);
-async function formOf(wc, name, args) {
-  const typed = writes(name, args);
-  try {
-    let id = null;
-    if (!['browser_press', 'browser_fill_login'].includes(name)) { const d = await js(wc, DESCRIBE(args.target, false)); if (!d || !d.found || !d.id) return { fields: null, typed }; id = d.id; }
-    const script = rules.only('yes.formScript', () => ({ id }), () => null, (o) => String(o));
-    const o = script ? JSON.parse(await js(wc, script)) : null;
-    return { fields: o && Array.isArray(o.fields) ? o.fields : null, typed };
-  } catch { return { fields: null, typed }; }
+// ---------------------------------------------------------------- what Atlas typed, for the requests about a page (page.rs)
+// A record for each task, in memory only: what Atlas itself wrote, by field. No value is ever read off the page. It outlives the window (an eviction closes
+// one in the middle of a job) and goes when the job does.
+const typedBy = new Map();
+/** What the page calls the thing a step touches (never what stands in it), or null. */
+async function nameOf(wc, name, args) {
+  let id = null;
+  if (name !== 'browser_press') { const d = await js(wc, DESCRIBE(args.target, false)); if (!d || !d.found || !d.id) return null; id = d.id; }
+  const script = rules.only('page.fieldScript', () => ({ id }), () => null, (o) => String(o)), f = script ? JSON.parse(await js(wc, script)) : null;
+  return f && f.found ? f : null;
 }
+const writes = (name, args) => (name === 'browser_type' ? String(args.text ?? '') : name === 'browser_select' ? String(args.option ?? '') : null);
+/** [record] with what this step writes. null: Rust or the page couldn't say, and from then on a yes in the chat doesn't count for this task. */
+async function withThis(wc, record, name, args) {
+  if (!record) return null;
+  try { const f = await nameOf(wc, name, args); return f ? rules.only('page.typed', () => ({ record, field: { ...f, page: wc.getURL(), value: writes(name, args) } }), () => null, (o) => (o && Array.isArray(o.fields) ? o : null)) : null; } catch { return null; }
+}
+const recordOf = (jobId) => { if (!typedBy.has(jobId)) typedBy.set(jobId, { fields: [], cut: false }); return typedBy.get(jobId); };
+/** What [name] sends, as he is shown it. [earlier]: this task typed something before Atlas was closed. */
+async function sends(jobId, name, args = {}, earlier = false) {
+  const e = jobs.get(jobId), wc = e && e.win && !e.win.isDestroyed() ? e.win.webContents : null, known = typedBy.has(jobId); let record = known || !earlier ? recordOf(jobId) : null, press = '';
+  if (wc) {
+    if (writes(name, args) !== null) record = await withThis(wc, record, name, args);
+    if (name === 'browser_click') press = ((await nameOf(wc, name, args).catch(() => null)) || {}).label || '';
+    else if (name === 'browser_press') press = String(args.key || ''); else if (name === 'browser_type' && args.submit) press = 'Enter';
+  } else record = null;
+  return rules.only('page.sends', () => ({ record, earlier: earlier && !known, press, page: wc ? wc.getURL() : '' }), () => NOT_SURE, (o) => String(o));
+}
+const NOT_SURE = "(Atlas can't say for sure that this is all it typed)";   // (page.rs; it marks a request that isn't whole)
+
 /** Whether [name] with [args] needs the user's OK first (a sentence), or null. Looks at the actual element on the page. */
 async function check(jobId, title, name, args = {}) {
   const live = jobs.get(jobId); const wc = live && live.win && !live.win.isDestroyed() ? live.win.webContents : null;
@@ -542,7 +560,7 @@ async function check(jobId, title, name, args = {}) {
   let sig = null;
   if (wc && MONEY_TOOLS.has(name)) {
     try { sig = await js(wc, PAGE_SIGNALS(['browser_press', 'browser_fill_login'].includes(name) ? null : args.target, name === 'browser_press')); } catch { sig = null; }
-    if (moneyRisk(name, sig)) { let host = ''; try { host = new URL(wc.getURL()).host; } catch {} return { what: moneyAsk(name, args, sig, host), mustAsk: true, riskText: riskText(null, sig), form: await formOf(wc, name, args) }; }
+    if (moneyRisk(name, sig)) { let host = ''; try { host = new URL(wc.getURL()).host; } catch {} return { what: moneyAsk(name, args, sig, host), mustAsk: true, riskText: riskText(null, sig) }; }
   }
   if (name === 'browser_fill_login') {   // vault: asks unless the user allowed this sign-in on this site
     let host = '';
@@ -556,10 +574,10 @@ async function check(jobId, title, name, args = {}) {
   let d;
   // if the page can't be asked (it's mid-load, or the script failed), ask the user rather than go ahead unchecked
   try { d = await js(e.win.webContents, name === 'browser_press' ? FOCUSED_JS : DESCRIBE(args.target, false)); }
-  catch { return { what: `${name === 'browser_click' ? 'Click' : 'Press Enter'} on ${e.win.webContents.getURL().replace(/^https?:\/\//, '').slice(0, 60) || 'this page'} (I couldn't check what it is)`, form: { fields: null, typed: writes(name, args) } }; }
+  catch { return { what: `${name === 'browser_click' ? 'Click' : 'Press Enter'} on ${e.win.webContents.getURL().replace(/^https?:\/\//, '').slice(0, 60) || 'this page'} (I couldn't check what it is)` }; }
   const what = riskOf(name, args, d);
   // its kind is judged by everything it says (label, its form's submit and address, the page), so the strongest risk wins
-  return what ? { what, riskText: riskText(d && d.label, sig, d), ...(name === 'browser_upload' ? {} : { form: await formOf(e.win.webContents, name, args) }) } : null;
+  return what ? { what, riskText: riskText(d && d.label, sig, d) } : null;
 }
 
 function info(jobId) {
@@ -567,4 +585,4 @@ function info(jobId) {
   return e && e.win && !e.win.isDestroyed() ? { open: true, visible: e.win.isVisible(), url: e.win.webContents.getURL(), folder: e.folder } : { open: false };
 }
 
-module.exports = { run, check, show, close, info, riskOf, safeName, PARTITION, jobs, paymentPage, moneyRisk, riskText, moneyAsk, MONEY_TOOLS };
+module.exports = { run, check, sends, done: (jobId) => { typedBy.delete(jobId); close(jobId); }, show, close, info, riskOf, safeName, PARTITION, jobs, paymentPage, moneyRisk, riskText, moneyAsk, MONEY_TOOLS };

@@ -599,21 +599,13 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             let most = x["most"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(yes::ALL);
             json!(yes::detail_of(&text(x, "tool"), &x["args"], &text(x, "what"), &text(x, "extra"), most))
         }
-        "yes.form" => {
-            let fields: Option<Vec<yes::Field>> = x["fields"].as_array().map(|l| {
-                l.iter()
-                    .map(|f| yes::Field {
-                        label: text(f, "label"),
-                        kind: text(f, "kind"),
-                        hint: text(f, "hint"),
-                        value: text(f, "value"),
-                        target: f["target"] == true,
-                    })
-                    .collect()
-            });
-            json!(yes::form_detail(fields.as_deref(), x["typed"].as_str()))
+        "page.typed" => crate::page::typed(&x["record"], &x["field"]),
+        "page.sends" => json!(crate::page::sends(x)),
+        "page.hidden" => {
+            let f = &x["field"];
+            json!(crate::page::hidden(&text(f, "label"), &text(f, "hint"), &text(f, "kind"), &text(f, "value")))
         }
-        "yes.formScript" => json!(yes::form_script(x["id"].as_str())),
+        "page.fieldScript" => json!(crate::page::field_script(x["id"].as_str())),
         "yes.answers" => json!(yes::answers(&strs(&x["can"]), &strs(&x["waiting"]))),
         "yes.join" => {
             let parts: Vec<yes::Added> = x["parts"]

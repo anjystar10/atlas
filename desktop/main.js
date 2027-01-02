@@ -352,8 +352,9 @@ ipcMain.handle('bot:browser-check', async (e, jobId, title, name, args) => {
   if (!fromMain(e) || !okJob(jobId)) return null;
   try { return await botBrowser.check(jobId, String(title || ''), name, args || {}); } catch { return null; }
 });
+ipcMain.handle('bot:browser-sends', async (e, jobId, name, args, earlier) => (fromMain(e) && okJob(jobId) ? botBrowser.sends(jobId, String(name), args || {}, earlier === true) : null));
 ipcMain.handle('bot:browser-show', (e, jobId, title) => { if (!fromMain(e) || !okJob(jobId)) return false; return botBrowser.show(jobId, String(title || '')); });
-ipcMain.handle('bot:browser-close', (e, jobId) => { if (fromMain(e) && okJob(jobId)) botBrowser.close(jobId); return true; });
+ipcMain.handle('bot:browser-close', (e, jobId) => { if (fromMain(e) && okJob(jobId)) botBrowser.done(jobId); return true; });
 ipcMain.handle('bot:browser-info', (e, jobId) => (fromMain(e) && okJob(jobId) ? botBrowser.info(jobId) : { open: false }));
 // <<< bot browser
 // >>> bot files (see botfiles.js): the job folder, documents, spreadsheets, pages, and the Library

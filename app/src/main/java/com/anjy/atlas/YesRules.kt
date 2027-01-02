@@ -87,11 +87,6 @@ object YesRules {
     /** What the sentence [what] leaves out of a request in the chat, whole. [extra]: said instead of the arguments (an email's text, what a page would send). */
     fun detail(tool: String, args: JSONObject, what: String, extra: String = ""): String =
         RustCore.only("yes.detail", RustCore.args("tool" to tool, "args" to args, "what" to what, "extra" to extra), { RustCore.str(it)!! }) { extra }
-    /** What a web page would send. [fields]: as [formScript] read them; null: they couldn't be read, and then a yes in the chat doesn't count. [typed]: what this step writes. */
-    fun form(fields: JSONArray?, typed: String?): String = RustCore.only("yes.form", RustCore.args("fields" to fields, "typed" to typed), { RustCore.str(it)!! }) { typed.orEmpty() }
-    /** The script that reads them, the same in the PC's browser. [id]: the thing it touches; null: where the keyboard is. */
-    fun formScript(id: String?): String? = RustCore.only("yes.formScript", RustCore.args("id" to id), { RustCore.str(it) }) { null }
-
     /** What he has seen so far of one message, strip by strip, for one that doesn't fit on the screen at once (R35-R9). */
     class Seen {
         private var had: JSONObject? = null

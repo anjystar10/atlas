@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -173,7 +174,7 @@ object BotBrowser {
             val busy = owner?.let { Bots.job(it)?.state == BotRules.RUNNING } == true
             if (web == null) return
             val limit = if (waitingForUser()) WAITING_CLOSE_MS else IDLE_CLOSE_MS
-            if (!busy && !onScreen && SystemClock.elapsedRealtime() - lastUse >= limit) close("unused for a while")
+            if (!busy && !onScreen && SystemClock.elapsedRealtime() - lastUse >= limit) { if (owner == Situation.CHAT_JOB) typedBy.remove(Situation.CHAT_JOB); close("unused for a while") }
             else main.postDelayed(this, 60_000)
         }
     }
@@ -190,7 +191,7 @@ object BotBrowser {
     }
 
     /** A job ended: its browser goes. */
-    fun release(jobId: String) { if (owner == jobId && !onScreen) close("job ended") }
+    fun release(jobId: String) { typedBy.remove(jobId); if (owner == jobId && !onScreen) close("job ended") }
 
     // ---------------------------------------------------------------- watching / taking over
 
@@ -292,7 +293,7 @@ object BotBrowser {
   if(!e) return JSON.stringify({found:false});
   e.scrollIntoView({block:'center',inline:'center'});
   var r=e.getBoundingClientRect();
-  var lab=(e.getAttribute('aria-label')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('title')||'').replace(/\s+/g,' ').trim().slice(0,120);
+  var own=/^(submit|button|reset)$/.test((e.type||'').toLowerCase())&&e.tagName=='INPUT', lab=(e.getAttribute('aria-label')||(e.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)?'':e.innerText)||(own?e.value:'')||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').replace(/\s+/g,' ').trim().slice(0,120);
   return JSON.stringify({found:true,id:e.getAttribute('data-atlas-id'),vw:window.innerWidth,x:r.left+r.width/2,y:r.top+r.height/2,label:lab,tag:e.tagName,type:(e.type||'').toLowerCase(),inForm:!!e.form,href:e.tagName=='A'?e.href:null,password:(e.type||'').toLowerCase()=='password'});
 })(${JSONObject.quote(target)})
 """.trimIndent()
@@ -415,12 +416,35 @@ object BotBrowser {
         }
     }
 
-    /** All that a step would send, for a request in the chat: what is filled in in the form of the thing it touches, and the words it writes itself (YesRules.form). */
-    suspend fun form(jobId: String, name: String, args: JSONObject): String {
-        val typed = when (name) { "browser_type" -> args.optString("text"); "browser_select" -> args.optString("option"); else -> null }
-        val v = if (live(jobId)) web!! else return YesRules.form(null, typed)
-        val id = if (name == "browser_press") null else eval(v, findJs(args.optString("target")))?.takeIf { it.optBoolean("found") }?.optString("id") ?: return YesRules.form(null, typed)
-        return YesRules.form(YesRules.formScript(id)?.let { eval(v, it) }?.optJSONArray("fields"), typed)
+    // ---- what Atlas typed, for the requests about a page (page.rs): a record for each task, in memory only. No value is ever read off the page.
+
+    private val typedBy = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+    private fun newRecord() = JSONObject().put("fields", JSONArray()).put("cut", false)
+    /** What the page calls the thing a step touches, never what stands in it; null: it can't be told. */
+    private suspend fun nameOf(v: WebView, name: String, args: JSONObject): JSONObject? {
+        val id = if (name == "browser_press") null else eval(v, findJs(args.optString("target")))?.takeIf { it.optBoolean("found") }?.optString("id") ?: return null
+        return PageRules.fieldScript(id)?.let { eval(v, it) }?.takeIf { it.optBoolean("found") }
+    }
+    private fun writes(name: String, args: JSONObject): String? = when (name) { "browser_type" -> args.optString("text"); "browser_select" -> args.optString("option"); else -> null }
+    /** [record] with what this step writes. Null: nobody could tell, and from then on a yes in the chat doesn't count for this task. */
+    private suspend fun withThis(v: WebView, record: JSONObject?, name: String, args: JSONObject): JSONObject? =
+        record?.let { rec -> nameOf(v, name, args)?.let { f -> PageRules.typed(rec, f.put("page", v.url.orEmpty()).put("value", writes(name, args))) } }
+    /** Before it is on the page: half of it may arrive. A record without its fields is none. */
+    private suspend fun note(v: WebView, jobId: String, name: String, args: JSONObject) { typedBy[jobId] = withThis(v, typedBy.getOrPut(jobId) { newRecord() }.takeIf { it.has("fields") }, name, args) ?: JSONObject() }
+    /** What a step sends, as he is shown it. [earlier]: this task typed something before Atlas was closed. */
+    suspend fun sends(jobId: String, name: String, args: JSONObject, earlier: Boolean = false): String {
+        val v = if (live(jobId)) web!! else return PageRules.NOT_SURE
+        val known = typedBy.containsKey(jobId); var record = (if (known || !earlier) typedBy.getOrPut(jobId) { newRecord() } else null)?.takeIf { it.has("fields") }
+        if (writes(name, args) != null) record = withThis(v, record, name, args)
+        val press = when (name) { "browser_click" -> nameOf(v, name, args)?.optString("label").orEmpty(); "browser_press" -> args.optString("key"); "browser_type" -> if (args.optBoolean("submit")) "Enter" else ""; else -> "" }
+        return PageRules.sends(record, earlier && !known, press, v.url.orEmpty())
+    }
+    /** What it needs his OK for, or null. The sentence never holds what goes into a field for a code, a password or a card. */
+    suspend fun need(jobId: String, name: String, args: JSONObject, label: String?, inForm: Boolean, sig: BrowserRules.Signals): String? {
+        val shown = if (name != "browser_type" || BrowserRules.approval(name, args, label, inForm, site(), sig) == null) args else {
+            val f = if (live(jobId)) nameOf(web!!, name, args) else null
+            if (f != null && !PageRules.hidden(f.put("value", args.optString("text")))) args else JSONObject(args.toString()).put("text", "(hidden)") }
+        return BrowserRules.approval(name, shown, label, inForm, site(), sig)
     }
 
     fun site(): String = web?.url?.let { BrowserRules.host(it) } ?: ""
@@ -490,6 +514,7 @@ object BotBrowser {
                 if (!Vault.siteMatches(e.site, site())) return Out("Error: the saved sign-in “${e.name}” is for ${e.site}, but this page is ${site().ifBlank { "not a website" }}. Open ${e.site}'s sign-in page first.", "Wrong site for that sign-in")
                 val r = eval(v, Vault.fillJs(e.username, e.password))
                 if (r?.optBoolean("ok") != true) return Out("Error: couldn't find the sign-in fields on this page. Open the sign-in page (it may be a step further, e.g. after entering the username).", "No sign-in fields here")
+                typedBy[jobId] = typedBy.getOrPut(jobId) { newRecord() }.takeIf { it.has("fields") }?.let { PageRules.typed(it, JSONObject().put("page", v.url.orEmpty()).put("key", "sign-in").put("label", "Your saved sign-in “${ref.take(40)}”").put("value", "filled in").put("hide", true)) } ?: JSONObject()
                 delay(200)
                 Out("Filled the saved sign-in “${e.name}”: username ${if (r.optBoolean("user")) "filled" else "not found"}, password ${if (r.optBoolean("pass")) "filled" else "not found (it may be on the next step)"}. Now click the sign-in / next button.\n\n" + read(v, BrowserRules.ACTION_CHARS),
                     "Filled your saved sign-in for ${e.site}")
@@ -511,6 +536,7 @@ object BotBrowser {
                 val f = eval(v, findJs(target))
                 if (f == null || !f.optBoolean("found")) return Out("Error: “${target.take(60)}” isn't on the page. Read the page again and use a number from the latest list.", "Couldn't find the field")
                 if (f.optBoolean("password")) return Out("That's a password field: never type passwords. Use ask_user to ask the user to sign in in the bot's browser.", "Sign-in needed", waitForUser = "Please sign in on ${site()} in the bot's browser, then tap Hand Back.")
+                note(v, jobId, name, args)
                 val r = eval(v, typeJs(f.optString("id"), text, args.optBoolean("submit", false)))
                 if (r?.optBoolean("ok") != true) return Out("Error: couldn't type there (${r?.optString("why") ?: "no answer"}). Pick a text field from the list.", "Couldn't type there")
                 settle(v, before)
@@ -525,6 +551,7 @@ object BotBrowser {
                     val opts = r?.optJSONArray("options")?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } }
                     return Out("Error: ${r?.optString("why") ?: "couldn't choose that"}.${opts?.let { " The options are: $it" } ?: ""}", "Couldn't choose that")
                 }
+                note(v, jobId, name, JSONObject(args.toString()).put("option", r.optString("value")))
                 settle(v, before)
                 Out("Chose “${r.optString("value")}”.\n\n" + read(v, BrowserRules.ACTION_CHARS), "Chose “${r.optString("value").take(30)}”")
             }

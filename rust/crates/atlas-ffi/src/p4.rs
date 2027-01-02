@@ -68,8 +68,9 @@ pub trait BotHost: Send + Sync {
     /// The phone's facts and own rules for a call: `{label?, frontApp?, refuse?, extra?, need?: {what, mustAsk,
     /// riskText, category?, kind?, elementLabel?}}`.
     async fn look(&self, job: String, call: String) -> String;
-    /// What an approval shows where the arguments only name the thing (an email draft, whole); empty otherwise.
-    async fn approval_extra(&self, call: String) -> String;
+    /// What an approval shows where the arguments only name the thing (an email draft, whole; a step on a page with what was typed there);
+    /// empty otherwise.
+    async fn approval_extra(&self, job: String, call: String) -> String;
     /// What the element a tap (or a browser action) points at says now.
     async fn label_now(&self, job: String, call: String) -> Option<String>;
     /// A notification (`alert`: `plain`, `approval` or `browser`).
@@ -297,8 +298,8 @@ impl Host for FfiHost {
             }
         })
     }
-    fn approval_extra(&self, call: ToolCall) -> BoxFuture<'_, String> {
-        Box::pin(async move { self.0.approval_extra(call_json(&call)).await })
+    fn approval_extra(&self, job: Job, call: ToolCall) -> BoxFuture<'_, String> {
+        Box::pin(async move { self.0.approval_extra(job_json(&job), call_json(&call)).await })
     }
     fn label_now(&self, job: Job, call: ToolCall) -> BoxFuture<'_, Option<String>> {
         Box::pin(async move { self.0.label_now(job_json(&job), call_json(&call)).await })

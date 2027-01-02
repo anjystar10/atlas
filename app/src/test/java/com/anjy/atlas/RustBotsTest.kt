@@ -52,7 +52,7 @@ class RustBotsTest {
         }
         override fun labelFor(call: String): String? = null
         override suspend fun look(job: String, call: String) = look
-        override suspend fun approvalExtra(call: String) = ""
+        override suspend fun approvalExtra(job: String, call: String) = ""
         override suspend fun labelNow(job: String, call: String): String? = null
         override fun notify(title: String, body: String, job: String, alert: String) { alerts.add("$alert:$title") }
         override fun cancelAlert(job: String) {}

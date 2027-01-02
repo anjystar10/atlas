@@ -293,7 +293,7 @@ export function createBots(deps) {
     // jobs saved by an older Atlas don't have the newer fields yet
     for (const j of jobs) { j.inbox = j.inbox || []; j.children = j.children || []; j.depth = j.depth || 0; j.wrapUp = !!j.wrapUp; missionDefaults(j); j.intended = j.intended || []; }
     // a request saved by an older Atlas has no number yet: it gets one, so it can still be answered (R16-R11)
-    for (const j of jobs) if (j.approval && !j.approval.req && !j.approval.decision) { j.approval.req = deps.uid(); j.approval.detail = await detailFor(j.approval).catch(() => ''); }
+    for (const j of jobs) if (j.approval && !j.approval.req && !j.approval.decision) { j.approval.req = deps.uid(); j.approval.detail = await detailFor(j.approval, j).catch(() => ''); }
     const t = now();
     for (const j of jobs) {
       const to = recover(j.state, !!j.pending);
@@ -512,9 +512,9 @@ export function createBots(deps) {
   }
 
   /** What the sentence leaves out: the whole command, text or email (approvalid.js). */
-  const detailFor = async (a) => detailOf(a.tool, a.args, a.what, a.tool && deps.approvalExtra ? await deps.approvalExtra(a.tool, a.args || {}) : '');
+  const detailFor = async (a, j) => detailOf(a.tool, a.args, a.what, a.tool && deps.approvalExtra ? await deps.approvalExtra(a.tool, a.args || {}, j) : '');
   async function askApproval(j, a) {
-    a.req = deps.uid(); a.detail = await detailFor(a);
+    a.req = deps.uid(); a.detail = await detailFor(a, j);
     if (ex) {
       // its kind: the strongest risk in everything it says (the page around it too, when the browser looked)
       a.category = a.category || (a.riskText && ex.guess ? ex.guess(a.riskText + ' ' + a.what, a.tool, a.args) : ex.categoryOf(a.tool, a.args || {}, a.what));
@@ -635,7 +635,7 @@ export function createBots(deps) {
     if (!a.ok || a.ok !== tokenOf(a)) return false;
     if (!a.tool || String(a.tool).startsWith('trade_')) return true;
     const raw = await needFor(a.tool, a.args || {}, j);
-    return (raw && typeof raw === 'object' ? raw.what : raw) === a.what && (await detailFor(a)) === a.detail;
+    return (raw && typeof raw === 'object' ? raw.what : raw) === a.what && (await detailFor(a, j)) === a.detail;
   }
 
   async function takeDecisions(j) {
