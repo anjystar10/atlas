@@ -5859,6 +5859,41 @@ CI, looked up: Rust core 53251516947, Compile check 53251516984, Voice engines 5
 Open at `111c97c8`: 2 (ONE-R5 medium, ONE-R6 low), both in the new Windows app only. **R10-R15 stays open:** ONE-R5, then his own ten clicks (now also his own Tab and Enter).
 Verdict: **nothing of mine holds the phone or today's PC app back any more.** Still to come there: 0.12.7's last commit, merged and looked at. No REVIEWED line while ONE-R5 is open.
 
+### Third pass, `atlas-one-win-fix` at `d2def7622c6a3b5ca0ee5ad9b68592aafe267f6e`, 2027-01-02 (`111c97c8..d2def762` only)
+
+**CI, looked up by me:** Desktop integrations 53267079622, atlas-win 53267075894, Rust core 53267074913 and Compile check 53267074906, all green on this commit. **Red, for the right reasons:** `atlas-one-win-fix-red` (53267099932, 53267107565) sends an answer another program wrote, on both systems. `atlas-one-win-fix-red2` (53267103909) fails both cases of ONE-R6 on Windows; the rest of that run was stopped.
+
+| Finding | Now | Why |
+|---|---|---|
+| ONE-R5 the answer box | **Closed** | Enter counts only if his own click in the box or his own Tab brought the keyboard there. With Enter or Send, every change to the words must come from a key of his and be what that key writes. Both boxes that answer a question are covered |
+| ONE-R6 empty test cases | **Closed** | Both reach ALLOW again, and the test fails if they don't |
+
+**The questions asked:**
+- **Only his own words?** Yes. What somebody else wrote stays somebody else's until the box is empty, also if it is the same as he typed before. His own Ctrl+V counts, whatever was copied, as in today's app.
+- **`any-focus` can stay.** Nothing in the app sets it, and nothing outside the program can. If it were set, it only takes away the toolkit's own refusal; Atlas's rule still sends the keyboard back. `pretend_brought` is the one that matters, and it does nothing in a release build.
+- **Tab in the same instant:** if another program moves the keyboard to the box in the very pass of the event loop in which he presses Tab, it counts as his. Acceptable: the words and the Enter still have to be his, in a box he is looking at. It isn't in `win-next.md`; write it there.
+- **Can he get stuck?** With a real keyboard, no: he is told to empty the box and type. Without one, yes: ONE-R8.
+
+### ONE-R7 (medium; high the day the chat is connected): his words in the chat itself aren't under this rule
+- `rust/crates/atlas-win/src/screens/chat.rs` (`on_send`, `on_ask_again`) and the HUD's line, `app.rs` (`on_term_submit`). A "yes" typed to Atlas approves things in today's app, and there it must be typed by his own hand. Here the chat's boxes aren't followed by `written.rs`, and `Chat::send(text, spoken)` can't say whose words they are. On Windows the Enter or click has to be his; who wrote the words, and who put the keyboard there, isn't asked.
+- Older than this branch, and missed by me until now. Stand-in data only.
+- Fix: follow those boxes too, and give `Chat::send` a mark "typed by his hand", false unless proven, as `RealHand` and `realhand.js` do. An unmarked message is still sent, but is never a yes. "Ask again" is never one either. Test as for the answer box.
+- Status: open.
+
+### ONE-R8 (low): who doesn't type on a real keyboard can't answer in words
+- Dictation, the emoji panel, the touch keyboard and keyboard programs that write for him (some are used for Yoruba letters) send made-up input, so those words never count. The message then says "type your answer", which he did. A screen reader that moves the keyboard gets "Click there first", which doesn't name Tab.
+- Windows' on-screen keyboard should work, by what Windows says of it; not tried.
+- Fix: when the words aren't proven, show them on a card, "Send this as your answer?", with the ordinary yes button: then his click says yes to what he has read. And say "click in the box, or press Tab to get there". Status: open.
+
+**What is left of R10-R15:**
+1. ONE-R7.
+2. His own ten clicks (R25-R6), on his laptop: mouse, touchpad, Tab and Enter, and one answer in words. No test on Windows can show a yes arriving.
+3. A decision of his on one known limit: on Windows a window that lets clicks through isn't noticed, so a program could paint other words over a request. The notes say so.
+4. On the day it is connected: the services refuse an answer to a request that has passed (`win-next.md`, point 3).
+
+Open at `d2def762`: 2 (ONE-R7 medium, ONE-R8 low). No REVIEWED line while ONE-R7 is open. **R10-R15 stays open.**
+Verdict: **merge it. It is good to build on, with stand-in data only.** It changes nothing on the phone or in today's PC app.
+
 ## 0.12.7 joined, last pass (`v127-release`, both halves), 2027-01-02
 
 Pass at `c0e1d3ff94c8f54293a519839f756ecf911f799f`. All of `474f8db4..fee0bfc7` was read: product code, tests, changelog, test list and notes. After `fee0bfc7` only `docs/ROADMAP.md` changed. By reading and CI only; nothing was run by me.
@@ -5998,6 +6033,21 @@ Open at `bed853a9`: 4, all low (PC-R6 to PC-R9).
 
 REVIEWED atlas-one-pc-fix bed853a9bf8b62495c5719313f6dc7206aea5d9d: 4 open (PC-R6 to PC-R9, all low)
 Verdict: **ship.** PC-R6 and PC-R9 are small and best done before the next release.
+
+### Third pass, `atlas-one-pc-fix2` at `f80430f74675bd615ee7b64a92ac12e215155dc8`, 2027-01-02 (`bed853a9..f80430f7` only)
+
+**CI, looked up by me:** Rust rules on the PC 53268776199, Compile check 53268776175, Rust core 53268776253 and Real hand 53268776174, all green on this commit, first try. **Red:** `atlas-one-pc-fix2-red` (53268780493) fails five tests, each for its own reason.
+
+| Finding | Now | Why |
+|---|---|---|
+| PC-R6 what Rust decides alone | **Closed** | Only addresses both copies found are remembered. An answer that would take a dry run's mark away is thrown out, and the JavaScript's is used. The list in the notes is right |
+| PC-R7 the installer's tries | **Closed** | Only the known crash, with nothing new in the programs folder, is tried again. Any other end fails at once, and the summary says how many tries it took. The script tries six made-up courses on itself |
+| PC-R8 more careful | **Closed** | It needs only the JavaScript's yes; bolder still needs both |
+
+PC-R9 (low, the phone) isn't part of this branch and stays open.
+
+REVIEWED atlas-one-pc-fix2 f80430f74675bd615ee7b64a92ac12e215155dc8: 1 open (PC-R9, low, the phone)
+Verdict: **ship.**
 
 ## R42, the guard: no test reaches the internet (`atlas-netguard`), 2027-01-02
 
