@@ -6,7 +6,7 @@
 
 import { Theme, Motion } from "../shell/theme.slint";
 import { Btn, Field, Title, YesArea, YesBtn, NoBtn, Star } from "../shell/widgets.slint";
-import { Shell } from "../shell/globals.slint";
+import { Shell, Steady } from "../shell/globals.slint";
 import { Card, Line, Serif, CardLabel, SectionLabel, Tag, Meter, Dot, Avatar, AvatarDot, AvatarStack, Badge, Hairline, RowButton, TextArea, ChoiceChip, Check, BackBtn, Sheet, ScrollPage, Undim, PageTitle, Breath, BreathTimer } from "bots/kit.slint";
 
 // A row of the list: a bot or a group chat (src/screens/bots/model.rs Row).
@@ -812,7 +812,12 @@ export component BotsScreen inherits Rectangle {
                         for n in BotsData.c-mentions: ChoiceChip {
                             text: "@" + n;
                             small: true;
-                            clicked => { BotsData.mention(n); }
+                            // your press writes the name
+                            clicked => {
+                                Steady.box-key("composer", BotsData.composer, "", true);
+                                BotsData.mention(n);
+                                Steady.box-changed("composer", BotsData.composer);
+                            }
                         }
                     }
                     HorizontalLayout {
@@ -822,6 +827,7 @@ export component BotsScreen inherits Rectangle {
                             placeholder: BotsData.c-placeholder;
                             lowest: 48px;
                             send-on-enter: true;
+                            field: "composer";
                             edited(t) => { BotsData.composing(t); }
                             enter => { composer-send.press-key(); }
                         }
@@ -834,6 +840,7 @@ export component BotsScreen inherits Rectangle {
                                 key: "send:" + BotsData.c-question;
                                 answers: BotsData.c-question;
                                 waits: BotsData.c-question != "";
+                                written: { field: "composer", words: BotsData.composer };
                                 in-view: !Shell.dim;
                                 yes => { BotsData.send(BotsData.c-question); }
                                 accessible-action-default => {
@@ -1455,6 +1462,7 @@ export component BotsScreen inherits Rectangle {
                         text <=> BotsData.f-answer;
                         placeholder: "Your answer";
                         send-on-enter: true;
+                        field: "answer";
                         edited(t) => { BotsData.answering(t); }
                         enter => { answer-send.press-key(); }
                     }
@@ -1468,6 +1476,7 @@ export component BotsScreen inherits Rectangle {
                         primary: true;
                         key: "answer:" + BotsData.m-id + ":" + BotsData.m-question-id;
                         answers: BotsData.m-question-id;
+                        written: { field: "answer", words: BotsData.f-answer };
                         in-view: !Shell.dim;
                         card-x: asked.absolute-position.x;
                         card-y: asked.absolute-position.y;

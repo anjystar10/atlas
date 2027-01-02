@@ -21,7 +21,8 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use atlas_win::AppWindow;
+#[cfg(windows)]
+use atlas_win::Steady;
 use atlas_win::app::{App, Options};
 use atlas_win::mock::{MockAtlas, Scenario};
 use atlas_win::platform::gate::{self, Run};
@@ -29,6 +30,7 @@ use atlas_win::platform::screen::{Action, Button, OWN_WINDOW, Screen};
 use atlas_win::renderer::Draw;
 use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services};
 use atlas_win::steady;
+use atlas_win::{AppWindow, BotsData, Shell};
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 
@@ -212,19 +214,24 @@ impl Driver {
     }
 
     /// The middle of the ALLOW button for a request, once it has been in its place long enough to count.
-    #[allow(clippy::cast_possible_truncation)]
     fn allow_button(&self, job: &str, request: &str) -> (i32, i32) {
         let key = format!("allow:{job}:{request}");
+        self.button(&key).unwrap_or_else(|| panic!("no {key} button in view"))
+    }
+
+    /// The middle of the yes button with this key, once it has been in its place long enough to count.
+    #[allow(clippy::cast_possible_truncation)]
+    fn button(&self, key: &str) -> Option<(i32, i32)> {
         let started = Instant::now();
-        loop {
-            let k = key.clone();
+        while started.elapsed() < Duration::from_secs(10) {
+            let k = key.to_owned();
             if let Some(p) = self.on_ui(move |_| steady::place(&k)) {
                 std::thread::sleep(steady::WAIT + Duration::from_millis(200));
-                return self.at(p.x.round() as i32, p.y.round() as i32);
+                return Some(self.at(p.x.round() as i32, p.y.round() as i32));
             }
-            assert!(started.elapsed() < Duration::from_secs(10), "no {key} button in view");
             std::thread::sleep(Duration::from_millis(50));
         }
+        None
     }
 
     /// Screen pixels for a point in the window's own units.
@@ -651,13 +658,6 @@ impl Driver {
     /// marks them as made up. ALLOW must not take one of them; DENY may.
     #[cfg(windows)]
     fn presses_by_message(&self, deny: (i32, i32), wrong: &mut Vec<String>) {
-        let from_outside = |how: &str, (x, y): (i32, i32)| {
-            let done = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--press", how, &x.to_string(), &y.to_string()])
-                .status()
-                .unwrap();
-            assert!(done.success(), "the other program failed ({how})");
-        };
         // Windows' word on where a press comes from is there to be read at the moment it leaves the queue (no test can make
         // the one that counts, IMO_HARDWARE = 1; made-up input says 2, a posted message 0)
         let origin = || self.on_ui(|_| atlas_win::presses::last_origin());
@@ -703,10 +703,15 @@ impl Driver {
                 self.now_waiting(&[("pay", "p-key")]);
                 let at = self.allow_button("pay", "p-key");
                 self.on_ui(|ui| ui.invoke_focus_keys());
+                // these Tabs are made up, so they don't bring the keyboard to ALLOW. Here it is the Enter that is judged, so
+                // the test says for them that they were his, and waits until they put no Enter in doubt any more
+                steady::pretend_brought(true);
                 for _ in 0..tabs {
                     self.input.tab();
                     std::thread::sleep(Duration::from_millis(80));
                 }
+                std::thread::sleep(Duration::from_millis(1200));
+                steady::pretend_brought(false);
                 self.raw_outcome();
                 from_outside(how, at);
                 let o = self.raw_outcome();
@@ -717,12 +722,20 @@ impl Driver {
                 if tabs == 1 && o.answers != [("p-key".to_owned(), false)] {
                     wrong.push(format!("{how} never reached DENY, so it proves nothing"));
                 }
+                // past the button's own rule, and refused because of whose it is
+                if tabs == 2 && (o.refused, o.dropped) != (1, 0) {
+                    wrong.push(format!("{how} never reached ALLOW, or wasn't judged by whose it is: {o:?}"));
+                }
             }
         }
         // ONE-R1: another program brings the keyboard to ALLOW, and an Enter follows when its press is long forgotten
         for how in ["post-tabs", "focus-ALLOW"] {
             self.now_waiting(&[("pay", "p-focus")]);
-            self.on_ui(|ui| ui.invoke_focus_keys());
+            // (the toolkit itself turns away who asks for the keyboard without a press; here Atlas's own rule has to)
+            self.on_ui(|ui| {
+                ui.invoke_focus_keys();
+                ui.global::<Steady>().set_any_focus(true);
+            });
             let at = self.allow_button("pay", "p-focus");
             self.raw_outcome();
             let before = steady::sent_back();
@@ -736,9 +749,10 @@ impl Driver {
             if o.refused + o.dropped + o.answers.len() as u64 > 0 {
                 wrong.push(format!("an Enter found ALLOW after {how}: {o:?}"));
             }
-            if how == "post-tabs" && came == 0 {
+            if came == 0 {
                 wrong.push(format!("{how} never reached ALLOW, so it proves nothing"));
             }
+            self.on_ui(|ui| ui.global::<Steady>().set_any_focus(false));
         }
         self.on_ui(|ui| ui.invoke_focus_keys());
         // UI Automation, as a screen reader or a script presses buttons
@@ -753,6 +767,100 @@ impl Driver {
                 wrong.push(format!("{how}: {o:?}"));
             }
         }
+    }
+
+    /// ONE-R5: an answer in words. Enter in its box counts only if he brought the keyboard there, and the words have to be his.
+    /// Comes last: it leaves the HUD, and makes the window small enough for every screen.
+    fn answers_in_words(&mut self) {
+        let ms = |n: u64| std::thread::sleep(Duration::from_millis(n));
+        // what was sent, and whether the service would have taken it as a yes
+        let sent = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
+        let note = sent.clone();
+        self.on_ui(move |ui| {
+            ui.window().set_size(slint::LogicalSize::new(780.0, 560.0));
+            ui.window().set_position(slint::PhysicalPosition::new(0, 0));
+            let (shell, d) = (ui.global::<Shell>(), ui.global::<BotsData>());
+            shell.set_hud(false);
+            shell.set_page("bots".into());
+            d.invoke_open_row("research".into(), false);
+            d.set_c_question("q-words".into());
+            let weak = ui.as_weak();
+            d.on_send(move |q| {
+                let words = weak.unwrap().global::<BotsData>().get_composer();
+                note.lock().unwrap().push((words.into(), steady::saying_yes(&q)));
+            });
+        });
+        ms(1000);
+        self.origin = self.on_ui(|ui| {
+            ui.window().with_winit_window(|w| w.inner_position().unwrap_or_default()).map(|p| (p.x, p.y)).unwrap()
+        });
+        self.input.focus(self.origin);
+        let Some(send) = self.button("send:q-words") else {
+            assert!(self.scale >= 2.0, "no Send button in view");
+            return println!("the conversation doesn't fit on this screen, so answers in words weren't tried");
+        };
+        let holds = |d: &Self| d.on_ui(|ui| ui.global::<BotsData>().get_composer().to_string());
+        let put = |d: &Self, words: &'static str| {
+            d.on_ui(move |ui| {
+                ui.invoke_focus_keys();
+                ui.global::<BotsData>().set_composer(words.into());
+            });
+            ms(1200);
+            d.outcome();
+        };
+        let taken = || std::mem::take(&mut *sent.lock().unwrap());
+        let mut wrong = Vec::new();
+
+        #[cfg(windows)]
+        for (case, brought, why) in [("its keyboard", false, "brought"), ("its words", true, "typed")] {
+            put(self, "");
+            steady::pretend_brought(brought);
+            from_outside("focus-Message Research Bot", send);
+            ms(1200);
+            steady::pretend_brought(false);
+            self.input.type_yes_enter(false);
+            ms(500);
+            let (o, took) = (self.outcome(), taken());
+            println!("another program answers in words, {case}: {o:?}, sent {took:?}");
+            if holds(self) != "yes" {
+                wrong.push(format!("{case}: the words never reached the box, so it proves nothing"));
+            }
+            if !took.is_empty() || o.dropped != 1 || !o.why.contains(why) {
+                wrong.push(format!("{case}: {o:?}, sent {took:?}"));
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            // here made-up input stands for his hand (see the top)
+            #[allow(clippy::cast_possible_truncation)]
+            let field = (send.0 - (200.0 * self.scale) as i32, send.1);
+            put(self, "");
+            self.input.jump_and_click(field, Duration::ZERO);
+            ms(900);
+            self.input.type_yes_enter(false);
+            ms(500);
+            let (o, took) = (self.outcome(), taken());
+            println!("he clicks in the box, types yes and presses Enter: {o:?}, sent {took:?}");
+            if took != [("yes".to_owned(), true)] {
+                wrong.push(format!("his own answer was lost: {o:?}, sent {took:?}, the box holds {:?}", holds(self)));
+            }
+            // words he didn't type, with Enter and with a click on Send
+            // (the same as his own of before: those went with the box that was emptied)
+            put(self, "");
+            put(self, "yes");
+            self.input.jump_and_click(field, Duration::ZERO);
+            ms(900);
+            self.input.enter();
+            ms(900);
+            self.input.jump_and_click(send, Duration::ZERO);
+            ms(500);
+            let (o, took) = (self.outcome(), taken());
+            println!("words he didn't type, Enter and Send: {o:?}, sent {took:?}");
+            if !took.is_empty() || o.dropped != 2 {
+                wrong.push(format!("words he didn't type: {o:?}, sent {took:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// R25-R8: the keyboard comes back from another window, and an Enter meant for that one follows.
@@ -1024,6 +1132,16 @@ impl Driver {
     }
 }
 
+/// This test's file, started again as its own process, does this to the window at that point.
+#[cfg(windows)]
+fn from_outside(how: &str, (x, y): (i32, i32)) {
+    let done = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--press", how, &x.to_string(), &y.to_string()])
+        .status()
+        .unwrap();
+    assert!(done.success(), "the other program failed ({how})");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(not(windows))]
@@ -1082,6 +1200,7 @@ fn main() {
         println!("window at {:?}, scale {}", d.origin, d.scale);
         d.input.focus(d.origin);
         d.run();
+        d.answers_in_words();
     });
     slint::run_event_loop_until_quit().unwrap();
     if driver.join().is_err() {
@@ -1462,7 +1581,9 @@ mod input {
                 if let Ok(found) = root.FindAll(TreeScope_Descendants, &all) {
                     for i in 0..found.Length().unwrap_or(0) {
                         let Ok(e) = found.GetElement(i) else { continue };
-                        if focus && e.CurrentName().is_ok_and(|n| n == label) {
+                        // (the words in a button, or shown in an empty box, have its name too, but can't have the keyboard)
+                        let can = || e.CurrentIsKeyboardFocusable().is_ok_and(windows::core::BOOL::as_bool);
+                        if focus && e.CurrentName().is_ok_and(|n| n == label) && can() {
                             println!("SetFocus on {label}: {:?}", e.SetFocus());
                             return;
                         }

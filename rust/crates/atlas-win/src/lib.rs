@@ -62,6 +62,7 @@ pub mod shots;
 pub mod steady;
 pub mod theme;
 pub mod tray;
+pub mod written;
 
 /// The operating system's side: hotkey, start with the system, one copy at a time, notifications, the installer
 /// and updater, screen control. Owned by the desktop-integrations item R10 (src/platform/mod.rs).
