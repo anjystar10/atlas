@@ -6,6 +6,8 @@
 // Where an answer approves something, limits something or moves money, both are asked and the stricter one holds ([strict]).
 'use strict';
 
+/** Why it didn't load, in a few words and without this PC's folders: self_status shows it. */
+const reason = (e) => String((e && e.message) || e).split(/[\r\n]/)[0].replace(/(?:\\\\\?\\)?[A-Za-z]:\\[^'"]*\\/g, '').slice(0, 200);
 let native, why = '', loadMs = 0;   // native: undefined = not tried yet, null = not here
 function load() {
   if (native !== undefined) return native;
@@ -16,7 +18,7 @@ function load() {
     const part = require('./rulecore/build/atlas_rules.node');
     if (JSON.parse(part.call('consent.userSaid', '{"text":"no"}')) !== 'no') throw new Error("it doesn't answer");   // it loads, and it works
     native = part;
-  } catch (e) { native = null; why = String((e && e.message) || e).split('\n')[0].slice(0, 200); }
+  } catch (e) { native = null; why = reason(e); }
   loadMs = Number(process.hrtime.bigint() - t) / 1e6;
   return native;
 }
@@ -70,4 +72,4 @@ const status = () => ({ loaded: !!load(), why, loadMs, ...counts });
 /** For the page (preload.js): is Rust here, and one rule call, JSON in and out. Nothing else. */
 const page = { ready: () => !!load(), call: (name, args) => { const n = load(); if (!n) throw new Error('the Rust rules are not here'); return n.call(String(name), String(args)); }, about: () => ({ why, loadMs }) };
 
-module.exports = { rule, strict, same, noNaN, whole, zone, status, check, page };
+module.exports = { rule, strict, same, noNaN, whole, zone, status, check, reason, page };

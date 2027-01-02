@@ -99,6 +99,10 @@ test('the state a rule keeps is changed where it stands', () => {
   assert.equal(C.missionDefaults(j), j); assert.equal(j.keep, keep); assert.deepEqual(j.plan, [{ text: 'a', depth: 0 }]); assert.equal(j.bot, 'sp');
   assert.equal(T.dedupe({ seen: {} }, 'k', 5).fresh, true);
 });
+test('why Rust is missing is told without the folders of his PC', () => {
+  assert.equal(main.reason(new Error('\\\\?\\C:\\Users\\Some One\\AppData\\Atlas\\atlas_rules.node is not a valid Win32 application.\r\n more')), 'atlas_rules.node is not a valid Win32 application.');
+  assert.equal(main.reason(new Error("Cannot find module './rulecore/build/atlas_rules.node'\nRequire stack:")), "Cannot find module './rulecore/build/atlas_rules.node'");
+});
 test('both halves ask, count and compare with the same code', () => {
   const core = (f) => /\/\/ >>> core[\s\S]*?\/\/ <<< core/.exec(fs.readFileSync(here(f), 'utf8').replace(/\r\n/g, '\n'))[0].replace(/^.*\n/, '');
   assert.equal(core('../rules.js'), core('../renderer/rules.js'));
