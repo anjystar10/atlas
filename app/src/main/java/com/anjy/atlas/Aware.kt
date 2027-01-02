@@ -112,8 +112,8 @@ object Situation {
         heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: told; atListen = null; naming = null
         return answerable
     }
-    /** His latest message as the request it may be (Atlas's own settings): the words, whether his own hand wrote them or he said them, and whether they were heard surely enough. */
-    internal fun ownRequest(): Triple<String, Boolean, Boolean> = Triple(heardText, heardHand, heardTrust != HearSure.Trust.UNSURE)
+    /** His latest message as the request it may be (Atlas's own settings): the words, whether his own hand wrote them or he said them, and whether they were typed or heard with a good score (without one, only a plain yes counts: HearSure). */
+    internal fun ownRequest(): Triple<String, Boolean, Boolean> = Triple(heardText, heardHand, HearSure.mayAlways(heardTrust))
     @Volatile private var heardHand = true
     private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
