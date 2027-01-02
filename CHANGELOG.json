@@ -21,7 +21,7 @@
    "**Daniel replaces the computer voice** of Windows and Android. He speaks when Atlas's own voice can't, in English only, and is a free download: Me → Voice on your PC, Me → Voices on your phone. Without him, the answer stays on the screen and a line says why.",
    "Me → Voice shows how long the last spoken reply took to start, part by part.",
    "A downloaded voice you put away while it was still speaking is now put away properly.",
-      "Fixed: if the file of your conversations with your bots was damaged or couldn't be read on your phone, they were lost there and then deleted on your PC too. Now the file is kept, Atlas tells you, and they come back from your PC."
+      "Fixed: if the phone's file of your conversation with Atlas, of your conversations with your bots, or of their jobs was damaged or couldn't be read, Atlas wrote over it. If your PC was linked, the conversations with your bots were then deleted there too. Now the file is kept and Atlas tells you on Home. If your PC is linked, the conversations it has come back from it."
     ],
     "abilities": [
       "A yes counts only from the user's own hand on this device, from their linked device, or spoken clearly. If a typed yes didn't count, say so plainly: they can press Allow on its card, answer on their other device, or say it. Never tell them to use a remote-control program or an on-screen keyboard for it.",

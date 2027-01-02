@@ -31,7 +31,14 @@ object BotMirror {
     /** {others: jobs from the other device, mine: this device's jobs as last sent (used while the journal isn't loaded)}. */
     private fun read(ctx: Context): JSONObject? {
         val empty = JSONObject().put("others", JSONObject()).put("mine", JSONObject())
-        val text = try { file(ctx).readText() } catch (_: Exception) { return if (ctx.filesDir.list()?.contains(file(ctx).name) == false) empty else null }   // null: it's there and can't be read now
+        val text = try { file(ctx).readText() } catch (_: Exception) {
+            if (ctx.filesDir.list()?.contains(file(ctx).name) == false) return empty
+            // it's there and can't be read: only views of jobs, so it's moved out of the way (by its name, which needs no reading), and sync brings them back
+            val dir = File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
+            var t = System.currentTimeMillis(); while (File(dir, "bot-mirror.json.$t").exists()) t++
+            if (!file(ctx).renameTo(File(dir, "bot-mirror.json.$t"))) return null
+            Sync.forgetProgress(ctx); return empty
+        }
         return try { JSONObject(KeyEcho.cleanSaved(ctx, text)).also { if (!it.has("others")) it.put("others", JSONObject()) } }
         catch (_: org.json.JSONException) { Sync.forgetProgress(ctx); write(ctx, empty); empty }   // damaged: these are only views of jobs, and what's missing wasn't deleted
     }

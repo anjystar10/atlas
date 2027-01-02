@@ -74,16 +74,37 @@ object Conversation {
     private fun file(ctx: Context) = AtomicFile(File(ctx.filesDir, "chat.json"))
 
     fun load(ctx: Context) {
-        if (loaded) return
+        if (loaded && (!closed || !retry.due())) return
         loaded = true
-        try {
-            val f = file(ctx)
-            if (!f.baseFile.exists()) return
-            val a = JSONArray(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8)))   // a key an older Atlas let through
-            for (i in 0 until a.length()) messages.add(fromRecord(a.getJSONObject(i)))
+        // (cleanSaved: a key an older Atlas let through)
+        val r = KeptFile.read(ctx, "chat.json") { text -> JSONArray(KeyEcho.cleanSaved(ctx, text)).let { a -> List(a.length()) { fromRecord(a.getJSONObject(it)) } } }
+        val back = closed && !r.closed
+        closed = r.closed; noRoom = r.noRoom
+        if (r.problem != null) Log.w(TAG, "chat.json: ${r.problem}; kept")
+        r.aside?.let { Store.putString(ctx, ASIDE, it) }
+        r.value?.let { old ->
+            if (messages.isEmpty()) messages.addAll(old) else {   // what was said while it couldn't be read stays, after it
+                val here = messages.associateBy { it.id }; val all = (old.filter { it.id !in here } + messages).sortedBy { it.at }
+                messages.clear(); messages.addAll(all)
+            }
             // the model picks up from the last few exchanges
             rebuildHistory()
-        } catch (e: Exception) { Log.w(TAG, "chat unreadable", e) }
+        }
+        if (back) { save(ctx); changed() }
+    }
+    /** chat.json can't be read now (as [KeptFile] says): nothing is written over it, no picture is deleted, and the chat doesn't sync. */
+    @Volatile private var closed = false
+    private var noRoom = false
+    private val retry = KeptFile.Retry()
+    private const val ASIDE = "chat_aside"; private const val WHAT = "your conversation with Atlas"
+    /** What he is told about the file itself, or null. Main thread. */
+    fun notice(ctx: Context): String? { load(ctx.applicationContext); return if (closed) KeptFile.closedWords(WHAT, noRoom) else Store.getString(ctx, ASIDE)?.ifEmpty { null }?.let { KeptFile.asideWords(ctx, WHAT, it, "Syncing brings back the last messages your PC has, without their pictures.") } }
+    fun isClosed() = closed
+    fun dismissNotice(ctx: Context) = Store.putString(ctx, ASIDE, "")
+    /** The pictures and files that damaged copies of the chat speak of, by their names in them: those stay too. */
+    private fun keptPictures(ctx: Context): Set<String> {
+        val copies = File(ctx.filesDir, SealedFile.PARKED_DIR).listFiles()?.filter { it.name.startsWith("chat.json.") }.orEmpty().map { it.readText() }
+        return if (copies.isEmpty()) emptySet() else Attach.dir(ctx).listFiles().orEmpty().filter { f -> copies.any { f.name in it } }.map { it.absolutePath }.toSet()
     }
 
     /** One message as a saved record (chat.json, and the saved chats in [ChatArchive]). */
@@ -102,6 +123,7 @@ object Conversation {
     }
 
     private fun save(ctx: Context) {
+        if (closed) return   // (saved by [load] once the file is here)
         val a = JSONArray()
         messages.takeLast(KEEP_MESSAGES).forEach { m -> a.put(record(m)) }
         val keep = messages.takeLast(KEEP_MESSAGES).flatMap { m -> m.media.map { it.path } }.toSet()
@@ -110,7 +132,7 @@ object Conversation {
         scope.launch(Dispatchers.IO) {
             try { write(ctx, n, bytes) } catch (e: Exception) { Log.w(TAG, "the chat couldn't be saved (${e.javaClass.simpleName})") }
             // the saved chats' pictures stay too
-            try { Attach.prune(ctx, keep + ChatArchive.mediaPaths(ctx)) } catch (_: Exception) {}
+            try { Attach.prune(ctx, keep + ChatArchive.mediaPaths(ctx) + keptPictures(ctx)) } catch (_: Exception) {}
             if (!busy) try { Sync.syncSoon(ctx) } catch (_: Exception) {}
         }
     }
@@ -127,7 +149,7 @@ object Conversation {
     /** What to do once the save with that number, or a later one, is on the disk. */
     private val onceSaved = mutableListOf<Pair<Long, () -> Unit>>()
     /** The chat as it is now is on the disk when this returns; it throws when it can't be. Sync asks before it notes what it has. */
-    fun saved(ctx: Context) = synchronized(this) { latest?.let { write(ctx.applicationContext, made, it) }; Unit }
+    fun saved(ctx: Context) = synchronized(this) { if (!closed) latest?.let { write(ctx.applicationContext, made, it) }; Unit }
 
     // ---------------------------------------------------------------- the same conversation on the PC (see Sync)
 
@@ -135,7 +157,7 @@ object Conversation {
     /** The conversation as records, or null if it can't be read just now (the sync then leaves the chat alone). */
     fun exportForSync(ctx: Context): List<JSONObject>? {
         val app = ctx.applicationContext
-        val list = java.util.concurrent.FutureTask { load(app); messages.filterIndexed { i, m -> !(busy && i == messages.size - 1) && m.source != "error" }.map { m ->
+        val list = java.util.concurrent.FutureTask { load(app); check(!closed) { "chat.json can't be read just now" }; messages.filterIndexed { i, m -> !(busy && i == messages.size - 1) && m.source != "error" }.map { m ->
             JSONObject().put("id", m.id).put("user", m.fromUser).put("text", m.text).put("source", m.source).put("at", m.at).put("steps", JSONArray(m.steps))
                 .put("files", m.media.size)
         } }
@@ -147,6 +169,7 @@ object Conversation {
     /** Messages from the other device: added in time order, changed, or removed (null). Main thread. */
     fun mergeFromSync(ctx: Context, changes: List<Pair<String, JSONObject?>>) {
         load(ctx.applicationContext)
+        check(!closed) { "chat.json can't be read just now" }
         var touched = false
         changes.forEach { (id, o) ->
             val i = messages.indexOfFirst { it.id == id }
@@ -220,6 +243,7 @@ object Conversation {
     fun openSaved(ctx: Context, id: String): Boolean {
         val app = ctx.applicationContext
         load(app)
+        if (closed) return false   // it would be in neither file
         val recs = ChatArchive.records(app, id) ?: return false
         stop()
         keepCurrent(app)

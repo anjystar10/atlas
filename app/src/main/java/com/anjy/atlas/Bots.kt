@@ -69,10 +69,10 @@ object Bots {
     val ready get() = loaded
     /** A snapshot of the jobs, read on the main thread where they change (null: not ready, or busy). */
     fun jobsForSync(): List<BotJob>? {
-        if (!loaded || held) return null
-        if (Looper.myLooper() == Looper.getMainLooper()) return visible()
+        if (!loaded) return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return if (recovered()) visible() else null
         val latch = java.util.concurrent.CountDownLatch(1); var out: List<BotJob>? = null
-        main.post { try { out = visible().toList() } finally { latch.countDown() } }
+        main.post { try { if (recovered()) out = visible().toList() } finally { latch.countDown() } }
         return if (latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) out else null
     }
     /** The other device's jobs changed: the screens showing jobs refresh. */
@@ -90,33 +90,24 @@ object Bots {
 
     private fun file() = AtomicFile(File(app.filesDir, "bots.json"))
 
-    /** Loads the journal once and picks up where things were left. Main thread. */
-    /** bots.json couldn't be read, nor moved out of the way: it isn't written over, and these jobs aren't said to be gone. */
+    /** bots.json can't be read now: it isn't written over, and these jobs aren't said to be gone. */
     @Volatile private var held = false
-    /**
-     * The saved jobs. A file that is damaged or can't be read is moved aside by its name, whatever it holds, and sync starts over first:
-     * what's missing here wasn't deleted, so the other device goes on showing it.
-     */
-    internal fun journal(ctx: Context): List<BotJob> {
-        val f = AtomicFile(File(ctx.filesDir, "bots.json"))
-        try { return if (f.baseFile.exists()) BotJob.parseList(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8))) else emptyList() } catch (e: Exception) { Log.w(TAG, "journal unreadable (${e.javaClass.simpleName}); kept aside") }
-        Sync.forgetProgress(ctx)
-        val dir = File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
-        var t = System.currentTimeMillis(); while (File(dir, "bots.json.$t").exists()) t++
-        held = !f.baseFile.renameTo(File(dir, "bots.json.$t"))
-        return emptyList()
-    }
+    private var noRoom = false
+    private val retry = KeptFile.Retry()
+    private const val ASIDE = "bots_aside"; private const val WHAT = "your bots' jobs"
 
-    fun init(ctx: Context) {
-        if (loaded) return
-        app = ctx.applicationContext
-        loaded = true
-        BotExtras.init(app)
-        jobs.addAll(journal(app))
+    /** Reads bots.json ([KeptFile]) and picks up where things were left. */
+    private fun take() {
+        val r = KeptFile.read(app, "bots.json") { BotJob.parseList(KeyEcho.cleanSaved(app, it)) }
+        held = r.closed; noRoom = r.noRoom
+        if (r.problem != null) Log.w(TAG, "bots.json: ${r.problem}; kept")
+        r.aside?.let { Store.putString(app, ASIDE, it) }
+        val came = r.value.orEmpty().filter { j -> job(j.id) == null }
+        jobs.addAll(came)
         // a request saved by an older Atlas shows what its sentence leaves out too, so it can still be allowed (R16-R11)
-        jobs.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
+        came.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
         val now = System.currentTimeMillis()
-        jobs.forEach { j ->
+        came.forEach { j ->
             val to = BotRules.recover(j.state, j.pending != null)
             if (to != j.state) {
                 // straight from running: not a normal move, so set it directly and note it
@@ -124,6 +115,31 @@ object Bots {
                 if (to == BotRules.NEEDS_REVIEW) { j.current = null; notifyAlert(j, "Needs a check", "Atlas was closed while the bot was doing: ${j.pending}. It may or may not have happened.") }
             }
         }
+    }
+    /** Tries the file again when it couldn't be read before; jobs sent meanwhile stay beside the saved ones. Main thread. True: it's here. */
+    private fun recovered(): Boolean {
+        if (!held) return true
+        if (!retry.due()) return false
+        take()
+        if (!held) { persist(); main.post { pump() } }   // (the screens are told there)
+        return !held
+    }
+    /** What he is told about the file itself, or null. Main thread. */
+    fun notice(): String? = if (!loaded) null else if (!recovered()) KeptFile.closedWords(WHAT, noRoom)
+        else Store.getString(app, ASIDE)?.ifEmpty { null }?.let { "The file of $WHAT was damaged. It's kept aside ($it), and Atlas started a new one. Jobs that were working or waiting for you have stopped, and what they were doing may or may not have happened: send them again if you still want them." }
+    fun isClosed() = held
+    fun dismissNotice() = Store.putString(app, ASIDE, "")
+
+    /** The jobs, from the file. */
+    internal fun open(ctx: Context) { app = ctx.applicationContext; loaded = true; take() }
+
+    /** Loads the journal once and picks up where things were left. Main thread. */
+    fun init(ctx: Context) {
+        if (loaded) { recovered(); return }
+        app = ctx.applicationContext
+        loaded = true
+        BotExtras.init(app)
+        open(app)
         persist()
         pump()
     }

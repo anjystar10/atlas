@@ -113,3 +113,12 @@ test('a damaged botx.json: skills, bots and routines made here come back, with w
   const f = extras.data.specialists.find((x) => x.id === fin.id); assert.ok(!f.remade); assert.equal(f.access.web, 'write'); assert.deepEqual([...cloud.deletedEver], []);
   extras.removeSkill(extras.data.skills[0].id); await run(2); assert.equal([...cloud.deletedEver].length, 1, 'one he removes himself goes');
 });
+
+// V127-T1: opened before the first sync after a loss was over, a bot's conversation is made anew and newer than the whole one.
+test('a conversation made anew here is put together with the whole one, and that goes up', async () => {
+  await begin(); const full = { id: 'dm-sp-t1', kind: 'direct', title: 'A', participants: ['user', 'sp-t1'], updatedAt: 5, messages: [{ id: 'm1', at: 5, from: 'user', text: 'hello', mentions: [] }] };
+  await phone('thread', full.id, full); await wait(); lose();
+  const t = threads.direct('sp-t1', 'A'); t.messages.push({ id: 'm2', at: Date.now(), from: 'user', text: 'new', mentions: [] }); t.updatedAt = Date.now(); await run(3);
+  assert.deepEqual(threads.get(full.id).messages.map((m) => m.text), ['hello', 'new']);
+  assert.deepEqual((await inCloud('thread:' + full.id)).messages.map((m) => m.text), ['hello', 'new']);
+});

@@ -418,7 +418,7 @@ async function runInner() {
       return !!rec && !(k in local) && !older.some((x) => x.id === id);
     };
     const takeIn = async (rows, replay) => {
-      const applied = [], recOf = {}, taking = {};
+      const applied = [], recOf = {}, taking = {}, joined = new Set();
       for (const r of rows) {
         const k = r.kind + ':' + r.id;
         if (!known(r.kind) || r.kind === 'device' || (!replay && alreadyTaken(seen[k] === undefined ? -1 : seen[k], Number(r.rev) || 0)) || (r.device === me && !fresh && k in local)) continue;
@@ -443,8 +443,10 @@ async function runInner() {
         if (rec && d && !d.del && d.fp === await fp(rec)) { sent[k] = d.fp; delete dirty[k]; continue; }
         // deleted here on purpose, and the cloud hasn't heard yet
         if (rec && !d && !(k in local) && goneAt[k] !== undefined && mineWins(goneAt[k], me, r.updated_ms, r.device)) { dirty[k] = { at: goneAt[k], del: true }; continue; }
-        if (r.device === me && !takesBack(k, rec, r, replay)) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
-        if (d && mineWins(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
+        // a conversation made anew here while sync catches up: neither replaces the other, they are put together, and that goes up (V127-T1)
+        const joins = r.kind === 'thread' && (fresh || replay) && !!rec && !!d && !d.del;
+        if (!joins && r.device === me && !takesBack(k, rec, r, replay)) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
+        if (!joins && d && mineWins(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
         delete dirty[k];
         try {
           const w = await applyRecord(r.kind, r.id, rec);
@@ -452,7 +454,7 @@ async function runInner() {
           if (w === KEPT_MINE) { delete sent[k]; if (local[k]) dirty[k] = { at: now, fp: local[k].fp }; continue; }
           if (w) touched.add(w); got++;
           if (r.deleted) delete sent[k]; else sent[k] = await fp(rec);
-          if (rec) { applied.push(k); recOf[k] = rec; }
+          if (rec) { applied.push(k); recOf[k] = rec; if (joins) joined.add(k); }
         } catch (e) {
           // couldn't be taken in just now: kept and tried again next time, not lost
           console.warn('sync: a record could not be taken in', r.kind, e && e.message);
@@ -465,6 +467,7 @@ async function runInner() {
         for (const k of applied) {
           // the other device has no name set and this one has: that's news for it, not a way of writing the record (it goes up)
           if (kindOf(k) === 'profile' && mine[k] && mine[k].name && !recOf[k].name) continue;
+          if (joined.has(k) && mine[k] && await fp(mine[k]) !== await fp(recOf[k])) { const i = k.indexOf(':'); byKey[k] = { kind: k.slice(0, i), id: k.slice(i + 1), json: mine[k] }; delete sent[k]; dirty[k] = { at: now, fp: await fp(mine[k]) }; continue; }
           if (mine[k]) sent[k] = await fp(mine[k]); else delete sent[k];   // it didn't stay here: that is no deletion
         }
       }

@@ -65,6 +65,41 @@ class SettingsFile(private val disk: SealedFile.Disk, val name: String, private 
     }
 }
 
+/**
+ * The same rule for the files that hold what he and the bots said and did (chat.json, threads.json, bots.json): read whole or not at all.
+ * Damaged: kept aside byte for byte, and sync starts over before anything missing can read as deleted. Unread, or damaged with no room for
+ * the copy: nothing may be written, and it's tried again ([Retry]).
+ */
+object KeptFile {
+    /** [value] is null when there's no file, or with a [problem]. [aside]: the copy of a damaged file; null then means there was no room for it. */
+    class Read<T : Any>(val value: T?, val problem: SettingsFile.Problem?, val aside: String?) {
+        /** Nothing may be written over the file. */
+        val closed get() = problem == SettingsFile.Problem.UNREAD || noRoom
+        val noRoom get() = problem == SettingsFile.Problem.DAMAGED && aside == null
+    }
+    fun <T : Any> read(ctx: android.content.Context, name: String, parse: (String) -> T): Read<T> {
+        val disk = FilesDisk(ctx.filesDir)
+        val raw = try { try { disk.read(name) } catch (_: Exception) { disk.read(name) } } catch (_: Exception) { return Read(null, SettingsFile.Problem.UNREAD, null) }   // a second try, in case it only hiccupped
+        if (raw == null) return Read(null, null, null)
+        try { return Read(parse(String(raw, Charsets.UTF_8)), null, null) } catch (_: Exception) {}
+        val copy = try { SettingsFile(disk, name, {}).keepAside() } catch (_: Exception) { null }
+        if (copy != null) Sync.forgetProgress(ctx)
+        return Read(null, SettingsFile.Problem.DAMAGED, copy)
+    }
+    /** What a file that's closed is about ([what]: "your conversation with Atlas"), in words for him. */
+    fun closedWords(what: String, noRoom: Boolean): String =
+        if (noRoom) "The file of $what is damaged, and Atlas couldn't keep a copy of it, so it's left as it is. Your phone's storage may be full: free some space and Atlas goes on by itself. Until then nothing new there is saved."
+        else "Atlas couldn't read $what just now. The file is kept as it is and tried again; until then nothing new there is saved."
+    fun asideWords(ctx: android.content.Context, what: String, copy: String, back: String): String = "The file of $what was damaged. It's kept aside ($copy), and Atlas started a new one. " +
+        (if (try { Sync.linked(ctx) } catch (_: Exception) { false }) back else "This phone isn't linked to a PC, so nothing brings back what was in it.")
+    /** How long a file that couldn't be read is left before the next look: each look reads all of it, also on the screen's own thread. */
+    @Volatile internal var retryMs = 2_000L
+    class Retry {
+        private var at = 0L
+        @Synchronized fun due(): Boolean { val now = System.nanoTime() / 1_000_000; if (at != 0L && now - at < retryMs) return false; at = now; return true }
+    }
+}
+
 /** What each settings file must look like to be used at all. Anything else counts as damage. Same as desktop/settingsfile.js. */
 object SettingsShape {
     private fun isNull(v: Any?) = v == null || v == JSONObject.NULL
