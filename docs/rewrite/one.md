@@ -15,7 +15,8 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Part | What runs it | How it's decided |
 |---|---|---|
-| Shared rules: what counts as a yes, what bots may do, times and dates, triggers, group chats, e-mail text, attachments, templates, trading limits, updates, clean wording (about 130 rule calls) | **Rust** | on for everyone (`RustCore`). In the first moments after a start, a question from the screen is answered by Kotlin while Rust loads |
+| Shared rules: what counts as a yes, what bots may do, times and dates, triggers, group chats, e-mail text, attachments, templates, trading limits, updates, clean wording (149 rules asked, counted on `fe56aed1`) | **Rust** | on for everyone (`RustCore`). In the first moments after a start, a question from the screen is answered by Kotlin while Rust loads |
+| What a reminder does: making, changing, answering and repeating it, when it rings and asks again, what the Log says (`core/Engine.kt`) | Kotlin | only when a repeating one comes next is asked of **Rust** |
 | Reminders, memories, the Log, settings on the phone's disk | **Rust** (`atlas.db`) | "Use the New Engine", on by default. `atlas-state.json` is kept up to date behind it: that is the way back |
 | The chat, bots' files, connections, vault, saved keys: keeping them | Kotlin | the keys go through Android's Keystore. **Rust** makes the tables and spreadsheets in bots' files (`BotFileRules`) and joins both devices' lists for Share My AI Keys (`KeyShare`) |
 | Sync with the cloud: what's new, what wins, sending, encryption | **Rust** | same switch. Reading and applying each record is Kotlin |
@@ -46,6 +47,8 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Part | What runs it |
 |---|---|
 | **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For most of what approves, limits or moves money both answer and the stricter one holds; [pc-rules.md](pc-rules.md) lists what Rust answers alone |
+| ...Atlas's own settings: which it may change, and whether his own words asked for it (`settingsrules.js`) | **JavaScript**, held to the same cases as Rust. `atlas-one-pc-yes` asks Rust instead |
+| ...what a reminder does (`store.js`) | **JavaScript**; no Rust in it |
 | ...everything else in it: screens, chat, AI calls, voice, bots, sync and links themselves, storage, trading, email, files | **JavaScript.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
 | ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
@@ -102,7 +105,8 @@ Every step keeps the old copy behind Rust, and for anything about consent a miss
 | 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
 | 5 | **The PC's AI calls and reading them as they come** (`brain.js`, `streamread.js`) | `atlas-brain` does this for the phone. The PC's part needs answers that arrive in pieces; keys stay in the main process. First switch the phone's on by default, when he says so |
 | 6 | **Atlas's instructions and the list of its tools** (`Brain.kt`, `Tools.kt`; `brain.js`) | Plain text building, but large, and the two apps' differ: settle one wording first |
-| 7 | **The chat's store; the PC's store and sync** (`Conversation.kt`, `store.js`, `sync.js`) | `atlas-core` and `atlas-sync` exist. The PC needs the phone's way back (the old file kept beside) and a trial on a copy of real-sized data |
+| 7a | **What a reminder does, the Log and memories** (`core/Engine.kt`, `store.js`): the same rules written twice | Being built on `atlas-one-reminders`: one Rust source for both, the old copies behind it, because a reminder has to ring. The files stay as they are |
+| 7b | **The chat's store; the PC's store and sync** (`Conversation.kt`, `store.js`, `sync.js`) | `atlas-core` and `atlas-sync` exist. The PC needs the phone's way back (the old file kept beside) and a trial on a copy of real-sized data |
 | 8 | **Bots: missions, steps, triggers running** (`Bots.kt`, `BotExtras.kt`, `TrigRun.kt`; `bots.js`, `botx.js`) | The Rust runtime is written. It needs a switch, and real missions on the emulator |
 | 9 | **E-mail, connections (MCP), the bots' browser, web: fetching and sending** | New Rust clients, one at a time; sending e-mail last, with its own review |
 | 10 | **Order placing, keys and signing** (`Trading.kt`, `SecretStore.kt`; `tradecore.js`, `brokers.js`, `secrets.js`) | Last, **each with its own review**. Shadow mode has to show no differences first |
@@ -147,8 +151,9 @@ Also closed on the way: a bot's whole answer from Claude that ran out of room in
 - On Android itself (`files-on-device.yml`, Android 13 and 14) the whole conversation test, with its voice, Stop, cutting in and every kind of yes, runs
   twice as well: as he has it now, and with the AI's answers read by Rust (`ConversationOnDevice.throughRust`).
 
-- **Green on the joined code** (`bba9bb2e`, with 0.12.7 at `474f8db4`): every workflow, the new Windows app and the emulator runs included, but one: in Voice engines
-  a test voice with random noise was misheard ("Morning Apples"). That test now says the same thing every time and checks a whole sentence.
+- **Green on the joined code** (`fe56aed1`, with 0.12.7's final `c0e1d3ff`, self-settings and the PC's Rust rules): Compile check 53277233030, Rust core 53277232935, Voice engines 53277232936, Real hand 53277232952,
+  Rust rules on the PC 53277232988, atlas-win 53277232927, Desktop integrations 53277232987, APK measure 53277233039, and on Android 13 and 14 Files on device 53277284925. Real hand on device 53275579743 ran on
+  `8abd3a65`, whose Android code is the same.
 - **Shown failing first:** branch `atlas-one-red` (never merge) is the same code joined without care: 15 tests of `SseRustTest`, 3 of `InStepTest` and one of
   `RustVoiceTest` fail, so does Rust's check on cut-off tool calls, and on the emulator 20 checks fail on the Rust way that pass on the Kotlin one. There the pretend service only
   streams, so a whole-answer call fails outright; against a real service it would only have been slow, which is the quiet loss described above.
