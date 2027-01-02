@@ -87,11 +87,10 @@ function state() {
   };
 }
 export const identity = () => U.identityLine(version, 'their Windows PC');
-const updateLines = () => { try { return U.briefLines(cl, state()); } catch { return []; } };
-/** For the brief: which version, since when, the other device's. */
-export const briefLines = () => updateLines().filter((l) => !l.startsWith('  '));
-/** What came new with the last update, for the instructions (brain.js): some of it says what counts as his yes, and that is no mere fact (FAST-R1). */
-export const abilities = () => updateLines().filter((l) => l.startsWith('  ')).map((l) => l.trim());
+/** For the brief: which version, since when, the other device's, an update that waits. */
+export const briefLines = () => { try { return U.split(cl, state()).facts; } catch { return []; } };
+/** What came new with the last update, for the instructions (brain.js). */
+export const abilities = () => { try { return U.split(cl, state()).abilities; } catch { return []; } };
 export const about = () => U.aboutText(cl, state());
 
 function post(text) {

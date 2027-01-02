@@ -107,31 +107,32 @@ spoken questions are asked. **Recommendation: leave it off** until Me, Voice sho
 
 ## Numbers
 
-### The network part, PC (bench `tools/fastbench`, real Electron, commit `bad17159`)
+### The network part, PC (bench `tools/fastbench`, real Electron, commit `47ad066b`)
 
 A stand-in for the service behind a network of 190 ms there and back, like his. He is quiet for 8 s between questions. The stand-in's own time is **made up**: 300 ms, and 1 ms for every 10 tokens it reads. Milliseconds to
 the first word:
 
 | question | before | only the line kept ready | only less sent | now |
 |---|---|---|---|---|
-| "What's the capital of Peru?" | 1827 | 1447 | 1345 | **965** |
-| "Any new mail from Tunde?" | 1825 | 1446 | 1456 | **1077** |
-| "How are my trades doing?" (no account set up) | 1824 | 1446 | 1344 | **965** |
-| "Sort that thing out for me" (in doubt: everything goes) | 1825 | 1446 | 1838 | **1459** |
+| "What's the capital of Peru?" | 1828 | 1446 | 1382 | **1002** |
+| "Any new mail from Tunde?" | 1825 | 1446 | 1493 | **1114** |
+| "How are my trades doing?" (no account set up) | 1824 | 1445 | 1380 | **1002** |
+| "Sort that thing out for me" (in doubt: everything goes) | 1824 | 1445 | 1883 | **1503** |
 
 - **The line: 0.38 s** in the bench. That part is the network's and real; from his laptop it was 0.39 to 0.58 s.
-- **Less sent: 0.37 to 0.48 s** in the bench, all of it from the made-up reading speed. If NVIDIA reads 50 tokens a millisecond, it is a tenth of a second.
-- **Slower:** "in doubt" sends 1 KB more than before (the marks and `About the block…`): 13 ms here. A wrong leave-out costs one whole round: about a second.
-- A line opened ahead is the one the question uses: 964 ms against 1346, one line for both.
+- **Less sent: 0.33 to 0.45 s** in the bench, all of it from the made-up reading speed. If NVIDIA reads 50 tokens a millisecond, it is a tenth of a second.
+- **Slower:** "in doubt" sends 560 tokens more than before (the marks, `About the block…`, and the rules that FAST-R1 put back into the instructions): 59 ms here, and the kept line more than makes up for it. Those rules cost every other question about 0.04 s in this bench; they stay. A wrong leave-out costs one whole round: about a second.
+- A line opened ahead is the one the question uses: 1001 ms against 1382, one line for both.
+- A line that the service dropped, or that was let go after sleep: 1381 and 1382 ms, answered once, one new line.
 
 What is sent, in tokens of Nemotron 3 Ultra (its own tokenizer), with 8 reminders, 15 memories and 12 earlier exchanges:
 
 | question | | tools | instructions | tool list | history | his words and the facts | all |
 |---|---|---|---|---|---|---|---|
-| any, before | | 47 | 3467 (facts among them) | 6667 | 498 | 7 | **10,639** |
-| plain | now | 10 | 1570 | 1618 | 498 | 1557 | **5,243** |
-| mail | now | 20 | 1570 | 2943 | 498 | 1557 | **6,568** |
-| in doubt | now | 47 | 2065 | 6667 | 498 | 1556 | **10,786** |
+| any, before | | 47 | 3479 (facts among them) | 6667 | 498 | 7 | **10,651** |
+| plain | now | 10 | 2041 | 1618 | 498 | 1442 | **5,599** |
+| mail | now | 20 | 2041 | 2943 | 498 | 1442 | **6,924** |
+| in doubt | now | 47 | 2536 | 6737 | 498 | 1441 | **11,212** |
 
 ### The phone (emulator, Android 13 and 14, commit `06637b0a`)
 

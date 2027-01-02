@@ -94,6 +94,10 @@ object Updates {
 
     fun briefLines(cl: List<Entry>, s: State): List<String> = com.anjy.atlas.RustCore.rule("updates.brief",
         com.anjy.atlas.RustCore.args("changelog" to entriesJson(cl), "s" to stateJson(s), "now" to s.now), { com.anjy.atlas.RustCore.strings(JSONArray(it)) }) { briefLinesKt(cl, s) }
+    /** The same in two parts, each with its own room, so that much news doesn't push out the other device's version or a waiting update: what is so, for the brief ... */
+    fun facts(s: State): List<String> = briefLines(emptyList(), s)
+    /** ... and what came new, for the instructions: some of it says what counts as his yes, and that is no mere fact (FAST-R1). Empty after a few days. */
+    fun abilities(cl: List<Entry>, s: State): List<String> = briefLines(cl, State(s.version, s.versionCode, s.device, s.from, s.updatedAt, s.now, emptyList(), null)).filter { it.startsWith("  ") }.map { it.trim() }
     internal fun briefLinesKt(cl: List<Entry>, s: State): List<String> {
         val out = mutableListOf<String>()
         if (s.updatedAt > 0 && s.now - s.updatedAt < RECENT_DAYS * DAY) {

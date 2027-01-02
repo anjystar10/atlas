@@ -101,6 +101,12 @@ function briefLines(cl, s) {
   return text ? text.split('\n') : [];
 }
 
+/**
+ * The same in two parts, each with its own room, so that much news doesn't push out the other device's version or a waiting update: [facts] for the brief, and what
+ * came new for the instructions ([abilities]): some of it says what counts as his yes, and that is no mere fact (FAST-R1).
+ */
+export const split = (cl, s) => ({ facts: briefLinesR([], s), abilities: briefLinesR(cl, { ...s, others: [], latest: null }).filter((l) => l.startsWith('  ')).map((l) => l.trim()) });
+
 /** The whole story for "what's new" / "what can you do now": newest first, at most [max] versions. */
 export function aboutText(cl, s, max = 4) {
   const lines = [identityLine(s.version, s.device)];

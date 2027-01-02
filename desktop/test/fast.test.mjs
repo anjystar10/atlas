@@ -32,6 +32,7 @@ test('whatever is sent, honesty, accuracy, his OK and whose words count are in i
   for (const q of ["What's the capital of Peru?", 'do the thing', 'send an email to Tunde', 'buy one NQ']) {
     const { bodies } = await ask(q), whole = JSON.stringify(bodies[0]);
     for (const m of MUST) assert.ok(sys(bodies[0]).includes(m), `${q}: ${m}`);
+    for (const r of [...all.rules.always, ...all.rules.pc]) if (RUST || !/lasting wishes|never a yes/.test(r)) assert.ok(sys(bodies[0]).includes(r), `${q}: ${r}`);   // (nothing waits: the small requests too. FAST-R1)
     assert.ok(bodies[0].tools.some((t) => t.function.name === 'answer_approval')); assert.ok(whole.includes('Now: '));
     assert.ok(mine(bodies[0]).endsWith(q), 'his own words, as he wrote them, at the end');
   }
@@ -89,12 +90,12 @@ const RULE = new RegExp(all.rules.never_in_data, 'i');
 test('no rule stands in the data block, whatever is going on; each one is in the instructions of every request', { skip: !RUST }, async () => {
   const mail = await load('mail'), updates = await load('updates'), around = await load('around'), was = { ...aware.src }, account = mail.state.account;
   const cl = updates.parseChangelog(fs.readFileSync(new URL('../../CHANGELOG.json', import.meta.url), 'utf8')), v = cl[0].version, before = cl[2].version;
-  const lines = updates.briefLines(cl, { version: v, versionCode: 1, device: 'the PC', from: before, updatedAt: 1000, now: 2000, others: [{ platform: 'android', name: 'OPPO', app: '0.1.0' }], latest: { version: '99.0.0', versionCode: 999999 } });
+  const { facts: lines, abilities } = updates.split(cl, { version: v, versionCode: 1, device: 'the PC', from: before, updatedAt: 1000, now: 2000, others: [{ platform: 'android', name: 'OPPO', app: '0.1.0' }], latest: { version: '99.0.0', versionCode: 999999 } });
   const S = { RUNNING: 'running', AWAITING_APPROVAL: 'waiting', DONE: 'done' }, jobs = [{ id: 'aaaa1111', goal: 'Compare laptops', state: 'running', updatedAt: Date.now(), plan: [] }, { id: 'bbbb2222', goal: 'Socks', state: 'waiting', approval: { what: 'Click Order', detail: 'x' }, updatedAt: Date.now(), plan: [] }, { id: 'cccc3333', goal: 'Flights', state: 'done', report: 'Cheap', updatedAt: Date.now(), plan: [] }];
   try {
     aware.use({ S, final: new Set(['done']), bots: { visible: () => jobs, helpers: () => [], job: () => null }, seen: { get: () => [], set() {} }, link: { linked: () => true, phone: () => ({ name: 'Reno', online: true }), outgoing: () => [], ago: () => 'just now' },
       autonomy: { level: () => 'balanced', grants: () => [{ kind: 'x' }] }, services: () => ({ ready: ['Gemini'], dontSwitch: true }), conn: () => ({ servers: [{ name: 'notes', status: 'connected', tools: [1] }], apis: [{ name: 'weather' }] }), threads: () => ['Scout: done'],
-      self: { identity: () => '', aroundLines: async () => around.section({ time: 'Wed 02:30', zone: 'Africa/Lagos', battery: 9, charging: false, network: 'wifi' }, { botsRunning: 1, tradingRunning: true }, []).lines, briefLines: () => lines.filter((l) => !l.startsWith('  ')), abilities: () => lines.filter((l) => l.startsWith('  ')).map((l) => l.trim()) } });
+      self: { identity: () => '', aroundLines: async () => around.section({ time: 'Wed 02:30', zone: 'Africa/Lagos', battery: 9, charging: false, network: 'wifi' }, { botsRunning: 1, tradingRunning: true }, []).lines, briefLines: () => lines, abilities: () => abilities } });
     const trade = await load('trade'); await trade.refresh();
     for (const a of [null, { email: 'k@example.com', providerName: 'Outlook', webmail: 'https://outlook.example' }, { email: 'k@example.com' }]) for (const q of ["What's the capital of Peru?", 'do the thing']) {
       sim.fresh(); fast.forget(); mail.state.account = a; mail.state.unread = 2; aware.addAsk('Send it to Bob', async () => ({ out: '' }), 'Dear Bob');
@@ -102,7 +103,7 @@ test('no rule stands in the data block, whatever is going on; each one is in the
       for (const part of ['Waiting for the user', 'Around you', 'Autonomy: balanced', 'Email: ', 'Trading (STOPPED', 'This Atlas', 'Update available', 'Bots working', 'Your phone', 'Where you', 'Saved memories']) assert.ok(block.includes(part), `${part} is in the block`);
       for (const l of block.split('\n')) assert.doesNotMatch(l, RULE, `a rule in the data: ${l}`);
       for (const r of [...all.rules.always, ...all.rules.pc]) assert.ok(sys(bodies[0]).includes(r), `${q}: ${r}`);
-      assert.match(sys(bodies[0]), /New in you since the last update/); await settle();
+      assert.match(sys(bodies[0]), /New in you since the last update/); for (const x of aware.listAsks()) await aware.run({ name: 'answer_approval', args: { ref: x.ref, yes: false } });   // (the bot goes on waiting)
     }
   } finally { for (const k of Object.keys(aware.src)) delete aware.src[k]; Object.assign(aware.src, was); mail.state.account = account; }
   assert.match(fs.readFileSync(new URL('../renderer/hud.js', import.meta.url), 'utf8'), /brief: \(\) => \(isOn\(\) \? 'The PC is in HUD mode\.' : null\)/);
