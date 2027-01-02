@@ -355,7 +355,7 @@ function createFlow(d, { clock = () => Number(process.hrtime.bigint() / 1_000_00
 // ------------------------------------------------------------------ in the app (main.js)
 
 /** What the AI, bots, connections and the phone act through: refused while an erase is under way. The word is the shape each answers in. */
-const HANDS = new Set(['pc:run', 'bot:browser', 'bot:files', 'projects:run', 'conn', 'mail', 'trade:run', 'self:install', 'file:load', 'attach:take', 'device:start-ollama', 'voice:install', 'hear:install', 'hear:start']);
+const HANDS = new Set(['pc:run', 'screen', 'bot:browser', 'bot:files', 'projects:run', 'conn', 'mail', 'trade:run', 'self:install', 'file:load', 'attach:take', 'device:start-ollama', 'voice:install', 'hear:install', 'hear:start']);
 const BUSY = 'Atlas is about to be erased, so it does nothing else now.';
 let remoteAt = -Infinity, flow = null;
 

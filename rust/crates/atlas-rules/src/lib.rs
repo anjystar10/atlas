@@ -72,6 +72,7 @@ pub mod page;
 pub mod plain;
 pub mod projects;
 pub mod schedule;
+pub mod screen;
 pub mod settings;
 pub mod sync;
 pub mod templates;

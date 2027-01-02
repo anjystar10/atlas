@@ -9,11 +9,12 @@ const os = require('os');
 const zlib = require('zlib');
 const guard = require('./pcguard');
 const own = require('./ownfolder');
+const R = require('./rules');
 
 const WIN = process.platform === 'win32';
 /** Atlas itself, whose windows its own clicks and typing never reach (pcguard.js). All its windows belong to this process. */
 const OWN = { pid: process.pid, exe: process.execPath };
-let lastShot = null;   // size of the last screenshot, to turn its coordinates into real screen pixels
+let lastShot = null;   // the last screenshot: its size, and the display it shows in real pixels, to turn its coordinates into places there
 
 /** Runs a PowerShell script (passed encoded, so quotes in it can't break anything). */
 function ps(script, timeoutMs = 60000, onLine = null, cwd = undefined) {
@@ -55,7 +56,7 @@ const OPEN_MS = 120;   // how long Atlas's windows are fully open between two pi
 /**
  * Sends one of pcguard.js's scripts' clicks or keys, a short piece at a time, with Atlas's own windows shielded from
  * just before each piece until it has drained (inputshield.js). null when all of it was sent, else the error.
- * No shield, no input.
+ * No shield, no input. [e.before] (screentask.js) is asked right before each piece and may say why it must not go; [e.after] hears that it went.
  */
 async function send(e, script, limitMs) {
   if (!e || !e.shield) return 'Atlas can\'t shield its own windows right now, so nothing was sent.';
@@ -67,16 +68,17 @@ async function send(e, script, limitMs) {
       const more = line.startsWith(guard.MORE);
       if (more) sent = Number(line.split(' ').pop()) || sent; else if (line !== guard.READY) return;
       try {
-        if (more) { open(); await e.shield.whenDown(); await new Promise((r2) => setTimeout(r2, OPEN_MS)); }
+        if (more) { if (e.after) e.after(); open(); await e.shield.whenDown(); await new Promise((r2) => setTimeout(r2, OPEN_MS)); }
         if (stops !== mine) why = `The user pressed Stop. ${sent ? `It stopped after ${sent} keys (the rest was not sent).` : 'Nothing was sent.'}`;
         else if (Date.now() > end - 8000) why = `It took too long, so it stopped after ${sent} keys (the rest was not sent). Look at the screen before going on.`;
         if (why || over) return say('stop');
         const down = await e.shield.up();
-        if (over) down(); else { release = down; say('go'); }
+        why = (!over && e.before && e.before()) || null;
+        if (over || why) { down(); if (why) say('stop'); } else { release = down; say('go'); }
       } catch (err) { why = `Atlas couldn't shield its own windows (${err.message}), so ${sent ? `it stopped after ${sent} keys` : 'nothing was sent'}.`; say('stop'); }
     });
     return why || guard.refusal(r);
-  } finally { over = true; open(); }
+  } finally { over = true; if (e.after) e.after(); open(); }
 }
 // a PowerShell single-quoted string (nothing inside it runs); PowerShell also ends these at the curly quotes ‘ ’ ‚ ‛
 const q = (s) => "'" + String(s).replace(/['\u2018\u2019\u201A\u201B]/g, "''") + "'";
@@ -204,6 +206,43 @@ function ownRefusal(name, a) {
   }
 }
 
+/** Every display, in real pixels: a second one can have another scale, and can begin left of or above the main one. */
+function displays(screen) {
+  const main = screen.getPrimaryDisplay(), all = screen.getAllDisplays ? screen.getAllDisplays() : [main];
+  return (all.length ? all : [main]).map((d) => {
+    const b = d.bounds || { x: 0, y: 0, ...d.size }, f = d.scaleFactor;
+    const r = screen.dipToScreenRect ? screen.dipToScreenRect(null, b) : { x: b.x * f, y: b.y * f, width: b.width * f, height: b.height * f };
+    return { id: d.id, main: d.id === main.id, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+  });
+}
+/** How bright each tile of 16 by 16 of the picture is: two of these say if anything changed (screen.rs, changed). */
+function tiles(img, w, h) {
+  const px = img.toBitmap(), columns = Math.ceil(w / 16), sum = new Float64Array(columns * Math.ceil(h / 16)), n = new Uint32Array(sum.length);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0, row = (y >> 4) * columns; x < w; x++, i += 4) { const t = row + (x >> 4); sum[t] += px[i] + 2 * px[i + 1] + px[i + 2]; n[t]++; }
+  return { columns, of: Array.from(sum, (v, i) => Math.round(v / (4 * n[i]))) };
+}
+/** A picture of one display. [a.screen]: which, counted from the left; [e.front]: the middle of the window in front; neither: the main one. [e.compare]: with its tiles. */
+async function look(a, e) {
+  const all = displays(e.screen), ask = a.screen == null || a.screen === '' ? null : num(a.screen, -1);
+  const p = R.rule('screen.pick', () => ({ screens: all.map(({ x, y, w, h, main }) => ({ x, y, w, h, main })), ask, front: e.front || null }), () => ({ at: Math.max(0, all.findIndex((d) => d.main)), say: '' }));
+  if (p.error) return { error: p.error };
+  const d = all[p.at], s = Math.min(1, 1600 / d.w);
+  const src = await e.desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.w * s), height: Math.round(d.h * s) } });
+  // the display that was meant, by its id: with several they can come in any order, and another one's picture would send the clicks astray
+  const one = src.find((x) => String(x.display_id) === String(d.id)) || (all.length === 1 ? src[0] : null);
+  if (!one) return { error: 'Couldn\'t capture the screen.' };
+  const img = one.thumbnail, sz = img.getSize();
+  lastShot = { w: sz.width, h: sz.height, display: { x: d.x, y: d.y, w: d.w, h: d.h } };
+  const what = p.say ? `Here is ${p.say}` : 'Here is the screen';
+  return { out: `${what} (${sz.width}×${sz.height}). Give clicks in these coordinates.`, image: { mime: 'image/jpeg', base64: img.toJPEG(80).toString('base64') }, step: 'Looked at the screen',
+    ...(e.compare ? { shot: { ...lastShot, id: d.id }, tiles: tiles(img, sz.width, sz.height) } : {}) };
+}
+/** Where (x, y) of the last picture is, in real pixels; null outside it. */
+function placeOf(x, y) {
+  const s = lastShot, d = s.display; if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return R.rule('screen.point', () => ({ x, y, shot: { w: s.w, h: s.h }, display: d }), () => (x < 0 || y < 0 || x > s.w || y > s.h ? null : { x: d.x + Math.min(d.w - 1, Math.round(x * d.w / s.w)), y: d.y + Math.min(d.h - 1, Math.round(y * d.h / s.h)) }));
+}
+
 async function run(name, a, e) {
   const no = ownRefusal(name, a); if (no) return { error: no };
   switch (name) {
@@ -248,24 +287,12 @@ else { try { Start-Process ${q(n)} -ErrorAction Stop; "Opened " + ${q(n)} } catc
       if (out.length > 8000) out = out.slice(0, 8000) + '\n…(cut)';
       return { out: `Exit code ${r.code}.\n${out || '(no output)'}`, step: 'Ran a command' };
     }
-    case 'look_at_screen': {
-      const d = e.screen.getPrimaryDisplay();
-      const real = { w: Math.round(d.size.width * d.scaleFactor), h: Math.round(d.size.height * d.scaleFactor) };
-      const s = Math.min(1, 1600 / real.w);
-      const shotW = Math.round(real.w * s), shotH = Math.round(real.h * s);
-      const src = await e.desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: shotW, height: shotH } });
-      if (!src.length) return { error: 'Couldn\'t capture the screen.' };
-      // the primary screen (clicks are placed on it); with a second monitor it isn't always listed first
-      const img = (src.find((x) => String(x.display_id) === String(d.id)) || src[0]).thumbnail;
-      const sz = img.getSize();
-      lastShot = { w: sz.width, h: sz.height, realW: real.w, realH: real.h };
-      return { out: `Here is the screen (${sz.width}×${sz.height}). Give clicks in these coordinates.`, image: { mime: 'image/jpeg', base64: img.toJPEG(80).toString('base64') }, step: 'Looked at the screen' };
-    }
+    case 'look_at_screen': return look(a, e);
     case 'click': {
       if (!lastShot) return { error: 'Look at the screen first (look_at_screen).' };
-      const ax = num(a.x, NaN), ay = num(a.y, NaN);
-      if (!Number.isFinite(ax) || !Number.isFinite(ay) || ax < 0 || ay < 0 || ax > lastShot.w || ay > lastShot.h) return { error: `Give x and y inside the screenshot (0-${lastShot.w}, 0-${lastShot.h}).` };
-      const x = Math.round(ax * lastShot.realW / lastShot.w), y = Math.round(ay * lastShot.realH / lastShot.h);
+      const at = placeOf(num(a.x, NaN), num(a.y, NaN));
+      if (!at) return { error: `Give x and y inside the screenshot (0-${lastShot.w}, 0-${lastShot.h}).` };
+      const { x, y } = at;
       const no = await send(e, guard.click(OWN, x, y, { right: a.button === 'right', double: !!a.double }), 10000);
       return no ? { error: no } : { out: `Clicked at ${a.x},${a.y}. Look at the screen again to see what happened.`, step: 'Clicked' };
     }
@@ -302,4 +329,4 @@ function runsSomething(p) {
   return RUNS.has(path.extname(s).slice(1).toLowerCase());
 }
 
-module.exports = { run, ownRefusal, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };
+module.exports = { run, displays, placeOf: (x, y) => (lastShot ? placeOf(num(x, NaN), num(y, NaN)) : null), ownRefusal, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };

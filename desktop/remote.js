@@ -131,13 +131,23 @@ async function input(plan) {
 
 // ------------------------------------------------------------------ the banner
 
-let banner = null;
-/** Shows (or hides) the always-on-top strip "Your phone is controlling this PC — Stop". [onStop] runs if Stop is clicked. */
-function showBanner(BrowserWindow, screen, text, onStop) {
-  if (!text) { if (banner) { const b = banner; banner = null; b.removeAllListeners('closed'); b.destroy(); } return; }
-  if (banner) { banner.webContents.executeJavaScript(`document.getElementById('t').textContent = ${JSON.stringify(text)}`).catch(() => {}); return; }
-  const wa = screen.getPrimaryDisplay().workArea, W = 470, H = 46;
-  banner = new BrowserWindow({ width: W, height: H, x: Math.round(wa.x + (wa.width - W) / 2), y: wa.y + 8, frame: false, resizable: false, movable: true,
+const banners = { phone: null, task: null };
+const W = 470, H = 46;
+/** Where it stands: at the top of the main display, a task's below the phone's when both are there; [low]: at the bottom instead. */
+function bannerAt(screen, which, low = false) {
+  const wa = screen.getPrimaryDisplay().workArea, more = which === 'task' && banners.phone ? H + 4 : 0;
+  return { x: Math.round(wa.x + (wa.width - W) / 2), y: low ? wa.y + wa.height - H - 8 - more : wa.y + 8 + more };
+}
+const bannerWindow = (which) => banners[which];
+/** Out of the way of a click meant for what lies under it. */
+function moveBanner(screen, which, low) { const b = banners[which]; if (b && !b.isDestroyed()) { const p = bannerAt(screen, which, low); b.setPosition(p.x, p.y); } }
+/** Shows (or hides) the always-on-top strip "Your phone is controlling this PC — Stop". [onStop] runs if Stop is clicked. [which]: 'task' is the same strip for what Atlas does on the screen himself (screentask.js). */
+function showBanner(BrowserWindow, screen, text, onStop, which = 'phone') {
+  const old = banners[which];
+  if (!text) { if (old) { banners[which] = null; old.removeAllListeners('closed'); old.destroy(); } return; }
+  const write = (b) => b.webContents.executeJavaScript(`document.getElementById('t').textContent = ${JSON.stringify(b.says)}`).catch(() => {});
+  if (old) { old.says = text; write(old); return; }
+  const banner = banners[which] = new BrowserWindow({ width: W, height: H, ...bannerAt(screen, which), frame: false, resizable: false, movable: true,
     alwaysOnTop: true, skipTaskbar: true, focusable: true, transparent: true, hasShadow: false, show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   banner.setAlwaysOnTop(true, 'screen-saver');
@@ -148,8 +158,9 @@ function showBanner(BrowserWindow, screen, text, onStop) {
 #t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button{-webkit-app-region:no-drag;border:0;border-radius:15px;height:28px;padding:0 16px;background:#F2B866;color:#1a1030;font:700 13px Segoe UI,system-ui,sans-serif;cursor:pointer}</style></head>
 <body><div class="b"><span class="d"></span><span id="t"></span><button onclick="window.close()">Stop</button></div><script>document.getElementById('t').textContent=${JSON.stringify(text)}</script></body></html>`;
   banner.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-  banner.once('ready-to-show', () => banner && banner.showInactive());
-  banner.on('closed', () => { banner = null; try { onStop(); } catch {} });
+  banner.says = text; banner.webContents.on('did-finish-load', () => { if (banner.says !== text) write(banner); });   // (it changed while it was opening)
+  banner.once('ready-to-show', () => { if (banners[which] === banner) banner.showInactive(); });
+  banner.on('closed', () => { if (banners[which] === banner) banners[which] = null; try { onStop(); } catch {} });
 }
 
-module.exports = { frame, input, stopInput, showBanner };
+module.exports = { frame, input, stopInput, showBanner, bannerWindow, moveBanner };

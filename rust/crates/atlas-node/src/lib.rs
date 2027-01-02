@@ -8,10 +8,16 @@
 //! The Node-API functions live in the program that loads this file (`Atlas.exe`), so they are looked up there at the
 //! start, by name. Nothing is linked against Node, and no Node headers or extra crates are needed to build it.
 //!
+//! A second function, `windows(what, argsJson)`, is for the app's main process alone: other apps' windows, and whether King Anjy took the
+//! mouse ([`windows`], R48). The page never gets it (`desktop/rules.js`, `page`).
+//!
 //! It holds no state, opens no file and no connection. A panic inside a rule is caught and becomes an ordinary JavaScript
 //! error, so the app falls back instead of closing.
 
 #![allow(unsafe_code)] // the C boundary to Node; everything behind it is safe Rust
+
+#[cfg(windows)]
+mod windows;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::null_mut;
@@ -105,13 +111,37 @@ fn string(api: &Api, env: Handle, value: Handle) -> Option<String> {
 
 /// `call(rule, argsJson)`: the rule's answer as JSON; a JavaScript error when there is none.
 unsafe extern "C" fn call(env: Handle, info: Handle) -> Handle {
+    // SAFETY: Node's own handles, passed on.
+    unsafe { answer(env, info, atlas_rules::dispatch::call_json) }
+}
+
+/// `windows(what, argsJson)`: see [`windows::call`].
+#[cfg(windows)]
+unsafe extern "C" fn windows(env: Handle, info: Handle) -> Handle {
+    let ask = |what: &str, json: &str| {
+        let args = serde_json::from_str(json).map_err(|e| format!("{what}: the arguments aren't JSON: {e}"))?;
+        windows::call(what, &args).map(|v| v.to_string())
+    };
+    // SAFETY: Node's own handles, passed on.
+    unsafe { answer(env, info, ask) }
+}
+
+/// Asks `ask` with the call's two strings and gives its answer to JavaScript.
+///
+/// # Safety
+/// Only with the handles Node gave for this very call.
+unsafe fn answer(
+    env: Handle,
+    info: Handle,
+    ask: impl Fn(&str, &str) -> Result<String, String> + std::panic::RefUnwindSafe,
+) -> Handle {
     let Some(api) = api() else { return null_mut() };
     let mut args: [Handle; 2] = [null_mut(); 2];
     let mut count = args.len();
     // SAFETY: room for two arguments, and Node is told so; missing ones come back as `undefined`, which is no string.
     unsafe { (api.get_cb_info)(env, info, &raw mut count, args.as_mut_ptr(), null_mut(), null_mut()) };
     let answer = match (string(api, env, args[0]), string(api, env, args[1])) {
-        (Some(rule), Some(json)) => std::panic::catch_unwind(|| atlas_rules::dispatch::call_json(&rule, &json))
+        (Some(rule), Some(json)) => std::panic::catch_unwind(|| ask(&rule, &json))
             .unwrap_or_else(|_| Err(format!("{rule}: the rule hit a bug"))),
         _ => Err("call(rule, argsJson) takes two strings".to_owned()),
     };
@@ -128,20 +158,26 @@ unsafe extern "C" fn call(env: Handle, info: Handle) -> Handle {
     out
 }
 
-/// Node calls this once when it loads the file: it puts `call` on what `require` returns.
+/// Node calls this once when it loads the file: it puts `call` (and on Windows `windows`) on what `require` returns.
 ///
 /// # Safety
 /// Only for Node, with its own handles.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn napi_register_module_v1(env: Handle, exports: Handle) -> Handle {
     if let Some(api) = api() {
-        let (name, mut function) = (c"call", null_mut());
-        // SAFETY: Node's own handles, and a name that ends with a zero and lives for ever.
-        unsafe {
-            if (api.create_function)(env, name.as_ptr(), 4, call, null_mut(), &raw mut function) == 0 {
-                (api.set_named_property)(env, exports, name.as_ptr(), function);
+        let add = |name: &'static CStr, f: Callback| {
+            let mut function = null_mut();
+            // SAFETY: Node's own handles, and a name that ends with a zero and lives for ever.
+            unsafe {
+                if (api.create_function)(env, name.as_ptr(), name.count_bytes(), f, null_mut(), &raw mut function) == 0
+                {
+                    (api.set_named_property)(env, exports, name.as_ptr(), function);
+                }
             }
-        }
+        };
+        add(c"call", call);
+        #[cfg(windows)]
+        add(c"windows", windows);
     }
     exports
 }

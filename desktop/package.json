@@ -62,6 +62,7 @@
       "pcguard.js",
       "inputshield.js",
       "realhand.js",
+      "screentask.js",
       "hand/build/atlas_hand.node",
       "ownfolder.js",
       "erase.js",

@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
   pc: (name, args) => ipcRenderer.invoke('pc:run', name, args),
   pcStop: () => ipcRenderer.send('pc:stop'),
+  screen: (op, a) => ipcRenderer.invoke('screen', op, a),   // a task on the screen (screentask.js)
   // >>> bot browser
   botBrowser: {
     run: (jobId, title, name, args) => ipcRenderer.invoke('bot:browser', jobId, title, name, args),
@@ -166,7 +167,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   conn: (op, ...args) => ipcRenderer.invoke('conn', op, ...args),
   // <<< connections
   on: (channel, fn) => {
-    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'voices-changed', 'hear-local', 'window-shown'];
+    const ok = ['notification-click', 'orb-clicked', 'orb-state', 'connections-changed', 'remote-stop', 'trading-changed', 'voice-local', 'voices-changed', 'hear-local', 'window-shown', 'screen-stop'];
     if (!ok.includes(channel)) return;
     ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   }

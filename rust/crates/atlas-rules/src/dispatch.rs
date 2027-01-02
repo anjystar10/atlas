@@ -12,8 +12,8 @@ use crate::approvals::guess_category;
 use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
-    around, attach, bot_files, bots, browser, home, kept, link, mail, mind, plain, projects, schedule, settings, sync,
-    templates, threads, trade, triggers, uishape, updates, yes,
+    around, attach, bot_files, bots, browser, home, kept, link, mail, mind, plain, projects, schedule, screen,
+    settings, sync, templates, threads, trade, triggers, uishape, updates, yes,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -415,6 +415,124 @@ fn seen_json(x: &Value) -> Value {
     json!({ "seen": { "id": s.id, "w": s.w, "h": s.h, "strips": strips }, "missing": missing, "all": missing.is_empty() })
 }
 
+/// Working on the PC's screen (screen.rs). A fact that is missing or no number is an error, and then the app does nothing.
+fn screen_json(rule: &str, x: &Value) -> Result<Value, String> {
+    let num = |v: &Value, k: &str| v[k].as_f64().ok_or_else(|| format!("{rule}: {k} is no number"));
+    let whole = |v: &Value, k: &str| num(v, k).map(|n| n.round() as i64);
+    let yes = |k: &str| x[k].as_bool().ok_or_else(|| format!("{rule}: {k} isn't said"));
+    let rect = |v: &Value| -> Result<screen::Rect, String> {
+        Ok(screen::Rect { x: whole(v, "x")?, y: whole(v, "y")?, w: whole(v, "w")?, h: whole(v, "h")? })
+    };
+    let place = |r: screen::Rect| json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h });
+    // what Windows didn't say about a window counts against it
+    let window = |v: &Value| screen::Window {
+        own: v["own"] != false,
+        higher: v["higher"] != false,
+        exe: text(v, "exe"),
+        class: text(v, "class"),
+        title: text(v, "title"),
+    };
+    let windows = || -> Result<Vec<(i64, screen::Window)>, String> {
+        x["windows"].as_array().into_iter().flatten().map(|w| Ok((whole(w, "id")?, window(w)))).collect()
+    };
+    let numbers =
+        |k: &str| -> Vec<i64> { x[k].as_array().into_iter().flatten().map(|v| v.as_i64().unwrap_or(0)).collect() };
+    Ok(match rule {
+        "screen.aside" => {
+            let b = screen::Before {
+                away: yes("away")?,
+                full: yes("full")?,
+                pinned: yes("pinned")?,
+                focused: yes("focused")?,
+                draft: yes("draft")?,
+                typed_ago: x["typedAgo"].as_f64(),
+                waited: num(x, "waited")?,
+            };
+            let (what, say) = match screen::aside(&b) {
+                screen::Aside::Nothing => ("nothing", ""),
+                screen::Aside::Minimise => ("minimise", ""),
+                screen::Aside::Hide => ("hide", ""),
+                screen::Aside::Wait(say) => ("wait", say),
+                screen::Aside::GiveUp(say) => ("giveUp", say),
+            };
+            json!({ "do": what, "say": say })
+        }
+        "screen.back" => {
+            let why = match x["why"].as_str() {
+                Some("ask") => screen::Why::Ask,
+                Some("called") => screen::Why::Called,
+                _ => screen::Why::Over,
+            };
+            let b = screen::back(
+                why,
+                yes("wasAway")?,
+                yes("sentAway")?,
+                yes("worked")?,
+                yes("hadKeyboard")?,
+                yes("hisHand")?,
+            );
+            json!({ "show": b.show, "focus": b.focus })
+        }
+        "screen.hand" => {
+            let at = |k: &str| -> Result<screen::Input, String> {
+                let v = &x[k];
+                Ok(screen::Input { tick: whole(v, "tick")?, x: whole(v, "x")?, y: whole(v, "y")? })
+            };
+            json!(screen::hand(at("base")?, at("before")?, at("now")?, yes("sending")?))
+        }
+        "screen.look" => {
+            let skip = x["skip"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| Ok(screen::Patch { x: num(p, "x")?, y: num(p, "y")?, w: num(p, "w")?, h: num(p, "h")? }))
+                .collect::<Result<Vec<_>, String>>()?;
+            let columns = x["columns"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+            let changed = screen::changed(&numbers("before"), &numbers("after"), columns, &skip);
+            let tries = screen::tried(whole(x, "tries")?, changed, &text(x, "tool"), &text(x, "keys"));
+            json!({ "changed": changed, "tries": tries, "stop": tries >= screen::TRIES })
+        }
+        "screen.pick" => {
+            let screens = x["screens"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| Ok((rect(s)?, s["main"] == true)))
+                .collect::<Result<Vec<_>, String>>()?;
+            let front = match &x["front"] {
+                Value::Null => None,
+                f => Some((whole(f, "x")?, whole(f, "y")?)),
+            };
+            let ask = match &x["ask"] {
+                Value::Null => None,
+                _ => Some(whole(x, "ask")?),
+            };
+            match screen::pick(&screens, ask, front) {
+                Ok(p) => json!({ "at": p.at, "say": p.say }),
+                Err(e) => json!({ "error": e }),
+            }
+        }
+        "screen.point" => {
+            let shot = &x["shot"];
+            let p = screen::point(num(x, "x")?, num(x, "y")?, num(shot, "w")?, num(shot, "h")?, rect(&x["display"])?);
+            json!(p.map(|(x, y)| json!({ "x": x, "y": y })))
+        }
+        "screen.half" => json!(screen::half(&text(x, "side"), rect(&x["free"])?).map(place)),
+        "screen.may" => {
+            let (may, why) = match screen::may(&text(x, "action"), &window(&x["window"])) {
+                screen::May::Yes => ("yes", ""),
+                screen::May::Ask => ("ask", ""),
+                screen::May::No(why) => ("no", why),
+            };
+            json!({ "may": may, "why": why })
+        }
+        "screen.list" => json!(screen::listed(&windows()?)),
+        "screen.find" => json!(screen::find(&text(x, "what"), &windows()?)),
+        "screen.app" => json!({ "app": screen::app(&text(x, "exe")), "name": screen::name(&text(x, "title")) }),
+        other => return Err(format!("no rule {other:?} in this version of the core")),
+    })
+}
+
 /// Home's list. A job: `{id, parent, who, goal, state, what, token, question, updatedAt}` (`what` and `token` of its waiting
 /// request, if it has one); a task: `{id, title, startAt}`. The note of a reminder is its time in milliseconds: the app puts
 /// it in words.
@@ -631,6 +749,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
         }
         "yes.seen" => seen_json(x),
         // ---------------------------------------------------------------- copies kept before something is replaced (kept.rs)
+        rule if rule.starts_with("screen.") => screen_json(rule, x)?,
         "kept.time" => json!(kept::time(strs(&x["names"]), int(x, "now"))),
         // ---------------------------------------------------------------- Home and the Mind (the PC)
         "home.items" => home_items(x),

@@ -551,6 +551,8 @@ name = "atlas-node"
 version = "0.0.1"
 dependencies = [
  "atlas-rules",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@ const pc = require('./pc');
 const { HOTKEY } = require('./pcguard');
 const { createShield, guardDialogs } = require('./inputshield');
 const realhand = require('./realhand');
+const screentask = require('./screentask');
 
 const DATA = () => app.getPath('userData');
 const file = (name) => path.join(DATA(), name);
@@ -100,6 +101,8 @@ function createMain() {
   let was = null; const shown = () => { if (!win || win.isDestroyed()) return; const on = onScreen(); if (on !== was) win.webContents.send('window-shown', was = on); };
   // a full-screen window comes back from minimised with enter-full-screen, not restore; one event too many does no harm
   for (const ev of ['show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize', 'focus']) win.on(ev, shown);
+  for (const ev of ['show', 'restore']) win.on(ev, () => screenTask.shown());
+  win.webContents.on('render-process-gone', () => { screenTask.stop().catch(() => {}); });
   // closing hides to the tray; Quit (tray menu) really quits
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
@@ -340,6 +343,29 @@ ipcMain.handle('pc:run', async (e, name, args) => {
   try { return await pc.run(name, args, { desktopCapturer, screen, shell, shield }); }
   catch (err) { return { error: err.message || String(err) }; }
 });
+
+// >>> a task on the screen (screentask.js, R48): Atlas's window steps aside, the strip with Stop stays, and it comes back to ask or when it's done
+const strip = { show: (text) => remote.showBanner(BrowserWindow, screen, text, () => { screenTask.stop().catch(() => {}); if (win && !win.isDestroyed()) win.webContents.send('screen-stop'); }, 'task'),
+  hide: () => remote.showBanner(BrowserWindow, screen, '', null, 'task'), window: () => remote.bannerWindow('task'), dodge: (low) => remote.moveBanner(screen, 'task', low) };
+const screenTask = screentask.createScreenTask({ win: () => win, orb: () => orbWin, pc, env: { desktopCapturer, screen, shell, shield }, rules: require('./rules'), strip, log: (l) => console.log('[screen] ' + l) });
+screentask.guardDialogs(dialog, () => screenTask.question());
+ipcMain.handle('screen', async (e, op, a) => {
+  if (!fromMain(e)) return { error: 'not allowed' };
+  a = a && typeof a === 'object' ? a : {};
+  try {
+    switch (op) {
+      case 'run': return await screenTask.run(String(a.name), a.args || {}, a);
+      case 'say': screenTask.say(a.task, a.text); return true;
+      case 'question': await screenTask.question(); return true;
+      case 'goOn': return screenTask.goOn(a.task, a.yes === true);
+      case 'end': await screenTask.end(a.task); return true;
+      case 'self': return await screenTask.self(a.action, a);
+      case 'window': return await screenTask.others(a);
+      default: return { error: 'not allowed' };
+    }
+  } catch (err) { return { error: err.message || String(err) }; }
+});
+// <<< a task on the screen
 
 // ------------------------------------------------------------------ Atlas Bot's own browser (see botbrowser.js)
 // >>> bot browser

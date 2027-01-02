@@ -37,6 +37,7 @@ using System; using System.IO; using System.Text; using System.Threading; using 
 public static class AtlasInput {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, int dx, int dy, int data, UIntPtr extra);
@@ -49,7 +50,9 @@ public static class AtlasInput {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, uint flags, StringBuilder name, ref uint size);
   static int next = 0; static uint first = 0;
   static uint ownPid; static string ownExe = "";
-  public static void Start(uint pid, string exe) { ownPid = pid; ownExe = exe; SetProcessDPIAware(); }
+  public static void Start(uint pid, string exe) { ownPid = pid; ownExe = exe; SetProcessDPIAware(); Pixels(); }
+  /** Real pixels on every display, also on one with another scale than the main one. (Windows before 1607 has no such call.) */
+  static void Pixels() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {} }
   static string Exe(uint pid) {
     IntPtr p = OpenProcess(0x1000, false, pid);
     if (p == IntPtr.Zero) return "";
@@ -74,7 +77,7 @@ public static class AtlasInput {
   static string Front() { return Owner(GetForegroundWindow()); }
   static string End(string how, int n) { return "ATLAS-INPUT " + how + " " + n; }
   public static string Click(int x, int y, uint down, uint up, int times) {
-    if (!SetCursorPos(x, y)) return End("unknown", 0);
+    Pixels(); if (!SetCursorPos(x, y)) return End("unknown", 0);
     Thread.Sleep(60);
     for (int i = 0; i < times; i++) {
       string who = Pointer(); if (who != "ok") return End(who, i);

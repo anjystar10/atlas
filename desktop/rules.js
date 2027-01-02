@@ -76,7 +76,9 @@ function check(text) {
 
 /** What answered here so far, for self_status and the checks. */
 const status = () => ({ loaded: !!load(), why, loadMs, ...counts });
+/** Other apps' windows, and when Windows last saw any input (atlas-node's windows.rs): for the main process alone, never in [page]. null: not here. */
+const windows = () => { const n = load(); return n && n.windows ? (what, args = {}) => JSON.parse(n.windows(what, JSON.stringify(args))) : null; };
 /** For the page (preload.js): is Rust here, and one rule call, JSON in and out. Nothing else. */
 const page = { ready: () => !!load(), call: (name, args) => { const n = load(); if (!n) throw new Error('the Rust rules are not here'); return n.call(String(name), String(args)); }, about: () => ({ why, loadMs }) };
 
-module.exports = { rule, strict, only, same, noNaN, whole, zone, status, check, reason, page };
+module.exports = { rule, strict, only, same, noNaN, whole, zone, status, check, reason, page, windows };

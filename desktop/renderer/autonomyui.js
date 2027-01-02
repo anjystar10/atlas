@@ -1,6 +1,7 @@
 // Autonomy on the PC screen: the 10-second Undo bar, the "several things need your OK" bar with Approve All, the
 // one-time "Always allow this?" offer, and the Me section (level, standing permissions, done without asking).
 // Every change made here is the user's own click. The rules are autonomy.js; the state lives in botx.js (extras.autonomy).
+import { awake } from './mind.js';
 import { LEVELS, LEVEL_LABELS, DEFAULT_LEVEL, UNDO_MS, kindLabel, grantText } from './autonomy.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -30,7 +31,7 @@ function bar(cls, html) {
  * offer Undo (the caller asks instead).
  */
 export function countdown(what) {
-  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return Promise.resolve(null);
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible' || !awake()) return Promise.resolve(null);
   return new Promise((resolve) => {
     const el = bar('undo', `<span class="t">About to: ${esc(String(what).slice(0, 140))}</span><span class="n">10</span><button class="p" data-safe aria-label="Undo">Undo</button>`);
     const n = el.querySelector('.n'); const start = Date.now();

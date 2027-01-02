@@ -35,6 +35,7 @@ import { renderEmail } from './mailui.js';
 import { renderVoices, renderDaniel, offerDaniel } from './voicesui.js';   // >>> voices: Me → Voices
 import * as trade from './trade.js';   // >>> trading (Me → Trading; the tools register themselves)
 import * as LW from './linkwire.js';   // >>> device link (control across devices)
+import * as STEP from './screentask.js';   // >>> a task on the screen
 import * as SEEN from './onscreen.js';   // >>> what he really saw or heard of a request
 import { THEMES, DEFAULT as THEME_DEFAULT, findTheme } from './themes.js';   // >>> themes (Me → Look)
 import * as AR from './attachrules.js';   // >>> attachments: what a file is, how Atlas reads it
@@ -1192,8 +1193,8 @@ function showFocus() {
 
 // ------------------------------------------------------------------ Atlas's own settings (change_setting)
 
-brain.ui.confirm = (title, detail, yes) => sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true });
-trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
+brain.ui.confirm = async (title, detail, yes) => { await STEP.question(); return sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true }); };   // (a task on the screen: Atlas's window is back first)
+trade.setConfirm(async (title, detail, yes) => { await STEP.question(); try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
 brain.ui.startFocus = startFocus; brain.ui.words = showWords;
 brain.ui.reached = SEEN.reached; brain.ui.behind = SEEN.behind;
 brain.ui.asks = (m) => { HUD.showAsk(); SEEN.asksNow(m, { still: () => db.chat[db.chat.length - 1] === m, placed: () => { followUntil = 0; } }); };
@@ -1262,6 +1263,7 @@ async function main() {
   });
   document.addEventListener('click', (e) => { const c = e.target.closest('.copy'); if (c) { navigator.clipboard.writeText(c.dataset.copy); toast('Copied'); } });
   host.on('orb-clicked', () => startListening());
+  host.on('screen-stop', () => { if (brain.convo.busy) { brain.stop(); toast('Stopped.'); } });   // Stop on the strip, while Atlas works on the screen
   if (yesMissing()) toast(NO_YES, 15000);   // (ONE-S3: an antivirus can take the file away)
   const afresh = watch(() => toast('That had only just appeared or moved, so nothing was allowed. Look at it, then press again.', 5000), awake);
   const shown = (on) => { setAwake(on !== false); afresh(); };   // what waited while it was put away hasn't been seen yet
