@@ -51,6 +51,8 @@ export function heard(text, { spoken = false, can = null, trust = spoken && !can
   clickFirst = missed && back();   // (as it was when he said it: after this his own message is the newest)
   told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
+/** His latest message as the request it may be (Atlas's own settings): the words, whether his own hand wrote them or he said them, and whether they were typed or heard with a good score (without one, only a plain yes counts: hearsure.js). */
+export const ownRequest = () => ({ said: heardText, hand: heardHand, sure: mayAlways(heardTrust) });
 /** The microphone is being opened ... */
 export function listening() { atListen = put(); opening = true; }
 /** ... and now the first sound came in: what he could see by then is what his words can answer. */
@@ -123,10 +125,10 @@ export async function chatGate(kind, what, { mustAsk = false } = {}) {
   return { ask: true };
 }
 let doing = null;
-/** Runs one of the chat's tools. What [chatGate] let go ahead in it without asking is listed as done when it's back, and only if it worked. */
+/** Runs one of the chat's tools. What [chatGate] let go ahead in it without asking is listed as done when it's back, and only if it worked: the tool itself says what it did (its step). */
 export async function noting(run) {
   const was = doing, mine = doing = []; let r = null;
-  try { r = await run(); return r; } finally { doing = was; if (worked(r)) for (const [what, kind] of mine) src.autonomy.noteDone(what, kind); }
+  try { r = await run(); return r; } finally { doing = was; if (worked(r) && r.step) for (const [what, kind] of mine) src.autonomy.noteDone(what, kind); }
 }
 /** The kind of a chat action (autonomy.js kindFor, with what the PC knows). */
 export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autonomy.kindFor(tool, args || {}, src.category ? src.category(what, tool, args) : null, { what, ...ctx }) : 'other');
@@ -134,7 +136,7 @@ export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autono
 export const rememberRecipients = (to) => { if (src.autonomy) src.autonomy.rememberRecipients(to); };
 export function approvedKind(kind) { const au = src.autonomy; if (!au) return; const r = au.approved(kind); if (r.offer && src.offerAlways) src.offerAlways(kind); }
 
-/** [detail]: what the sentence leaves out (an email's text). */
+/** [runIt] does it after his yes and answers { out, step }: step is the line under the reply, only for what was done. [detail]: what the sentence leaves out (an email's text). */
 export function addAsk(what, runIt, detail = '') { prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
 function prune() { const now = Date.now(); for (const [k, v] of asks) if (now - v.at > ASK_TTL) asks.delete(k); }
 export const listAsks = () => { prune(); return [...asks.values()]; };
@@ -421,7 +423,7 @@ async function approveTool(a) {
   const ask = asks.get(p.ref); asks.delete(p.ref);
   if (!ask) return { out: 'Error: that request has expired; do it again.' };
   if (!yes) return { out: 'OK, not doing it.', step: "Didn't: " + ask.what.slice(0, 60) };
-  const r = await ask.run(); return { ...r, step: r.step || 'Did: ' + ask.what.slice(0, 60) };
+  const r = (await ask.run()) || { out: 'Error: no answer.' }; return { ...r, step: r.step || null };   // the tool says itself what it did: what was refused or failed brings no line, and none is made up for it
 }
 
 async function webTool(a) {

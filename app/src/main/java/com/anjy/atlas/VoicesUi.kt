@@ -21,6 +21,12 @@ internal fun MainActivity.voicesCard(): View {
     c.addView(text(used?.let { "Atlas Speaks with ${it.name}" } ?: "Voices on This Phone", 18f, FG, HEAD))
     c.add(text(if (used != null) "On this phone, with no key and no internet. English only: other languages go to your other voices."
         else "They need no key, no internet once downloaded, and speak English only. Atlas keeps the voice it has until you press Use.", 14f, MUTED), 4)
+    // the one he chose can't speak because files of it are missing: he sees that, and can let it go (or get it again below)
+    val lost = if (used == null) LocalVoice.chosen(this) else null
+    if (lost != null) {
+        c.add(text("${lost.name} is the voice you chose, but files of it are missing, so another voice speaks.", 14f, MISS), 8)
+        c.add(secondary("Stop Using ${lost.name}") { LocalVoice.use(this, null); render(keepScroll = true) }, 8)
+    }
     LocalVoice.problem?.takeIf { used != null }?.let { c.add(text("${used!!.name} couldn't speak last time: $it. Your other voices speak for a while, then Atlas tries again.", 14f, MISS), 8) }
         ?: LocalVoice.speed?.takeIf { used != null }?.let { c.add(text("Last time, $it.", 13f, MUTED), 6) }
     if (used != null) {
@@ -31,7 +37,7 @@ internal fun MainActivity.voicesCard(): View {
     c.add(text(if (LocalVoice.backup(this) != null) "Daniel is Atlas's backup: when your other voices can't speak, he does."
         else "Atlas has no backup voice. With Daniel downloaded, he speaks when your other voices can't; without him, those replies are on the screen only.", 14f, MUTED), 8)
     // his own first, then by name: none is put forward over the voice Atlas already has (King Anjy, 2026-12-24)
-    val mine = list.voices.filter { store.started(it) || LocalVoice.job?.id == it.id || LocalVoice.said.containsKey(it.id) || it.id == LocalVoice.DANIEL }.sortedBy { it.name }
+    val mine = list.voices.filter { it.id == lost?.id || store.started(it) || LocalVoice.job?.id == it.id || LocalVoice.said.containsKey(it.id) || it.id == LocalVoice.DANIEL }.sortedBy { it.name }
     (if (showAll) mine + (list.voices - mine.toSet()).sortedBy { it.name } else mine).forEachIndexed { i, v ->
         c.add(View(this).apply { setBackgroundColor(LINE) }, if (i == 0) 14 else 12, MATCH, dp(1))
         c.add(voiceRow(v, list, store, used, unfit), 12)

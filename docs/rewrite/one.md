@@ -23,6 +23,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Calls to the AI services (Gemini, OpenAI-style, Claude) for the chat and bots | **Kotlin**, unless he turns on "New Engine for Thinking" | its own switch in Me, About, **off** by default. With it on: Rust, words as they're written |
 | Choosing a key, waiting, moving to the next service | Kotlin | with that switch on, Rust answers the small questions inside it (how long to wait, whose fault it was) |
 | Whose yes it is, what it can answer, what counts as seen or heard (`YesRules`) | **Rust, and nothing behind it** | without Rust the answer is no |
+| Atlas's own settings: which it may change, and whether his own words asked for it (`SettingsRules`, `settings.rs`) | **Rust**, with Kotlin behind it | on for everyone. Reading and setting each one is Kotlin (`Self.kt`) |
 | Tools Atlas uses, its instructions, deciding what may be said early (`InStep`, `Claims`, `Asks`) | Kotlin | no Rust |
 | The model on the phone itself (offline) | C++ (llama.cpp) | never meant to be Rust |
 | Web search, pictures, connections (MCP) | Kotlin | no Rust |
@@ -75,7 +76,7 @@ Every step keeps the old copy behind Rust, and for anything about consent a miss
 | # | Logic, and where it is now | What it takes |
 |---|---|---|
 | 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on the phone** (`yes.rs`, `tools/yes-fixtures.json`). The PC asks the same source as soon as its Rust part is joined here (`aware.js`, `onscreen.js`, `approvalid.js`). Reading the hand and the screen stays with each app |
-| 2 | **Atlas's own settings** (R39, `settings.rs` has the rules) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
+| 2 | **Atlas's own settings on the PC** (`settingsrules.js`; the phone asks `settings.rs` already) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
 | 3 | **What may be said early, and when** (`InStep`, `Claims`, `Asks`, the speaking queue; `instep.js`, `asks.js`, `speech.js`) | Rules to `atlas-voice`, and that crate into the PC's part: it isn't there yet. Playing sound stays with each app |
 | 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
 | 5 | **The PC's AI calls and reading them as they come** (`brain.js`, `streamread.js`) | `atlas-brain` does this for the phone. The PC's part needs answers that arrive in pieces; keys stay in the main process. First switch the phone's on by default, when he says so |

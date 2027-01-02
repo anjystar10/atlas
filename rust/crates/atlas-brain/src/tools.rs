@@ -334,14 +334,15 @@ pub fn default_phone_tools() -> ToolRegistry {
         ),
         (
             "change_setting",
-            "Change one of Atlas's own settings.",
+            "See, change or put back Atlas's own settings.",
             Some(json!({
                 "type": "object",
                 "properties": {
+                    "action": { "type": "string", "enum": ["list", "change", "undo"], "description": "What to do" },
                     "setting": { "type": "string", "description": "Which setting" },
                     "value": { "type": "string", "description": "The new value" }
                 },
-                "required": ["setting", "value"]
+                "required": ["action"]
             })),
         ),
         (
