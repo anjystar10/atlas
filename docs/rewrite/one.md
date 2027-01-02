@@ -84,6 +84,8 @@ did send and then failed, nobody asks again by itself in secret: it's an ordinar
 **What a yes needs is untouched.** 0.12.7's rules (no mark means not his hand; joined waiting messages are his only if every part was; nothing newer
 below the request, and all of it shown) live in `Conversation.kt`, `Aware.kt` and `RealHand.kt`, which are 0.12.7's files unchanged. They stand above
 the AI call, so they can't tell which engine answered, and the emulator checks them both ways.
+**Still open on the PC (review of 0.12.7, medium):** a yes counts although the HUD's closed terminal shows only a cut line of the request. It is being fixed on
+`v127-release`; until that commit is merged here, "all of it shown" is not settled for the PC.
 
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
 
