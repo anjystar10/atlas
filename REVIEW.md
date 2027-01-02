@@ -6133,6 +6133,53 @@ PC-R9 (low, the phone) isn't part of this branch and stays open.
 REVIEWED atlas-one-pc-fix2 f80430f74675bd615ee7b64a92ac12e215155dc8: 1 open (PC-R9, low, the phone)
 Verdict: **ship.**
 
+### Fourth pass, the phone: `atlas-one-phone-live` at `8ee3e98707c57ceb0ef56a821d75dbfb16b8c52a`, 2027-01-02 (the difference from `fe56aed1`)
+
+Read: all of the difference, the whole of `checkKt`, and every way an order takes in `Trading.kt` and `Bots.kt`. By reading and CI only; I ran nothing.
+
+**CI, looked up by me, all green on this commit:** Compile check 53283226219, Rust core 53283226244, Real hand 53283226261, Real hand on device 53283226178, Files on device 53283226159 (both device runs on Android 13 and 14). **Red, for the right reasons:** `atlas-one-phone-live-red` `1253c2aa` lets Rust decide alone again; exactly the five new tests of this rule fail (53271586293).
+- Two runs on the way here were red. 53271578118 (`ff841c35`) found that closing without a price asked for nothing; that is the NaN fix. 53278964971 (`49c26cdc`) failed `RustPartsTest.whatAnImportWouldDropIsKept` with an empty notice, in code this branch doesn't touch. It passed here. Unexplained: watch it, since that notice tells him that data was set aside.
+
+**PC-R9: closed.**
+
+| Question | Answer |
+|---|---|
+| Can a LIVE order go without a cover or his yes? | **I found no way while both copies work, and a wrong Rust alone can't do it.** There is one `check` and one `send`, for the chat and for bots. Without his ticket, both copies must say he needn't be asked, and the plan or limits named must exist, be his for this account, be on, and not be over or used up. What can't be read covers nothing. Left: a moment of a few milliseconds, PC-R11 |
+| With his yes? | The ticket is for that order only, once, for 3 minutes, and the order is checked again. If the copies differ then on whether an order is allowed or on the order itself, nothing is sent |
+| Retries | An order that may have gone out is never sent again by itself, and stays counted |
+| A stop from the other device | Not part of this change; still Rust's word alone: PC-R13 |
+| Is protection blocked? | The emergency stop doesn't go through this check, and keeps orders that guard a position, by Kotlin's own rule. There is no tool to add or move a stop loss by itself, so nothing changes there. A stop loss he asked for can't get lost. Closing: only if the copies disagree, PC-R12 |
+| Extra questions? | None in 4,000 made-up orders, LIVE and paper, covered and not, nor in the shared cases. Paper asks only if the copies differ, and the title then says PAPER |
+| Is the plan counted right? | Yes. If either copy says the plan covers it, it counts, also when he was asked. It's worked out anew at sending, so once per order. Taken back only if the order certainly didn't go out |
+| Is NaN the same as null? | **Yes, here.** It is only used to compare the value and the worst case. Unknown on one side and a number on the other is still a difference, and he is asked. An opening order without a readable value is refused before, and an unknown worst case is never pre-approved |
+
+### PC-R10 (low): the tests' stand-in for Rust is in the app he installs
+- `RustCore.kt`, `pretend`. Nothing in the app sets it, no other app can reach it, and whoever could run code inside Atlas could do worse. But it answers for every rule, the yes-rules included, which have no second copy. One forgotten line would be enough.
+- Fix: yes, take it out of the release: a stand-in that only the debug build has (the unit tests run there), or look at it only behind a constant that is false in a release. Status: open.
+
+### PC-R11 (low): the cover is looked at before the order is counted, not again while it is
+- `Trading.kt`, `reserve` and `still`. Under the lock the stop switch, the account, its limits and the day's count are looked at again, but not the plan or the pre-approved limits. Two bots' orders in the same moment can both take the plan's last place, and limits he turns off in that moment still cover one order (`setStanding` doesn't change the account's `updatedAt`).
+- The time between is a few milliseconds, every account limit still holds, and it is older than this branch. `tradecore.js` `reserve` leaves the same two out.
+- Fix: in `reserve`, for a LIVE order that wasn't asked about, look again that the named plan has a place left, or that the limits are still on; otherwise send nothing and say "Ask again". Both devices. Status: open.
+
+### PC-R12 (low): when the two copies disagree about closing, he can't close from Atlas
+- `TradeRules.kt`, `stricter`. "Yes or no" and "the order" refuse, for closing too. For opening that is right. For closing, refusing is the riskier side: he stays in the position. It is said plainly ("still open… in your broker's own app"), and needs a fault in one copy. The PC does the same.
+- Fix, on both: if it is closing and Kotlin's own check says yes, ask him with Kotlin's order instead of refusing. Status: open.
+
+### PC-R13 (low): a stop from the other device still goes by Rust's word alone
+- `TradeRules.kt`, `stopFromOther`. If Rust wrongly says "no new stop", or its answer lacks the field, trading goes on here. The PC asks both and takes a stop that either sees.
+- Fix: the same here; a stop too many costs him one tap. Status: open.
+
+### PC-R14 (low, before the Kotlin copy is deleted): the last look doesn't look at the size
+- `asAsked` compares symbol, side, closing and whether the prices are there, not the quantity or the prices themselves; `covered` doesn't ask whether symbol and size are inside the plan. Today the second copy does that. Its comment says both stay when that copy goes, and then a wrong size would pass.
+- Fix: never more than was asked for, prices within a step, and symbol and size inside the cover. Status: open.
+
+**Not verified:** a real broker, a real LIVE account, his phone. Only he can try: a paper order, one that is closed again, and Stop All Trading, with a look at Me, About that nothing "differed".
+
+Open at `8ee3e987`: 5, all low (PC-R10 to PC-R14), in the difference.
+REVIEWED atlas-one-phone-live 8ee3e98707c57ceb0ef56a821d75dbfb16b8c52a (the difference from `fe56aed1` only): 5 open
+Verdict: **ship: merge it into `atlas-one`.** PC-R10 is best done before the release. ONE-S1 and ONE-S2 still stand between `atlas-one` and the next test copy; this doesn't change them.
+
 ## R42, the guard: no test reaches the internet (`atlas-netguard`), 2027-01-02
 
 Pass at `ec974317`, all of `4df019cc..ec974317` read. Code and CI, and four small scripts of my own here against an address nobody has. No `npm test`, no cargo, and the live project was not contacted.
