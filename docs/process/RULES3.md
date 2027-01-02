@@ -51,8 +51,7 @@ screen unasked). Never log secrets. Never clone a real person's voice.
 ## Git
 - `git clone https://github.com/anjystar10/atlas.git /home/claude/s3-<area>`; branch `fix3-<area>` from origin/main.
   NEVER push to main or v08. Never touch /home/claude/atlas-android.
-- Author `Claude <noreply@anthropic.com>`; every commit message ends with:
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+- commits go under King Anjy's own git name (`Anjy`), never `Claude`, and no message carries a `Co-Authored-By: Claude` or "Generated with Claude" line (his decision, 2027-01-02).
   Claude-Session: https://claude.ai/code/session_01Se8A23bJ8AEZUTgiteDjxM
 - Small focused commits, push often (`git -c push.negotiate=true push origin fix3-<area>`). Disk is shared: delete
   your own node_modules when done; don't fill the disk.

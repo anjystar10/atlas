@@ -33,6 +33,8 @@ to Rust + Slint), kept in sync through his own Supabase project. A swarm of agen
 - **The new desktop app (`atlas-win`) handles no real approvals until R10-R15 in `REVIEW.md` is closed.** Never connect its
   Allow buttons to real bots, chat, trading or Device Link before that (King Anjy, 2026-12-22).
 - Docs-only commits to `main` carry `[skip ci]`.
+- Commits and pull requests go out under King Anjy's name only: no `Claude` author, no `Co-Authored-By: Claude`, no
+  "Generated with Claude" (his decision, 2027-01-02).
 - Keep the look: glass, orb, glow. A flatter UI is a failure.
 - "Done" means a test that failed before and passes after, the real code path run, CI green, and a reviewer's
   `REVIEWED` with no high or medium finding open.
