@@ -20,27 +20,41 @@ async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFet
   const stop = () => ctrl.abort(); if (signal) { if (signal.aborted) stop(); else signal.addEventListener('abort', stop); }
   try {
     wait(opts.timeout || 120000);
+    const asked = Date.now();
     const r = await doFetch(url, { method: opts.method || 'POST', headers: opts.headers || {}, body: opts.body, signal: ctrl.signal });
+    const at = { head: Date.now() - asked };   // how long until the service said anything, and until the first part of its answer (R42)
     const type = r.headers.get('content-type') || '', sse = type.includes('event-stream');
-    const base = { status: r.status, ok: r.ok, type, retryAfter: r.headers.get('retry-after') };
+    const base = { status: r.status, ok: r.ok, type, retryAfter: r.headers.get('retry-after'), at };
     if (!r.ok || !(opts.binary || sse) || !r.body) {
       const text = Buffer.from(await r.arrayBuffer()).toString('utf8');
       return { ...base, text: r.ok ? maskExact(text, secrets) : mask(text, secrets) };
     }
     const dec = new TextDecoder(); let held = '';
     const alive = () => wait(opts.idle || opts.timeout || 120000); alive();
-    for await (const part of r.body) {
+    const parts = r.body[Symbol.asyncIterator]();
+    for (;;) {
+      const { value: part, done } = await parts.next(); if (done) break;
+      if (at.first == null) at.first = Date.now() - asked;
       if (!sse) { alive(); onPart(new Uint8Array(part)); continue; }
       held += dec.decode(part, { stream: true });
       const at = held.lastIndexOf('\n') + 1; if (!at) continue;
       const now = held.slice(0, at); held = held.slice(at); if (REAL.test(now)) alive(); onPart(maskExact(now, secrets));
-      if (DONE.test(now) && !/^event:\s*message_stop\s*$/m.test(now.trimEnd().split('\n').at(-1))) { held = ''; break; }   // (its own data line is here too)
+      if (DONE.test(now) && !/^event:\s*message_stop\s*$/m.test(now.trimEnd().split('\n').at(-1))) { held = ''; drain(parts, ctrl); break; }   // (its own data line is here too)
     }
     held += dec.decode(); if (held) onPart(maskExact(held, secrets) + '\n');
     return { ...base, streamed: true, text: null };
   } catch (err) {
     return { status: 0, ok: false, error: mask(late ? 'timed out' : err.name === 'AbortError' ? 'stopped' : (err.cause && err.cause.code) || err.message, secrets) };
   } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', stop); }
+}
+
+/**
+ * The answer is over, but the end of the transmission may still be on its way. Reading it, for at most a second and without anyone waiting,
+ * lets the line be used again; breaking off there would close it, and the next question would pay for a new one (R42).
+ */
+function drain(parts, ctrl) {
+  const t = setTimeout(() => ctrl.abort(), 1000);
+  (async () => { try { while (!(await parts.next()).done); } catch {} clearTimeout(t); })();
 }
 
 /** The main process's side. [allowed](event, url): may this page ask for that address? */

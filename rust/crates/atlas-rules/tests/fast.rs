@@ -153,16 +153,34 @@ fn nothing_gathered_can_get_out_of_its_block() {
 
 #[test]
 fn only_what_changed_is_told_again() {
-    let was = json!({ "brief": "A bot works.", "log": "Open reminders: none" });
+    let was = json!({ "brief": "Waiting for the user (answer with answer_approval):\n- [chat1] send it\nAround you:\n- Now: 12:00 · CPU 4%\nAutonomy: balanced", "log": "Open reminders: none" });
     let n = |brief: &str, log: &str| {
         call("fast.news", &json!({ "was": was, "now": "12:01", "brief": brief, "log": log })).unwrap()
     };
-    assert!(n("A bot works.", "Open reminders: none").is_null());
-    let t = n("Waiting for the user: [chat1] send it", "Open reminders: none");
+    // the clock and the processor are no news
+    assert!(n("Waiting for the user (answer with answer_approval):\n- [chat1] send it\nAround you:\n- Now: 12:01 · CPU 90%\nAutonomy: balanced", "Open reminders: none").is_null());
+    // something new waits
+    let t = n(
+        "Waiting for the user (answer with answer_approval):\n- [chat1] send it\n- [chat2] delete it\nAutonomy: balanced",
+        "Open reminders: none",
+    );
     let t = t.as_str().unwrap();
     assert!(
-        t.contains("[chat1]") && t.contains("12:01") && !t.contains("Open reminders") && t.trim_end().ends_with(CLOSE)
+        t.contains("[chat2]")
+            && t.contains("12:01")
+            && !t.contains("Open reminders")
+            && !t.contains("Autonomy")
+            && t.ends_with(CLOSE),
+        "{t}"
     );
+    // what waited was answered
+    let t = n("Autonomy: balanced", "Open reminders: none");
+    assert!(
+        t.as_str().unwrap().contains("Waiting for the user (answer with answer_approval): nothing any more"),
+        "{t}"
+    );
+    let t = n("Autonomy: careful", "Open reminders:\n- [a] gym");
+    assert!(t.as_str().unwrap().contains("Autonomy: careful") && t.as_str().unwrap().contains("[a] gym"));
 }
 
 #[test]

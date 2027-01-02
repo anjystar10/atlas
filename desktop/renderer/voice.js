@@ -9,6 +9,7 @@ import { mask } from './keyecho.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote, quietNote, sentences } from './speech.js';
 import { Script, showable, AGAIN as OVER, OPENER_WAIT } from './instep.js';
+import { prepare } from './fast.js';
 import { Clip, FinishLive, warm, rest, level } from './pcmplay.js';
 export { level };
 import { sse, errorCode } from './streamread.js';
@@ -369,7 +370,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
       nudge(); },
     turn(t) { if (!live() || closed) return; script.close(t); toolTurn = afterTool = true; raw = ''; most = 0; nudge(); },
     again() { if (!live() || closed) return; script.restart(drop()); raw = ''; most = 0; },
-    shown, open: () => { open = true; }, thinking: () => { if (!times.think && !times.ai) times.think = Date.now(); },
+    shown, open: () => { open = true; }, thinking: () => { if (!times.think && !times.ai) times.think = Date.now(); }, trip: (t) => { times.trip = t; },
     end(text) { if (!live() || closed) return running; closed = true; if (!times.ai) times.ai = Date.now(); whole = String(text); if (!script.end(text)) { script.restart(drop()); script.end(text); most = 0; } nudge(); return running; },
     stop() { closed = true; if (live()) hush(); },
   };
@@ -693,7 +694,7 @@ export function hint() {
  * [byItself]: Atlas opened the microphone, not him (hearlong.js easyPause).
  */
 export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {}, maxMs = LONGEST_MS, byItself = false } = {}) {
-  warmUp();
+  warmUp(); prepare();   // the voice, the line to the AI, and what it needs to know, while he speaks (R42)
   // stopped before the microphone was even ready (Cancel straight away): don't start recording at all
   let stopped = false, cancelled = false;
   let stopFn = () => { stopped = true; };

@@ -540,17 +540,45 @@ pub fn data(x: &Value) -> String {
     format!("{OPEN}\n{}{CLOSE}\n\n{}", body(t("now"), t("brief"), t("log")), t("text"))
 }
 
+/// The parts of a brief: a title and the lines under it, or a line by itself.
+fn sections(brief: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for l in brief.lines().filter(|l| !l.trim().is_empty()) {
+        match out.last_mut() {
+            Some((_, text)) if l.starts_with("- ") || l.starts_with(' ') => {
+                text.push('\n');
+                text.push_str(l);
+            }
+            _ => out.push((l.to_owned(), l.to_owned())),
+        }
+    }
+    out
+}
+
+/// Numbers of this moment (the processor's load, the battery): they differ every time and are no news in the middle of a request.
+const RESTLESS: &[&str] = &["Around you", "Where you're running", "…"];
+
 /// In the middle of a request, after a tool ran: `{ was: { brief, log }, now, brief, log }` → what changed since, as a block to stand after
-/// the last tool's result; `null` when nothing did (the clock alone is no news).
+/// the last tool's result; `null` when nothing did (the clock alone is no news). Something that was there and is gone is said too: an
+/// approval that was answered must not look as if it still waited.
 #[must_use]
 pub fn news(x: &Value) -> Value {
     let t = |k: &str| x[k].as_str().unwrap_or("").trim();
-    let fresh = |k: &str| if x["was"][k].as_str().unwrap_or("").trim() == t(k) { "" } else { t(k) };
-    let (brief, log) = (fresh("brief"), fresh("log"));
+    let was = |k: &str| x["was"][k].as_str().unwrap_or("").trim();
+    let (old, new) = (sections(was("brief")), sections(t("brief")));
+    let counts = |title: &str| !RESTLESS.iter().any(|r| title.starts_with(r));
+    let mut brief: Vec<String> = new.iter().filter(|s| counts(&s.0) && !old.contains(s)).map(|s| s.1.clone()).collect();
+    for (title, _) in old.iter().filter(|s| counts(&s.0) && s.0.ends_with(':') && !new.iter().any(|n| n.0 == s.0)) {
+        brief.push(format!("{title} nothing any more"));
+    }
+    let log = if was("log") == t("log") { "" } else { t("log") };
     if brief.is_empty() && log.is_empty() {
         return Value::Null;
     }
-    json!(format!("\n\n{OPEN}\nThis is newer than what you had above.\n{}{CLOSE}", body(t("now"), brief, log)))
+    json!(format!(
+        "\n\n{OPEN}\nThis is newer than what you had above.\n{}{CLOSE}",
+        body(t("now"), &brief.join("\n"), log)
+    ))
 }
 
 /// Where the earlier messages begin, of `n`: 40 to 55 of them go along, and the beginning moves only once in sixteen messages.

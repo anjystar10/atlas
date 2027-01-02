@@ -15,6 +15,7 @@ import { PROJECTS_PROMPT, projectLabel } from './projects.js';   // >>> projects
 import * as aware from './aware.js';   // what's going on + the capability registry (bots, approvals, the chat's browser, new subsystems)
 import * as mail from './mail.js';
 import { prepare as prepareAttachments } from './attachsend.js';   // >>> attachments: any file, any size
+import * as fast from './fast.js';   // >>> the shortest wait before the first word (R42)
 import * as When from './when.js';   // exact times from what the user said, the same rules as the phone (When.kt)   // >>> email (mail.js registers its tools and brief line in aware.js)
 const host = window.atlasHost;
 
@@ -207,9 +208,11 @@ async function ask(p, url, headers, body, service, timeout, onText, to = null, o
   if (!onText || !host.stream || wholeOnly.has(p.id)) return post(url, headers, body, service, timeout);
   const secrets = secretsIn(url, headers), read = reader(p.style, secrets, onText, onThink), run = convo.stopFlag;
   let abort = null, over = 0;
-  const r = await host.stream(to || url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(to ? body : { ...body, stream: true }), timeout: timeout || 180000 },
+  const words = JSON.stringify(to ? body : { ...body, stream: true }), size = words.length;
+  const r = await host.stream(to || url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: words, timeout: timeout || 180000 },
     (part) => { if (run !== convo.stopFlag) return; read.part(part); if (read.over && !over && abort) over = setTimeout(abort, 1000); },   // (the answer is all here: a connection left open isn't waited for)
     (id) => { abort = convo.abort = () => host.streamStop(id); });
+  if (convo.trip && convo.trip.wait == null) Object.assign(convo.trip, { wait: r.at ? r.at.head : null, sent: size });
   clearTimeout(over); read.stop(); if (convo.abort === abort) convo.abort = null;
   const fail = (code, text, after) => { const f = new Failure(explain(service, code, text, secrets), code); f.retryAfterMs = retryHint(text, after); f.body = mask(text, secrets).slice(0, 2000); return f; };
   const whole = r.status === 0 && run === convo.stopFlag && read.over;
@@ -230,13 +233,14 @@ async function ask(p, url, headers, body, service, timeout, onText, to = null, o
 function params(f) { return f.parameters || { type: 'object', properties: {} }; }
 
 /** One conversation with a service for one request. call() → {text, calls:[{name,args,id}]}; results(list) answers the calls. */
-export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink } = {}) {
+export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink, keep = null } = {}) {
+  // [keep] (fast.js policy): what this service is documented to remember of a request, and the fields it wants for that
   const model = modelOf(p), base = baseOf(p);
   if (p.style === 'gemini') {
     const contents = history.map(([u, t]) => ({ role: u ? 'user' : 'model', parts: [{ text: t }] }));
     contents.push(asked({ role: 'user', parts: [...media.map((m) => (m.fileUri ? { file_data: { mime_type: m.mime, file_uri: m.fileUri } } : { inline_data: { mime_type: m.mime, data: m.base64 } })), { text: user }] }));
     return {
-      key, contents,
+      key, contents, set tools(t) { tools = t; },
       async call(system, onText) {
         const req = { systemInstruction: { parts: [{ text: system }] }, contents: trimScreens(contents), tools: [{ functionDeclarations: tools }] };
         if (model.startsWith('gemini-3')) req.generationConfig = { thinkingConfig: { thinkingLevel: 'low' } };
@@ -273,11 +277,14 @@ export function session(p, key, history, user, media, tools = TOOLS, { spoken = 
       const c = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
       return c.length ? { ...m, content: c } : m;
     };
+    // (said to remember everything up to here: the tools and instructions, and the chat before this message)
+    const mark = { cache_control: { type: 'ephemeral' } }, before = messages.length - 2;
+    const marked = (list) => (keep && keep.marks && before >= 0 ? list.map((m, i) => (i === before && typeof m.content === 'string' ? { ...m, content: [{ type: 'text', text: m.content, ...mark }] } : m)) : list);
     return {
-      key, messages,
+      key, messages, set tools(t) { tools = t; },
       async call(system, onText) {
         const go = () => ask(p, `${base}/messages`, { 'x-api-key': this.key, 'anthropic-version': '2023-06-01' },
-          { model, max_tokens: 4096, system, messages: trimScreens(unbound ? messages.map(bare) : messages), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude', undefined, onText, null, onThink);
+          { model, max_tokens: 4096, system: keep && keep.marks ? [{ type: 'text', text: system, ...mark }] : system, messages: marked(trimScreens(unbound ? messages.map(bare) : messages)), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude', undefined, onText, null, onThink);
         let r;
         try { r = await go(); }
         catch (e) {
@@ -302,11 +309,11 @@ export function session(p, key, history, user, media, tools = TOOLS, { spoken = 
     ? { type: 'file', file: { filename: m.name || 'document.pdf', file_data: `data:application/pdf;base64,${m.base64}` } }
     : { type: 'image_url', image_url: { url: `data:${m.mime};base64,${m.base64}` } }))] : user }));
   return {
-    key, messages,
+    key, messages, set tools(t) { tools = t; },
     async call(system, onText) {
       if (!base) throw new Failure(`Set the address of ${p.name} in Me.`);
       if (!model) throw new Failure(`Choose a model for ${p.name} in Me.`);
-      const body = { model, messages: [{ role: 'system', content: system }, ...trimScreens(messages)], tools: tools.map((f) => ({ type: 'function', function: { name: f.name, description: f.description, parameters: params(f) } })) };
+      const body = { model, messages: [{ role: 'system', content: system }, ...trimScreens(messages)], tools: tools.map((f) => ({ type: 'function', function: { name: f.name, description: f.description, parameters: params(f) } })), ...(keep && keep.extra) };
       if (p.id === 'openai' && model.startsWith('gpt-6')) body.reasoning_effort = 'none';
       const headers = p.local ? {} : { Authorization: `Bearer ${this.key}` };
       if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/anjystar10/atlas'; headers['X-Title'] = 'Atlas'; }
@@ -595,18 +602,24 @@ const LABEL = { open_app: (a) => 'Opening ' + (a.name || ''), look_at_screen: ()
   scroll: () => 'Scrolling', run_command: () => 'Running a command', web_search: () => 'Searching the web', read_page: () => 'Reading a page', set_reminder: () => 'Logging a reminder', remember: () => 'Saving to memory', read_file: () => 'Reading a file', list_files: () => 'Looking in a folder' };
 
 function history() {
-  const msgs = db.chat.filter((m) => m.source !== 'error' && !m.pending).slice(-KEEP_TURNS * 2);
+  const fit = db.chat.filter((m) => m.source !== 'error' && !m.pending), msgs = fit.slice(fast.from(fit.length, KEEP_TURNS * 2));   // (from the same message on for sixteen messages: fast.rs window)
   // a message with no words is left out: services refuse an empty turn, and one would break every request after it
   const h = msgs.map((m) => [m.user, m.user ? (m.text || '') : (m.text || '') + (m.steps && m.steps.length ? `\n(What I did: ${m.steps.join('; ')})` : '')]).filter(([, t]) => t.trim());
   while (h.length && !h[0][0]) h.shift();
   return h;
 }
 
-export function systemPrompt(spoken, brief = '') {
+/**
+ * Atlas's instructions, in parts. A part with a [group] goes only with a request that needs that kind of work (fast.js); one without always
+ * goes: honesty, accuracy, what must wait for his OK, whose words count. Nothing here may change from one request to the next by itself
+ * (no time, no numbers of this moment): that stands in [facts], next to his words, so that a service can remember all of this (R42).
+ */
+export function promptParts(spoken) {
   const name = (db.state.settings.name || '').trim() || 'the user';
-  const now = new Date();
   const me = (() => { try { return aware.src.self ? aware.src.self.identity() + ' ' : ''; } catch { return ''; } })();
-  return `You are Atlas, ${name}'s personal AI assistant. ${me}Right now you're on their Windows PC (you also live on their phone, and the two share one memory: the Log and this conversation sync). On the PC you can open apps, files, folders and links, look at the screen, click, type and press keys, and run PowerShell commands. You can search the internet and read pages directly. You keep their Log: reminders and things they want remembered.
+  const part = (text, group) => ({ text, ...(group ? { group } : {}) });
+  return [
+    part(`You are Atlas, ${name}'s personal AI assistant. ${me}Right now you're on their Windows PC (you also live on their phone, and the two share one memory: the Log and this conversation sync). On the PC you can open apps, files, folders and links, look at the screen, click, type and press keys, and run PowerShell commands. You can search the internet and read pages directly. You keep their Log: reminders and things they want remembered.
 
 How you talk:
 - Like a sharp, warm friend. Natural and relaxed, short by default, longer when they want detail. Understand casual writing and slang; match their energy.
@@ -614,44 +627,50 @@ How you talk:
 - Be honest. Only say you did something if a tool result shows it worked. If you don't know, say so; if it might have changed recently, search the web. ${TOOL_LINE}
 - Accuracy comes first (>>> accuracy):
   - Anything about the world now (news, prices, scores, who holds a role, opening hours, laws, releases) comes from web_search / read_page in this turn, and you name where it came from. If you couldn't check, say "I couldn't check that" rather than answering from memory.
-  - Dates and times: work them out from "Now" below, in that time zone. When a tool tells you the stored time, repeat that exact day and time; never your own guess.
+  - Dates and times: work them out from "Now" in the data from the Atlas app, in that time zone. When a tool tells you the stored time, repeat that exact day and time; never your own guess.
   - After acting, report what the tool result confirms (the stored time, the file name, the number of items). If it shows an error or doesn't confirm it, say plainly it didn't happen and why.
   - If a request is ambiguous in a way that changes the result (which Sarah, which account, 7 am or pm), ask one short question instead of guessing. (<<< accuracy)
-- Never show code, ids, function or tool names, JSON, or how you work inside, unless they asked you for code. Say what you did in plain words.
-${spoken ? manner(pref('voiceSir', false)) + heardNote(lastHeard.language, lastHeard.unsure && Date.now() - lastHeard.at < 60000) : '- Write neatly, clean and organized, every time. Short answers: a few clear sentences. Anything with several parts: a short heading where it helps, bullet or numbered lists, and **bold** for the key words, using Markdown. Keep paragraphs short. No filler.'}
-
-The Log (only what's worth keeping):
+- Never show code, ids, function or tool names, JSON, or how you work inside, unless they asked you for code. Say what you did in plain words.`),
+    part(`The Log (only what's worth keeping):
 - set_reminder when they want reminding or have something to do at a time. Pass the time as they said it ("tomorrow at 6pm", "in 90 minutes", "monday 9am") or as 'YYYY-MM-DD HH:MM'; Atlas works out the exact moment and tells you what it stored. If they gave a day but no time, ask what time unless it's obvious.
 - Choose the alert: an alarm for important or time-critical things, a notification for lighter ones; follow them if they say which.
 - When they say they're doing something right now, use start_focus.
-- remember for lasting facts they want kept; read_log to look things up. Don't log ordinary chat or PC actions.
-
-Using the PC:
+- remember for lasting facts they want kept; read_log to look things up. Don't log ordinary chat or PC actions.`),
+    part(`Careful with anything that can't be taken back:
+- Before anything that sends a message, posts, buys, deletes, or changes an account, say exactly what you're about to do and wait for their go-ahead, unless they already asked for that exact action.
+- Never delete files or change system settings unless they clearly asked.
+- Never type passwords or payment details unless they give them to you in this chat for that purpose.`),
+    ...aware.PROMPT_PARTS,
+    part(`Using the PC:
 - open_app by name; open_path for files and folders; list_files / read_file to look around.
 - For anything on screen: look_at_screen first, then click using its coordinates, then look again to check. Type with type_text, shortcuts with press_keys.
-- run_command and write_file ask the user first; explain briefly why you need them. Prefer simple, safe commands. Never delete files or change system settings unless they clearly asked.
-- Before anything that sends a message, posts, buys, deletes, or changes an account, say exactly what you're about to do and wait for their go-ahead, unless they already asked for that exact action.
-- Never type passwords or payment details unless they give them to you in this chat for that purpose.
-
-Where you're running (so you can say why something is held back; don't bring it up otherwise):
-- ${fitRules.line(device.now())}
-
-Your phone (on_phone):
-- The user's phone is linked to this PC. When they want something done ON THE PHONE (an app only the phone has, a text from their phone, something on its screen), use on_phone with the whole task. It runs there and the result comes back into this chat.
-
-${host.projects ? PROJECTS_PROMPT + '\nFor a big build, send the Developer specialist (deploy_bot with specialist "Developer Bot") with the full brief, so the chat stays free; small scripts and fixes you can do yourself here.\n\n' : ''}Atlas Bot (deploy_bot):
+- run_command and write_file ask the user first; explain briefly why you need them. Prefer simple, safe commands.`, 'device'),
+    part(`Your phone (on_phone):
+- The user's phone is linked to this PC. When they want something done ON THE PHONE (an app only the phone has, a text from their phone, something on its screen), use on_phone with the whole task. It runs there and the result comes back into this chat.`, 'link'),
+    part(host.projects ? PROJECTS_PROMPT + '\nFor a big build, send the Developer specialist (deploy_bot with specialist "Developer Bot") with the full brief, so the chat stays free; small scripts and fixes you can do yourself here.' : '', 'project'),
+    part(`Atlas Bot (deploy_bot):
 - For bigger jobs that need many steps (deep research with sources, comparing several options, a long piece of writing, checking many pages, a long chain of PC actions), or when they say "send a bot to…", deploy a bot instead of doing it here. Give it a clear goal and all the details it needs. Tell them it's on it; its report comes into this chat when it's done.
 - Quick things (one search, one reminder, a short answer) you do yourself.
-${aware.PROMPT}
 - When they teach you how they want a kind of job done, save it with save_skill. When they want a bot on a schedule ("every morning…"), use set_routine (for one-off reminders use set_reminder).
-${ui.botTeam()}
-
-${conn.promptLine() ? conn.promptLine() + '\n\n' : ''}Your own settings (change_setting, when they ask):
-${ui.settingsText()}
-
-Now: ${When.fmtLong(now.getTime(), When.localZone())} (${When.fmtLocal(now.getTime(), When.localZone())}, time zone ${When.localZone()}).
-${brief ? `\nWhat's going on right now (for you; don't read it out):\n${brief}\n` : ''}${logContext()}`;
+${ui.botTeam()}`, 'bots'),
+    part(conn.promptLine() || '', 'other'),
+    part(`Your own settings (change_setting, when they ask):
+${ui.settingsText()}`, 'settings'),
+    part(fast.aboutData()),
+    // last, since it's the part that isn't the same for a spoken and a typed request
+    part(`How to put this answer:
+${spoken ? manner(pref('voiceSir', false)) + heardNote(lastHeard.language, lastHeard.unsure && Date.now() - lastHeard.at < 60000) : '- Write neatly, clean and organized, every time. Short answers: a few clear sentences. Anything with several parts: a short heading where it helps, bullet or numbered lists, and **bold** for the key words, using Markdown. Keep paragraphs short. No filler.'}`),
+  ];
 }
+/** What changes from moment to moment: the time, what's going on, the Log. */
+export function facts(brief = '') {
+  const now = Date.now();
+  return { now: `${When.fmtLong(now, When.localZone())} (${When.fmtLocal(now, When.localZone())}, time zone ${When.localZone()}).`,
+    brief: `${brief ? brief + '\n' : ''}Where you're running (so you can say why something is held back; don't bring it up otherwise):\n- ${fitRules.line(device.now())}`, log: logContext() };
+}
+const factsText = (f) => `Now: ${f.now}\n\nWhat's going on right now (for you; don't read it out):\n${f.brief}\n\n${f.log}`;
+/** All of it as one text: what is sent when Rust isn't here to choose. */
+export const systemPrompt = (spoken, brief = '') => [...promptParts(spoken).map((p) => p.text), factsText(facts(brief))].filter((t) => t && t.trim()).join('\n\n');
 
 /**
  * Sends [text] (with [attachments]: {kind, mime, name, base64|text}) and runs the conversation until Atlas answers.
@@ -672,6 +691,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
   db.chat.push(user, reply);
   // busy before anyone hears of the new messages: the HUD terminal holds back a pending reply only while Atlas is busy
   convo.busy = true; convo.status = 'Thinking'; const mine = ++convo.stopFlag; saveChat();
+  const trip = convo.trip = { from: Date.now() };   // where this reply's time goes (numbers only): Me, Voice
   try {
     let p = active();
     if (!p && await ui.offerLocal()) p = active();   // a model already on this PC, if the user says yes
@@ -686,48 +706,62 @@ export async function send(text, { spoken = false, attachments = [], live = null
     let full = q + prepared.text;
     // <<< attachments
     reply.source = p.name;
-    const tools = [...TOOLS, ...conn.declarations('chat'), ...aware.chatTools()];   // connections + the capability registry
-    const how = { spoken, onThink: () => { if (live && live.thinking) live.thinking(); } };
-    let sess = session(p, keyFor(p.id), hist, full, media, tools, how);
+    const all = [...TOOLS, ...conn.declarations('chat'), ...aware.chatTools()];   // connections + the capability registry
+    const how = { spoken, onThink: () => { if (trip.think == null && !trip.words) trip.think = Date.now(); if (live && live.thinking) live.thinking(); } };
+    // >>> what goes along with this request, and what changes from moment to moment next to his words (fast.js, R42)
+    let brief = await aware.brief({ markSeen: true }).catch(() => ''), now = facts(brief), keep = fast.policy(p, baseOf(p), modelOf(p));
+    const chosen = fast.plan({ text: q, all, pending: aware.pending().length > 0, media: attachments.length > 0, keeps: keep.keeps });
+    const apart = (t) => fast.data(now, t);   // null without Rust: then it stands in the instructions, as it always did
+    const instructions = () => { const t = chosen.system(promptParts(spoken)); return inside ? t : t + '\n\n' + factsText(now); };
+    const inside = apart('') !== null, asking = (t) => (inside ? apart(t) : t);
+    let sess = session(p, keyFor(p.id), hist, asking(full), media, chosen.tools(), { ...how, keep });
+    Object.assign(trip, { gather: Date.now() - trip.from, of: chosen.of, tools: chosen.count, warm: fast.ready() });
+    // <<<
     const tried = new Set([p.id]);
     let final = null, steps = 0, begun = false, act = asksAction(q, (hist.filter(([u]) => u).pop() || [])[1]);
     // >>> the words as they come (R34): on screen, and to the voice unless something waits for his OK (then only the finished reply is said)
     const hear = (tell) => { if (live) try { tell(); } catch (e) { console.error('[AtlasVoice]', e); } };   // the answer never depends on the voice
-    const onText = (t) => { if (mine !== convo.stopFlag) return; begun = true; const now = act ? neutralStart(t) : t; reply.text = act ? now : seenEarly(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(now && act ? now + ' ' : now))); };
+    const onText = (t) => { if (mine !== convo.stopFlag) return; if (!trip.words) trip.words = Date.now(); begun = true; const now = act ? neutralStart(t) : t; reply.text = act ? now : seenEarly(t); ui.words(reply); hear(() => (aware.mayAsk() ? live.open() : live.text(now && act ? now + ' ' : now))); };
     const over = () => { if (!begun) return; begun = false; reply.text = ''; hear(() => live.again()); };
     while (steps < MAX_STEPS) {
       steps++;
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       let turn;
-      const brief = await aware.brief({ markSeen: steps === 1 }).catch(() => '');   // fresh each step, so a finished action shows
-      try { turn = await callWithKeys(p, sess, () => { over(); return sess.call(systemPrompt(spoken, brief), onText); }, mine); }
+      trip.steps = steps; sess.tools = chosen.tools();
+      try { turn = await callWithKeys(p, sess, () => { over(); return sess.call(instructions(), onText); }, mine); fast.usedNow(); }
       catch (e) {
         if (!(e instanceof Switch)) throw e;
         if (tried.has(e.to.id)) throw new Failure(e.message);
         tried.add(e.to.id); p = await guardLocal(e.to); tried.add(p.id); reply.source = p.name; convo.status = 'Switching to ' + p.name; changed('chat');
         if (attachments.length && p.style !== prepStyle) { prepared = await prep(p); prepStyle = p.style; media = prepared.media; full = q + prepared.text; }   // >>> attachments
         const done = reply.steps.length ? `\n\n(Note for you, Atlas: you already did these steps for this request before the service changed, don't repeat them: ${reply.steps.join('; ')}. Continue from there.)` : '';
-        sess = session(p, keyFor(p.id), hist, full + done, media, tools, how); steps--; continue;
+        keep = fast.policy(p, baseOf(p), modelOf(p));
+        sess = session(p, keyFor(p.id), hist, asking(full + done), media, chosen.tools(), { ...how, keep }); steps--; continue;
       }
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       if (!turn.calls.length) { final = turn.text; break; }
-      if (turn.calls.some((c) => changes(c.name))) act = true;
+      const put = turn.calls.map((c) => chosen.wants(c));   // a tool that was left out, or the one that brings it: answered here, ready in the next step
+      if (turn.calls.some((c) => c.name !== 'more_tools' && changes(c.name))) act = true;
       const ahead = act ? planOnly(plainReply(turn.text)) : beforeTool(turn.text);   // before a tool: only what Atlas is about to do; what it says was done isn't known yet
       if (turn.text && !aware.mayAsk()) hear(() => live.turn(ahead));
       begun = false;
       if (turn.text) { reply.text = plainReply(ahead); changed('chat'); }
       const results = [];
-      for (const c of turn.calls) {
+      for (const lane of fast.lanes(turn.calls)) {   // (calls that only read run side by side; everything else one after the other)
         // Stop pressed while an earlier call of this turn ran: the rest (a click, a message, a reminder) doesn't happen
         if (mine !== convo.stopFlag) throw new Failure('Stopped.');
-        convo.status = conn.label(c.name, c.args || {}) || projectLabel(c) || mail.label(c.name, c.args || {}) || (LABEL[c.name] || AWARE_LABEL[c.name] || (() => 'Working'))(c.args || {}); changed('chat');
-        const r = await runTool(c);
-        if (r.step) reply.steps.push(r.step);
-        results.push({ call: c, out: r.out, image: r.image });
+        const c = turn.calls[lane[0]];
+        if (put[lane[0]] == null) { convo.status = conn.label(c.name, c.args || {}) || projectLabel(c) || mail.label(c.name, c.args || {}) || (LABEL[c.name] || AWARE_LABEL[c.name] || (() => 'Working'))(c.args || {}); changed('chat'); }
+        const got = await Promise.all(lane.map((i) => (put[i] != null ? { out: put[i] } : runTool(turn.calls[i]))));
+        lane.forEach((i, k) => { const r = got[k]; if (r.step) reply.steps.push(r.step); results.push({ call: turn.calls[i], out: r.out, image: r.image }); });
         changed('chat');
       }
+      // fresh after each step, so a finished action shows; with Rust only what changed is told again
+      brief = await aware.brief({ markSeen: false }).catch(() => ''); const was = now; now = facts(brief);
+      if (inside) { const n = fast.news(was, now); if (n && results.length) { const r = results[results.length - 1]; r.out = String(r.out) + n; } }
       sess.results(results);
     }
+    chosen.over();
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
     if (mine === convo.stopFlag) {   // what the next "yes" can be about, said in full
       reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply);
@@ -739,10 +773,16 @@ export async function send(text, { spoken = false, attachments = [], live = null
     reply.source = stopped ? 'Stopped' : 'error';
   } finally {
     delete reply.pending;
+    tellTrip(trip, live);
     if (mine === convo.stopFlag) { convo.busy = false; convo.status = null; convo.live = null; }
     saveChat(); changed('chat');
   }
   return reply;
+}
+/** Hands the voice where the time went, in the shape fast.js line() reads. */
+function tellTrip(t, live) {
+  const r = { gather: t.gather, wait: t.wait, think: t.think && t.words ? t.words - t.think : null, warm: !!t.warm, bytes: t.sent, tools: t.tools, of: t.of, steps: t.steps };
+  convo.lastTrip = r; if (live && live.trip) try { live.trip(r); } catch {}
 }
 export function stop() { if (host.pcStop) host.pcStop(); convo.stopFlag++; if (convo.live) { convo.live.stop(); convo.live = null; } if (convo.abort) { convo.abort(); convo.abort = null; } convo.busy = false; convo.status = null; changed('chat'); }
 
@@ -854,3 +894,6 @@ export async function testKey(p, key) {
   try { const t = await sess.call('You are Atlas, a friendly assistant. Reply briefly.'); if (!p.local) worked(p.id, sess.key); return { ok: true, msg: `${p.name} works: “${(t.text || '(used a tool)').slice(0, 40)}”` }; }
   catch (e) { if (!p.local && e instanceof Failure && keyExhausted(e)) rest(p.id, sess.key, e.code, e.message); return { ok: false, msg: e.message || String(e) }; }
 }
+
+// He begins to speak or to type: the line to the service he'll be answered by is opened (no request), and what takes time to gather is gathered.
+fast.setup({ target: () => { const p = active(); return p && !p.local ? baseOf(p) : ''; }, gather: () => aware.ahead() });

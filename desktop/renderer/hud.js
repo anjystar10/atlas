@@ -2,6 +2,7 @@
 // middle, live cards for whatever Atlas and its bots are doing, a results wall Atlas lays out with show_panels, and a
 // terminal for typing. It's a layer over the classic window (same store, brain, voice, bots and sync), so nothing is
 // duplicated: app.js plugs its submit/listen/new-chat in with init() and hands over to it while the HUD is on.
+import { prepare } from './fast.js';
 import { db, pref, setPref, onChange } from './store.js';
 import * as brain from './brain.js';
 import * as voice from './voice.js';
@@ -474,6 +475,7 @@ function buildTerm() {
   t.querySelector('#termsize').onclick = () => { termFull = !termFull; t.classList.toggle('full', termFull); t.querySelector('#termsize').textContent = termFull ? 'Half' : 'Full'; };
   t.querySelector('#termform').onsubmit = (e) => { e.preventDefault(); const inp = $('#termin'); const v = inp.value; inp.value = ''; termInput(v); };
   const hist = []; let hi = 0;
+  t.querySelector('#termin').addEventListener('input', () => prepare());   // (the line to the AI is opened while he types: fast.js)
   t.querySelector('#termin').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) { hist.push(v); hi = hist.length; } }
     if (e.key === 'ArrowUp' && hist.length) { e.preventDefault(); hi = Math.max(0, hi - 1); e.target.value = hist[hi]; }

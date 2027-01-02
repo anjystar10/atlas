@@ -7,6 +7,7 @@ import * as keyshare from './keyshare.js';
 import * as botmirror from './botmirror.js';
 import * as voice from './voice.js';
 import { timesLine, endsTalk } from './speech.js';
+import * as fast from './fast.js';
 import { Mind, setSource as mindSource, refresh as mindRefresh, awake, setAwake } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
 import { renderMarkdown } from './md.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
@@ -479,7 +480,7 @@ function buildComposer() {
     <div class="round go" id="go" title="Speak">${ICON.mic}</div></div>
     <div class="hint">Enter to send · Shift+Enter for a new line · Esc to stop · Ctrl+Shift+Space to talk from anywhere</div></div>`;
   const ta = $('#ask');
-  ta.addEventListener('input', () => { autosize(); updateSend(); });
+  ta.addEventListener('input', () => { autosize(); updateSend(); fast.prepare(); });   // (typing: the line to the AI is opened, nothing is sent)
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
   ta.addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files || [])]; if (files.length) { e.preventDefault(); files.forEach(addFileObject); } });
   $('#attach').onclick = async () => { for (const p of await host.pickFiles()) await addPath(p); };
@@ -592,6 +593,7 @@ function showTray() {
   if (adding) { const el = h(`<div class="small adding" title="Stop adding" role="button">${esc(adding.line)}</div>`); el.onclick = () => { host.attach.cancel(adding.id); }; t.appendChild(el); }
 }
 async function newChat() {
+  fast.forget();
   if (!(await sheet({ title: 'Start a New Chat?', body: 'This clears the conversation here' + (sync.code() ? ' and on your phone' : '') + '. Your Log stays as it is.', primary: 'New Chat' }))) return false;
   store.clearChat(); render(); return true;
 }
@@ -885,7 +887,7 @@ function renderMe(page) {
   vc.appendChild(settingRow('Natural Voice', voice.naturalOn(), (on) => { voice.setNatural(on); render(true); }, 'Off: Daniel, the backup voice below, reads the replies.'));
   const eng = voice.engine();
   vc.appendChild(h(`<p class="small muted">${!voice.naturalOn() ? (voice.danielHere() ? 'Using Daniel, the backup voice.' : "Natural Voice is off and Daniel isn't downloaded, so replies stay on the screen.") : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. ' + (voice.danielHere() ? 'Until then, Daniel.' : 'Until then replies stay on the screen, unless you download Daniel below.')}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
-  if (voice.lastTimes()) vc.appendChild(h(`<p class="small muted">${esc(timesLine(voice.lastTimes()))}</p>`));   // >>> how long the last reply made him wait (R34)
+  if (voice.lastTimes()) vc.appendChild(h(`<p class="small muted">${esc([timesLine(voice.lastTimes()), fast.line(voice.lastTimes().trip)].filter(Boolean).join(' '))}</p>`));   // >>> how long the last reply made him wait (R34)
   // >>> voice check: which voice really speaks, and exactly why another one can't (voice.testAll)
   const vst = Object.entries(voice.state.engines || {}).filter(([k]) => voice.ENGINES.includes(k));
   if (vst.length) vc.appendChild(h(`<p class="small muted" style="white-space:pre-line">${esc(vst.map(([k, v]) => voice.engineName(k) + ': ' + v).join('\n'))}</p>`));
