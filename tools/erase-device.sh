@@ -42,7 +42,7 @@ through() { # theme, tick (1: also his saved pictures): the same from outside, a
   top | tee -a $OUT/log.txt | grep -q "$PKG/.MainActivity" && echo "ok   $1: Atlas opened again by itself" || { echo "FAIL $1: not in front: $(top)"; bad=1; }
   adb exec-out screencap -p > "$OUT/$1-6-new-again.png"
 }
-sleep 2; pin; adb shell cmd connectivity airplane-mode enable; adb shell svc wifi disable; adb shell svc data disable; sleep 6   # no network: a made-up link code never reaches the real sync cloud
+sleep 2; pin; bash tools/ci/offline-emulator.sh || exit 1   # no network: a made-up link code never reaches the real sync cloud
 adb shell wm size | tee -a $OUT/log.txt
 for theme in dark light; do
   t=$([ $theme = light ] && echo 1 || echo 0); fill; press $theme; through $theme $t; clean "erased for real ($theme)" $((1 - t))

@@ -41,13 +41,29 @@ fn a_failed_action_is_not_done() {
 #[test]
 fn all_of_a_request_is_shown() {
     let f = fixture("yes-fixtures.json");
-    for (kind, rule) in [("closing", "yes.closing"), ("detail", "yes.detail"), ("form", "yes.form")] {
+    for (kind, rule) in [("closing", "yes.closing"), ("detail", "yes.detail")] {
         let cases = f[kind].as_array().unwrap();
         assert!(cases.len() > 3);
         for c in cases {
             assert_eq!(call(rule, &c["args"]).unwrap(), c["out"], "{kind}: {}", c["name"]);
         }
     }
+}
+
+/// What a step on a website sends: what Atlas typed itself, never what stands on the page.
+#[test]
+fn a_press_on_a_page_shows_what_atlas_typed() {
+    let f = fixture("yes-fixtures.json");
+    for c in f["page"].as_array().unwrap() {
+        let mut record = if c["typed"].is_null() { Value::Null } else { json!({ "fields": [], "cut": false }) };
+        for field in c["typed"].as_array().into_iter().flatten() {
+            record = call("page.typed", &json!({ "record": record, "field": field })).unwrap();
+        }
+        let x = json!({ "record": record, "earlier": c["earlier"], "press": c["press"], "page": c["page"] });
+        assert_eq!(call("page.sends", &x).unwrap(), c["out"], "{}", c["name"]);
+    }
+    let script = call("page.fieldScript", &json!({ "id": "4" })).unwrap();
+    assert!(script.as_str().unwrap().ends_with("})(\"4\")"));
 }
 
 /// How sure a yes has to be, for every hearing case the apps have.

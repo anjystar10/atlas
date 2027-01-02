@@ -16,6 +16,8 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 | R25-R8 | `app.rs`, `YesArea` | getting the keyboard back starts the wait again; an answering button gives the focus up |
 | ONE-R1 | `presses.rs`, `steady.rs`, `YesArea` | a yes by key counts only if your own Tab brought the keyboard to that button; otherwise the button gives it straight back |
 | ONE-R5 | `src/written.rs`, `steady.rs`, `TextArea` in `bots/kit.slint` | an answer in words follows the same rule: your own click or Tab brought the keyboard to its box, and every letter is yours (below) |
+| ONE-R7 | `services.rs` (`Whose`), `steady.rs` (`whose`), `chat.slint`, `hud.slint` | a message to Atlas says whose words it is; unless they are proven yours it goes, and is never a yes (below) |
+| ONE-R8 | `YesArea.unproven`, `bots.slint` | an answer whose words aren't proven yours is shown on a card, "Send This as Your Answer?" |
 | R25-R10, the rest | `onscreen.rs` | a dark display shows nothing: a request that came meanwhile has been seen by nobody, and the click that wakes it answers nothing |
 | R25-R9 | `steady.rs`, `gate.rs`, `guard.rs`, `trade/desk.rs` | every yes names exactly what it answers |
 | P7-R9, R8-R7 | `services.rs` | `approve(job, request, allow)`: a request that isn't the one waiting is not answered |
@@ -51,7 +53,12 @@ sheet's two buttons, the switches on the Link page). Its `key` names what it ans
   keyboard there; when Windows gives the keyboard back after another window, click in the box first. And however it is sent, with Enter or
   with Send, the words have to be yours: every change made by a key of yours, and by what that key writes. Your own Ctrl+V and your press on
   an @name count. Anything else (a draft Atlas brings back, dictation, the emoji panel, your Ctrl+Z bringing text back) makes it no answer until the box
-  is empty; Atlas says so. An ordinary message, when no question waits, isn't held to this.
+  is empty. Dictation, emoji, the touch keyboard and programs that write Yoruba letters all look like another program, so he isn't left without a way (ONE-R8): the words
+  come on a card, and his press on its yes button, after the usual 700 ms, sends exactly those. An ordinary message, when no question waits, isn't held to this.
+- **A message to Atlas** (ONE-R7) can be a yes as well. The chat's box and the HUD's line are followed like the answer boxes, and every message carries `Whose`: `Typed` only if
+  every word and the press that sends it are yours (and, with Enter, you brought the keyboard there, by a press on TEXT or on an idea too), otherwise
+  `Unproven`, which is what it is unless somebody says so. Ask Again is never yours. Nothing is refused: the message goes. Whether it is a yes is for the one rule of the phone and the PC,
+  `atlas_rules::yes`, through `Whose::judge`; the service that answers for the chat has to ask it, and `yes::answers` for what it is a yes to.
 - **A no** needs no waiting, but answers only the request it was pressed on.
 - **Nothing goes round it.** In `guarded!` blocks, what says yes is marked `yes`: the gate lets it through only while an
   accepted press on that button is being handled, and only for exactly what the button `answers` (`for (request)`): the request,
@@ -65,6 +72,9 @@ sheet's two buttons, the switches on the Link page). Its `key` names what it ans
   words begun before the question changed are held back once ("Read it, then send").
 - Lists with buttons change row by row (`rows.rs`), so a page update takes no press away; Stop never moves or is made anew.
 - Keys: Tab comes to DENY before ALLOW; in the HUD only Enter presses them, and the focus goes back to the window after.
+
+One limit of the keyboard's rule: if another program moves the keyboard to a box in the very pass of the event loop in which you press Tab, it
+counts as your Tab. The words and the Enter still have to be yours, in a box you are looking at.
 
 Limits: on Wayland no program can learn what lies over it, so a covering window isn't noticed there. X11 has no time on a
 press here, only the bound above, and neither X11 nor Wayland says whose hand made a press. Windows counts programs with the
@@ -145,7 +155,7 @@ After: run 52617135758 (`b11763e`), at 100 and 150 % on Windows, with every host
 - The keyboard asked for without a press: the toolkit turns that away by itself, which is why it never came. In this one case the test switches that off, so
   Atlas's own rule is what sends it back.
 
-`atlas-one-win-fix-red2` (never merge) has those two rules off, and both cases fail there. `atlas-one-win-fix-red` (never merge) has ONE-R5's rule off.
+`atlas-one-win-fix-red2` (never merge) has those two rules off, and both cases fail there. `atlas-one-win-fix-red` (never merge) has ONE-R5's rule off, `atlas-one-win-hand-red` (never merge) ONE-R7's.
 
 **No test can show the press that counts**: CI can't make hardware input. What it shows is that Windows' answer is there to be
 read as a press leaves the queue (2 for made-up input, 0 for a posted message; hardware is 1).
@@ -205,11 +215,14 @@ in here too.)
    show a yes arriving. If Windows calls one of his devices something other than hardware, its yes is refused, and says so.
 2. P7-R2 stays open until `measure-laptop.ps1` has run on his laptop, with his OK, for both renderers. The default renderer
    is unchanged until then.
-3. When real bots are connected, `atlas-agents` itself has to refuse an answer to a request, question or step that has passed.
-4. The sleeping screen (R25-R10) was tried with a pretended one: no test machine has a display that really goes dark. Windows' own word
+3. When the real chat is connected, it has to ask `Whose::judge` and `yes::put` before a message allows anything. The stand-in allows nothing.
+   **Today's PC app** (by reading): words he dictates, or a program writes for him, are no yes in its chat either, and it says so; he can press Allow on the card, or use his phone or his voice.
+   An *answer* to a bot isn't passed on from the chat then; in the bot's own conversation his press on Send is enough, and there nobody asks who wrote the words.
+4. When real bots are connected, `atlas-agents` itself has to refuse an answer to a request, question or step that has passed.
+5. The sleeping screen (R25-R10) was tried with a pretended one: no test machine has a display that really goes dark. Windows' own word
    for it and X11's (DPMS) are asked; Wayland doesn't tell.
-5. Never tried: two screens with different scales, a screen reader, a real touch screen. Wayland doesn't tell an app what
+6. Never tried: two screens with different scales, a screen reader, a real touch screen. Wayland doesn't tell an app what
    covers it, so there a covering window isn't noticed; on Windows, neither is an overlay that lets clicks through.
-6. Sheet, Tag, SecretField and the yes button are shared now; the two screens' kits still have doubles of smaller parts (a
+7. Sheet, Tag, SecretField and the yes button are shared now; the two screens' kits still have doubles of smaller parts (a
    text area, choice chips, full-width buttons).
-7. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).
+8. The Mind's drawing, the HUD on the Mind, the small Mind, the other pages in the new style (the review's steps 5 to 8).

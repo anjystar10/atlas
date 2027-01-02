@@ -6,6 +6,7 @@
 // at its time limit together with the program it started.
 // Run under xvfb:  npx electron --no-sandbox test/projects.e2e.js
 'use strict';
+require('./offline.js');
 const { app } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os');
 const { execFileSync } = require('child_process');

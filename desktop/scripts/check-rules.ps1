@@ -11,7 +11,7 @@ $env:ATLAS_RULES = ''; $env:ATLAS_STEPS = ''; $env:ATLAS_PCTEST = ''; $env:ATLAS
 
 function Start-Atlas($exe, $how) {
   Remove-Item -Recurse -Force $shots -ErrorAction SilentlyContinue; New-Item -ItemType Directory $shots | Out-Null
-  $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-rules-$($how -replace ' ', '-')"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null
+  $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-rules-$($how -replace ' ', '-')"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null; Set-Content (Join-Path $env:ATLAS_DATA 'MADE-UP-DATA') ''   # (the mark without which the installed app won't start on other data: netguard.js)
   $p = Start-Process $exe -PassThru -RedirectStandardOutput "$shots\out.txt" -RedirectStandardError "$shots\err.txt"
   if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "$how`: it did not finish" }
   if (-not (Test-Path "$shots\shot-0.png")) { Get-Content "$shots\*.txt" | Out-Host; throw "$how`: the page never opened" }

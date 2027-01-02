@@ -3,6 +3,7 @@
 // with no check at all, as if Atlas's window had appeared just after pcguard.js looked), and pc.js's own tools are run
 // at the window too. Elsewhere Electron's input events stand in. Run: npm run test:shield
 'use strict';
+require('./offline.js');
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const { spawn } = require('child_process');
 const assert = require('assert/strict'); const fs = require('fs'); const os = require('os'); const path = require('path');

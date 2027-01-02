@@ -4,6 +4,7 @@
 // the floating orb, and controlling the PC (see pc.js).
 'use strict';
 const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage, utilityProcess } = require('electron');
+require('./netguard').install(app);   // first: a test's app reaches nothing but this machine. Never on his PC
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
@@ -257,7 +258,7 @@ ipcMain.handle('app:autostart', (e, on) => {
   // Windows compares the registered command line: asked without the same args, openAtLogin is always false
   return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
 });
-ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, data: DATA() }));
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, data: DATA(), testMode: require('./netguard').testMode() }));
 ipcMain.handle('rules:status', (e) => (fromMain(e) ? require('./rules').status() : null));   // which engine answered here, for self_status
 // >>> self-awareness: the changelog, what's around on this PC, and updating Atlas (selfhost.js)
 const selfhost = require('./selfhost');
@@ -352,8 +353,9 @@ ipcMain.handle('bot:browser-check', async (e, jobId, title, name, args) => {
   if (!fromMain(e) || !okJob(jobId)) return null;
   try { return await botBrowser.check(jobId, String(title || ''), name, args || {}); } catch { return null; }
 });
+ipcMain.handle('bot:browser-sends', async (e, jobId, name, args, earlier) => (fromMain(e) && okJob(jobId) ? botBrowser.sends(jobId, String(name), args || {}, earlier === true) : null));
 ipcMain.handle('bot:browser-show', (e, jobId, title) => { if (!fromMain(e) || !okJob(jobId)) return false; return botBrowser.show(jobId, String(title || '')); });
-ipcMain.handle('bot:browser-close', (e, jobId) => { if (fromMain(e) && okJob(jobId)) botBrowser.close(jobId); return true; });
+ipcMain.handle('bot:browser-close', (e, jobId) => { if (fromMain(e) && okJob(jobId)) botBrowser.done(jobId); return true; });
 ipcMain.handle('bot:browser-info', (e, jobId) => (fromMain(e) && okJob(jobId) ? botBrowser.info(jobId) : { open: false }));
 // <<< bot browser
 // >>> bot files (see botfiles.js): the job folder, documents, spreadsheets, pages, and the Library

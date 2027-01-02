@@ -2,6 +2,7 @@
 //   npx electron test/browser.e2e.js            the tools one by one
 // Exits 0 when every check passes.
 'use strict';
+if (!process.env.ATLAS_NET) require('./offline.js');   // (ATLAS_NET, by hand only: also one real page, example.com)
 const W = (x) => (x && typeof x === 'object' ? x.what : x);   // check() may say more than a sentence (money, everything it says)
 const { app } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os');
@@ -74,16 +75,21 @@ app.whenReady().then(async () => {
     r = await run('browser_click', { target: 'Place order' });
     assert.equal(got.orders, 1, r.out.slice(0, 600)); assert.match(r.out, /Order number 1001/);
   });
-  await check('all that a page would send is read: the form, or every box when there is none (ONE-S2)', async () => {
-    const rust = require('../rules.js').status().loaded, form = async (n, a) => (await bb.check(J, T, n, a)).form, wc = bb.jobs.get(J).win.webContents; console.log('     Rust is ' + (rust ? 'here' : 'not here: then it says it could not be read'));
-    await run('browser_open', { url: base + '/shop' });
-    const type = await form('browser_type', { target: 'Quantity', text: '2', submit: true }); assert.equal(type.typed, '2');
-    if (!rust) { assert.equal(type.fields, null); return; }
-    const say = (f) => JSON.parse(require('../rulecore/build/atlas_rules.node').call('yes.form', JSON.stringify(f)));
-    assert.equal(say(type), 'Quantity: 2'); assert.equal(say(await form('browser_click', { target: 'Place order' })), 'Quantity: 1');
-    await wc.executeJavaScript(`document.body.innerHTML = '<div contenteditable="true" aria-label="Message">I agree<br>to all</div><input type="hidden" name="t" value="secret"><input placeholder="Code" autocomplete="one-time-code" value="1234"><label><input type="checkbox" checked>Copy me</label><select aria-label="To"><option>Ada</option><option selected>Bob</option></select><textarea aria-label="Note"></textarea><button>Send</button>', 0`);
-    assert.equal(say(await form('browser_click', { target: 'Send' })), 'Code: (filled in, not shown here)\nCopy me: ticked\nTo: Bob\nMessage: I agree\nto all');
-    await wc.executeJavaScript("document.querySelector('[contenteditable]').focus(), 0"); assert.match(say(await form('browser_press', { key: 'Enter' })), /Message: I agree\nto all$/);
+  await check('a request shows what Atlas typed in this task, and nothing that stands on the page (ONE-S6 to S10)', async () => {
+    const rust = require('../rules.js').status().loaded, P = 'page12345', wc = () => bb.jobs.get(P).win.webContents, go = (n, a) => bb.run(P, 'Another job', n, a), O = "Other things on the page aren't shown here."; console.log('     Rust is ' + (rust ? 'here' : 'not here: then it says that it is not sure'));
+    await go('browser_open', { url: base + '/shop' });
+    if (!rust) { assert.match(await bb.sends(P, 'browser_click', { target: 'Place order' }), /^Atlas can't show all that will be sent/); bb.done(P); return; }
+    const at = (await wc().executeJavaScript('location.host')) + '/shop';
+    assert.equal(await bb.sends(P, 'browser_type', { target: 'Quantity', text: '2', submit: true }), `What Atlas typed for this:\nQuantity: 2\nIt presses: Enter\nOn the page: ${at}\n${O}`);
+    assert.equal(await bb.sends(P, 'browser_click', { target: 'Place order' }), `Atlas has typed nothing for this.\nIt presses: Place order\nOn the page: ${at}\n${O}`, 'asking adds nothing');
+    await wc().executeJavaScript(`document.body.innerHTML = '<div contenteditable="true" aria-label="Message">OLD SECRET 482113</div><input aria-label="Verification code" value="OLD 999111"><input type="hidden" name="t" value="HIDDEN"><label>Nick<input value="OLD NICK"></label><select aria-label="To"><option>Ada</option><option selected>Bob</option></select><button>Send</button>', 0`);
+    await go('browser_read', {});
+    await go('browser_type', { target: 'Message', text: 'I agree\nto all' }); await go('browser_type', { target: 'Verification code', text: '482113' }); await go('browser_select', { target: 'To', option: 'Ada' });
+    const s = await bb.sends(P, 'browser_click', { target: 'Send' }); assert.equal(s, `What Atlas typed for this:\nMessage: I agree\nto all\nVerification code: (hidden)\nTo: Ada\nIt presses: Send\nOn the page: ${at}\n${O}\nWhat went into fields for passwords, codes and cards is hidden.`);
+    const before = s; await go('browser_type', { target: 'Nick', text: 'Anjy' }); const now = await bb.sends(P, 'browser_press', { key: 'Enter' }); assert.match(now, /Nick: Anjy\n/); assert.notEqual(now, before); assert.doesNotMatch(now + JSON.stringify(await bb.check(P, 'x', 'browser_press', { key: 'Enter' })), /OLD|HIDDEN|482113/);
+    await wc().executeJavaScript("document.body.innerHTML = '<div contenteditable=true>OLD SECRET 482113</div>'; document.querySelector('div').focus(), 0"); const what = W(await bb.check(P, 'x', 'browser_press', { key: 'Enter' })); assert.match(what, /^Press Enter in “the message box”/, 'nor is a box named by its text');
+    bb.done(P);
+    const Q = 'page67890'; bb.jobs.delete(Q); await bb.run(Q, 'Job after a restart', 'browser_open', { url: base + '/shop' }); assert.match(await bb.sends(Q, 'browser_click', { target: 'Place order' }, true), /^Atlas can't show all that will be sent/, 'typed before Atlas was closed'); bb.done(Q);
   });
   await check('passwords are refused; the sign-in page is flagged', async () => {
     r = await run('browser_open', { url: base + '/login' });

@@ -39,8 +39,6 @@ export const endOf = (m) => { const e = ends.get(m); return e && e.text === m.te
 
 /** What the sentence [what] leaves out of a request in the chat, whole. [extra]: said instead of the arguments (an email's text, what a page would send). */
 export const detailOf = (tool, args, what, extra = '') => only('yes.detail', () => ({ tool, args: args || {}, what, extra: String(extra || '') }), () => String(extra || ''), (o) => String(o));
-/** What a web page would send. [form]: { fields, typed } as botbrowser.js read it (fields null: it couldn't be read). */
-export const formDetail = (form) => only('yes.form', () => ({ fields: (form && form.fields) || null, typed: (form && form.typed) ?? null }), () => String((form && form.typed) || ''), (o) => String(o));
 
 /** Rust isn't here to check a yes (an antivirus may have taken its file away). */
 export const missing = () => judge({ text: 'yes', hand: true, trust: 'typed' }).no === 'off';

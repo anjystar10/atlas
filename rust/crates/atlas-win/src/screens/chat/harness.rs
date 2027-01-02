@@ -31,7 +31,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEve
 use super::stream_mock::{LONG_REPLY, StreamingChat};
 use crate::app::{App, Options};
 use crate::mock::{MockAtlas, Scenario};
-use crate::services::{Chat, Event, Hub, Message, Services};
+use crate::services::{Chat, Event, Hub, Message, Services, Whose};
 use crate::{ChatData, LogData, MeData, Motion, Shell};
 
 /// What a scene starts with.
@@ -69,7 +69,7 @@ fn terminal(app: &App) {
 
 fn send(app: &App) {
     app.ui.global::<Motion>().set_live(true);
-    app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into());
+    app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into(), "click".into());
 }
 
 fn reminder(app: &App) {
@@ -261,7 +261,7 @@ impl Chat for Locked {
     fn messages(&self) -> Vec<Message> {
         self.0.messages()
     }
-    fn send(&self, _text: &str, _spoken: bool) -> bool {
+    fn send(&self, _text: &str, _whose: Whose) -> bool {
         false
     }
     fn stop(&self) {
@@ -299,7 +299,7 @@ fn refusal() -> Result<(), String> {
         };
         let app = App::with_services(options(&scene), &hub, services).map_err(|e| e.to_string())?;
         app.ui.global::<ChatData>().set_draft("hello".into());
-        app.ui.global::<ChatData>().invoke_send("hello".into());
+        app.ui.global::<ChatData>().invoke_send("hello".into(), "click".into());
         app.refresh(&Event::Chat);
         let draft = app.ui.global::<ChatData>().get_draft();
         let toast = app.ui.global::<Shell>().get_toast_text();
@@ -430,7 +430,7 @@ fn frames(run: &Rc<Run>) {
     let cpu0 = Rc::new(Cell::new(cpu_seconds()));
     // 1. stream: send, then wait for the reply to finish and flow out
     if let Some(app) = run.current.borrow().as_ref() {
-        app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into());
+        app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into(), "click".into());
     }
     let poll = Rc::new(slint::Timer::default());
     let (run2, rec2, poll2, chat2) = (run.clone(), rec.clone(), poll.clone(), chat.clone());

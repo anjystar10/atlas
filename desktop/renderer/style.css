@@ -463,3 +463,6 @@ ul.tight { margin: 6px 0 0; padding-left: 18px; } ul.tight li { margin: 3px 0; c
 /* a request, word for word as it will be sent */
 .asked-all { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 .asks { overflow-wrap: anywhere; } .asks pre { white-space: pre-wrap; } .asks .tablewrap table { width: 100%; table-layout: fixed; } .asks .tablewrap th, .asks .tablewrap td { white-space: normal; overflow-wrap: anywhere; }
+
+/* a test's copy of the installed app (netguard.js): the same dark words on a solid amber bar in both themes, over everything, and in nobody's way */
+#testmode { position: fixed; left: 0; right: 0; top: 0; z-index: 99999; pointer-events: none; padding: 5px 12px; text-align: center; font: 700 13px/18px Onest, "Segoe UI", system-ui, sans-serif; color: #1A1405; background: #FFB020; }

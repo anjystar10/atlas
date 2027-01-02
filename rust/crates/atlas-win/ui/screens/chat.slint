@@ -23,7 +23,7 @@
 import { Theme, Motion } from "@shell/theme.slint";
 import { Glass, Btn, Icons } from "@shell/widgets.slint";
 import { Orb } from "@shell/orb.slint";
-import { Shell, OrbFrames } from "@shell/globals.slint";
+import { Shell, OrbFrames, Steady } from "@shell/globals.slint";
 import { Round, Sheet, Undim } from "chat/kit.slint";
 
 // Onest with the reply's line spacing (1.6) built in: StyledText has no line-height of its own
@@ -102,7 +102,8 @@ export global ChatData {
     in-out property <string> draft;
     // all the steps of the message whose receipts were clicked (the "What Atlas Did" sheet)
     in property <[string]> all-steps;
-    callback send(string);
+    // the words, and how: "enter" in the ask bar, or "click" on its button (src/steady.rs, `whose`)
+    callback send(string, string);
     callback listen();
     callback cancel-listen();
     callback stop();
@@ -750,10 +751,10 @@ export component ChatScreen inherits Rectangle {
     property <string> sheet: "";
     property <int> steps-of: -1;
 
-    function submit() {
+    function submit(how: string) {
         if (ChatData.draft != "") {
             root.follow = true;
-            ChatData.send(ChatData.draft);
+            ChatData.send(ChatData.draft, how);
         }
     }
 
@@ -844,7 +845,11 @@ export component ChatScreen inherits Rectangle {
                             idea-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {
+                                    // your press writes it, and brings the keyboard there
+                                    Steady.box-key("ask", "", "", true);
                                     ChatData.draft = idea;
+                                    Steady.box-changed("ask", ChatData.draft);
+                                    Steady.box-opens("ask");
                                     ask.focus();
                                     ask.set-selection-offsets(idea.character-count, idea.character-count);
                                 }
@@ -1038,7 +1043,7 @@ export component ChatScreen inherits Rectangle {
                         if (e.text == Key.Return && !e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt) {
                             // held down, it is still one Enter
                             if (!e.repeat) {
-                                root.submit();
+                                root.submit("enter");
                             }
                             return accept;
                         }
@@ -1053,7 +1058,8 @@ export component ChatScreen inherits Rectangle {
                         padding-right: 6px;
                         padding-top: 10px;
                         padding-bottom: 10px;
-                        Rectangle {
+                        ask-view := Rectangle {
+                            init => { Steady.box-went("ask"); }
                             height: min(200px - 20px, max(Theme.t-read * 1.45, ask.preferred-height));
                             clip: true;
                             Text {
@@ -1065,6 +1071,11 @@ export component ChatScreen inherits Rectangle {
                                 font-size: Theme.t-read;
                                 line-height-factor: 1.45;
                                 color: Theme.faint;
+                            }
+                            Timer {
+                                interval: 200ms;
+                                running: Motion.live && ask.has-focus;
+                                triggered => { Steady.box-at("ask", ask-view.absolute-position.x, ask-view.absolute-position.y, ask-view.width, ask-view.height); }
                             }
                             ask := TextInput {
                                 x: 0;
@@ -1080,6 +1091,19 @@ export component ChatScreen inherits Rectangle {
                                 color: Theme.fg;
                                 selection-background-color: Theme.select;
                                 accessible-label: "Ask Atlas";
+                                key-pressed(e) => {
+                                    Steady.box-key("ask", self.text, e.text, e.modifiers.control && !e.modifiers.alt && (e.text == "v" || e.text == "V"));
+                                    return reject;
+                                }
+                                changed has-focus => {
+                                    if (self.has-focus) {
+                                        Steady.box-came("ask", ask-view.absolute-position.x, ask-view.absolute-position.y, ask-view.width, ask-view.height);
+                                    } else {
+                                        Steady.box-went("ask");
+                                    }
+                                }
+                                changed text => { Steady.box-seen("ask", self.text); }
+                                edited => { Steady.box-changed("ask", self.text); }
                             }
                         }
                     }
@@ -1096,7 +1120,7 @@ export component ChatScreen inherits Rectangle {
                             if (root.busy) {
                                 ChatData.stop();
                             } else if (ChatData.draft != "") {
-                                root.submit();
+                                root.submit("click");
                             } else {
                                 ChatData.listen();
                             }

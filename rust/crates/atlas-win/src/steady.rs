@@ -46,6 +46,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::services::Whose;
 use crate::written::{Area, Boxes, Brings};
 
 /// How long a yes button has to have been in its place.
@@ -462,6 +463,27 @@ fn invited(ui: &crate::AppWindow, by_tab: bool) -> bool {
     }
 }
 
+/// Whose words a message from the box `field` is, which holds `words` now (ONE-R7). `how` it is sent: "enter" in the box, "click" on
+/// its button. They are yours only if all of them are, this very press is, and the Enter is in a box you brought the keyboard to.
+/// X11 and Wayland don't tell whose a press is, so there a program's count as yours.
+#[must_use]
+pub fn whose(ui: &crate::AppWindow, field: &str, words: &str, how: &str) -> Whose {
+    let sent = match how {
+        "enter" => BOXES.with_borrow(|b| b.invited(field)),
+        "click" => true,
+        _ => false,
+    };
+    let yours = sent && by_a_device(ui) && BOXES.with_borrow(|b| b.yours(field, words));
+    if yours { Whose::Typed } else { Whose::Unproven }
+}
+
+/// The press being handled opens the box `field`: if it is yours, you bring the keyboard there.
+pub fn opens(ui: &crate::AppWindow, field: &str) {
+    if by_a_device(ui) {
+        BOXES.with_borrow_mut(|b| b.opens(field));
+    }
+}
+
 /// Connects the markup's `Steady` global. `say` is told why a press didn't count.
 pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     use slint::ComponentHandle;
@@ -514,6 +536,9 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
         } else {
             verdict
         };
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<crate::Steady>().set_not_your_words(verdict == Verdict::NotYourWords);
+        }
         if verdict != Verdict::Counts {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             say(verdict);
@@ -540,6 +565,12 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
         BOXES.with_borrow_mut(|b| b.came(&field, Area { x, y, w, h }, pretending()));
     });
     s.on_box_at(|field, x, y, w, h| BOXES.with_borrow_mut(|b| b.at(&field, Area { x, y, w, h })));
+    let weak = ui.as_weak();
+    s.on_box_opens(move |field| {
+        if let Some(ui) = weak.upgrade() {
+            opens(&ui, &field);
+        }
+    });
     s.on_box_went(|field| BOXES.with_borrow_mut(|b| b.went(&field)));
     s.on_box_seen(|field, text| BOXES.with_borrow_mut(|b| b.seen(&field, &text)));
     s.on_box_key(|field, text, key, whole| BOXES.with_borrow_mut(|b| b.key(&field, &text, &key, whole)));
@@ -555,6 +586,23 @@ mod tests {
     use super::*;
 
     const A: Place = Place { x: 100.0, y: 200.0 };
+
+    /// ONE-R7: only [`whose`] says that a message is yours. Anything else in the app that said so would go round it.
+    #[test]
+    fn nobody_else_marks_a_message_as_yours() {
+        fn look(dir: &std::path::Path, found: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+                if e.path().is_dir() {
+                    look(&e.path(), found);
+                } else if std::fs::read_to_string(e.path()).is_ok_and(|s| s.contains(concat!("Whose::", "Typed"))) {
+                    found.push(e.file_name().to_string_lossy().into_owned());
+                }
+            }
+        }
+        let mut found = Vec::new();
+        look(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert_eq!(found, ["steady.rs"]);
+    }
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

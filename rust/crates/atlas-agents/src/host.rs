@@ -264,7 +264,7 @@ pub trait Host: Send + Sync + 'static {
     /// What an approval should show where the call's arguments only name the thing (an email draft: who to, the subject,
     /// the text). Empty: the arguments themselves are shown. Asked again just before the action runs: if it isn't the
     /// same any more, nothing is done.
-    fn approval_extra(&self, _call: ToolCall) -> BoxFuture<'_, String> {
+    fn approval_extra(&self, _job: Job, _call: ToolCall) -> BoxFuture<'_, String> {
         Box::pin(async { String::new() })
     }
     /// Phone: what the element a tap points at says now (an approved tap only happens if it still says the same).

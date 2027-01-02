@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use atlas_win::app::{App, Options};
 use atlas_win::mock::{MockAtlas, Scenario};
-use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services, Voice};
+use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services, Voice, Whose};
 use atlas_win::{BotsData, ChatData, HomeData, LinkData, Shell, TradeData, steady};
 use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -28,6 +28,10 @@ use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
 struct Notes {
     answers: Mutex<Vec<(String, bool)>>,
     sent: Mutex<Vec<String>>,
+    /// For each of them: was it a yes of his?
+    yes: Mutex<Vec<bool>>,
+    /// The conversation.
+    said: Mutex<Vec<Message>>,
     listened: Mutex<u32>,
     second: Mutex<u32>,
     /// What the job asks for; empty: something short.
@@ -75,10 +79,11 @@ impl Bots for Notes {
 
 impl Chat for Notes {
     fn messages(&self) -> Vec<Message> {
-        Vec::new()
+        self.said.lock().unwrap().clone()
     }
-    fn send(&self, text: &str, _spoken: bool) -> bool {
+    fn send(&self, text: &str, whose: Whose) -> bool {
         self.sent.lock().unwrap().push(text.to_owned());
+        self.yes.lock().unwrap().push(whose.judge(text).no.is_none());
         true
     }
     fn stop(&self) {}
@@ -296,6 +301,79 @@ fn a_message_to_a_bot_is_typed_and_sent() {
     assert_eq!(messages, d.get_c_messages());
 }
 
+/// ONE-R7: a yes written to Atlas approves things, so a message carries whether his own hand wrote and sent it. Without that it goes
+/// all the same, and is no yes.
+fn a_message_is_a_yes_only_in_his_own_hand() {
+    // the chat's box, and the HUD's line
+    for page in [Some("chat"), None] {
+        let w = World::new(page, None);
+        let at = if page.is_some() { "Ask Atlas" } else { "Type to Atlas" };
+        let data = w.app.ui.global::<ChatData>();
+        let put = |words: &str| {
+            if page.is_some() { data.set_draft(words.into()) } else { w.app.ui.set_term_input(words.into()) }
+        };
+        let went = |words: &str, yes: bool, why: &str| {
+            assert_eq!(std::mem::take(&mut *w.notes.sent.lock().unwrap()), [words], "{at}: {why}: it must go");
+            assert_eq!(std::mem::take(&mut *w.notes.yes.lock().unwrap()), [yes], "{at}: {why}");
+            put("");
+            w.pass(1000);
+        };
+        let click_in_it = || {
+            w.pass(1000);
+            w.click(w.at(at));
+            w.pass(1000);
+        };
+        if page.is_none() {
+            // his press on TEXT opens the line and brings the keyboard there
+            w.pass(1000);
+            w.click(w.at("TEXT"));
+            w.pass(300);
+            assert!(w.app.ui.get_term_open());
+        } else {
+            click_in_it();
+        }
+        w.typed("yes");
+        w.key(Key::Return);
+        went("yes", true, "his own yes");
+        put("yes please");
+        click_in_it();
+        w.key(Key::Return);
+        went("yes please", false, "somebody else's words");
+        put("go ahea");
+        click_in_it();
+        w.typed("d");
+        w.key(Key::Return);
+        went("go ahead", false, "one letter of his");
+        // the keyboard comes back from another window
+        click_in_it();
+        w.event(WindowEvent::WindowActiveChanged(false));
+        w.pass(100);
+        w.event(WindowEvent::WindowActiveChanged(true));
+        w.pass(1000);
+        w.typed("yeah");
+        w.key(Key::Return);
+        went("yeah", false, "an Enter he may have meant for that one");
+        click_in_it();
+        w.typed("yes, do it");
+        if page.is_some() {
+            w.click(w.at("Send"));
+        } else {
+            w.key(Key::Return);
+        }
+        went("yes, do it", true, "his own again");
+    }
+
+    // Ask Again sends words of his, but a button does it
+    let w = World::new(Some("chat"), None);
+    let line = |user: bool, text: &str| Message { user, text: text.into(), source: String::new(), steps: vec![] };
+    *w.notes.said.lock().unwrap() = vec![line(true, "yes, send it"), line(false, "Done.")];
+    w.app.refresh(&Event::Chat);
+    w.pass(100);
+    w.app.ui.global::<ChatData>().invoke_ask_again(1);
+    assert_eq!(*w.notes.sent.lock().unwrap(), ["yes, send it"]);
+    assert_eq!(*w.notes.yes.lock().unwrap(), [false], "Ask Again was a yes");
+}
+
 /// ONE-R5: Enter in the box that answers a question is a yes: he brought the keyboard there, and he wrote the words.
 fn an_answer_in_words_is_his() {
     // both boxes an answer can be written in: a conversation's, and the one on a mission's page
@@ -304,7 +382,11 @@ fn an_answer_in_words_is_his() {
         w.app.ui.window().set_size(LogicalSize::new(1180.0, 1700.0));
         let d = w.app.ui.global::<BotsData>();
         let sent = Rc::new(RefCell::new(Vec::<String>::new()));
-        let (note, weak) = (sent.clone(), w.app.ui.as_weak());
+        let (note, card, weak) = (sent.clone(), sent.clone(), w.app.ui.as_weak());
+        d.on_say(move |field, q, words| {
+            assert!(q == "q-words" && steady::saying_yes(&q) && (field == "answer") == mission);
+            card.borrow_mut().push(words.into());
+        });
         // what the service is asked, if it would take it as a yes to this question
         let take = move |q: SharedString| {
             let ui = weak.unwrap();
@@ -330,6 +412,16 @@ fn an_answer_in_words_is_his() {
             w.pass(1000); // the button has been there, and it is no double click
             w.click(w.at(label));
             w.pass(1000);
+        };
+        // nothing went; the words stand on a card of their own (ONE-R8), and he turns it away
+        let on_a_card = |words: &str, why: &str| {
+            assert!(took().is_empty(), "{label}: {why}");
+            assert_eq!(d.get_w_words(), words, "{label}: no card with the words");
+            w.pass(100);
+            assert!(w.find("Send This as Your Answer?").is_some());
+            w.key(Key::Escape);
+            w.pass(100);
+            assert!(took().is_empty() && d.get_w_field().is_empty() && w.find("Send This as Your Answer?").is_none());
         };
         let empty = || {
             while !holds().is_empty() {
@@ -360,13 +452,15 @@ fn an_answer_in_words_is_his() {
         put("yes");
         click_in_it();
         w.key(Key::Return);
-        assert!(took().is_empty(), "{label}: somebody else's words were his answer");
+        on_a_card("yes", "somebody else's words were his answer");
+        click_in_it();
         w.typed("!");
         assert_eq!(holds(), "yes!");
         w.key(Key::Return);
+        on_a_card("yes!", "one letter of his made the rest his");
         w.pass(1000);
         w.click(w.at("Send"));
-        assert!(took().is_empty(), "{label}: one letter of his made the rest his");
+        on_a_card("yes!", "his click on Send made the words his");
         click_in_it();
         empty();
         w.typed("ok");
@@ -379,7 +473,7 @@ fn an_answer_in_words_is_his() {
         put("ok");
         w.pass(100);
         w.key(Key::Return);
-        assert!(took().is_empty(), "{label}: his words of before answered again");
+        on_a_card("ok", "his words of before answered again");
         click_in_it();
         empty();
         w.typed("ok");
@@ -396,6 +490,19 @@ fn an_answer_in_words_is_his() {
         click_in_it();
         w.key(Key::Return);
         assert_eq!(took(), ["ok!"], "{label}: once he clicks in it, it counts");
+
+        // what he dictated, or a keyboard of his wrote for him: he reads it on the card and presses its yes, calmly
+        put("Bẹẹni, ra a");
+        click_in_it();
+        w.key(Key::Return);
+        w.pass(100);
+        put("something else by now");
+        w.click(w.at("Send It"));
+        assert!(took().is_empty() && !d.get_w_field().is_empty(), "{label}: the card answered before he could read it");
+        w.pass(1000);
+        w.click(w.at("Send It"));
+        assert_eq!(took(), ["Bẹẹni, ra a"], "{label}: the words on the card, not what the box holds by now");
+        assert!(d.get_w_field().is_empty());
     }
 }
 
@@ -703,7 +810,8 @@ fn the_same_words_go_out_once() {
 #[test]
 fn clicks_and_keys() {
     init_no_event_loop();
-    let cases: [(&str, fn()); 15] = [
+    let cases: [(&str, fn()); 16] = [
+        ("a message is a yes only in his own hand", a_message_is_a_yes_only_in_his_own_hand),
         ("an answer in words is his", an_answer_in_words_is_his),
         ("ALLOW gives up the focus", allow_gives_up_the_focus_when_another_window_comes),
         ("every yes says to whom", every_yes_says_to_what_and_still_counts),

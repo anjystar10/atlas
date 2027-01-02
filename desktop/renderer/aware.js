@@ -434,12 +434,14 @@ async function approveTool(a) {
   const r = (await ask.run()) || { out: 'Error: no answer.' }; return { ...r, step: r.step || null };   // the tool says itself what it did: what was refused or failed brings no line, and none is made up for it
 }
 
+/** (page.rs: a request whose detail begins with this isn't whole.) */
+const NOT_SURE = "Atlas can't show all that will be sent: it doesn't know for sure what it typed here.";
 async function webTool(a) {
   const br = src.browser; if (!br) return { out: "Error: the browser isn't available here." };
   const tool = WEB[a.action]; if (!tool) return { out: 'Error: unknown web action.' };
   const args = { ...a }; delete args.action;
   // what it is now: its sentence, and all it would send (a check can say more than a sentence: botbrowser.js)
-  const look = async () => { const r = await br.check(CHAT_JOB, 'Quick job from the chat', tool, args), c = r && typeof r === 'object' ? r : { what: r }; return c.what ? { ...c, detail: Y.detailOf(tool, args, c.what, c.form ? Y.formDetail(c.form) : '') } : null; };
+  const look = async () => { const r = await br.check(CHAT_JOB, 'Quick job from the chat', tool, args), c = r && typeof r === 'object' ? r : { what: r }; return c.what ? { ...c, detail: br.sends ? String((await br.sends(CHAT_JOB, tool, args)) || NOT_SURE) : Y.detailOf(tool, args, c.what) } : null; };
   const need = await look(), stands = async () => { const n = await look(); return !!n && n.what === need.what && n.detail === need.detail; };
   if (need) {
     const what = need.what;

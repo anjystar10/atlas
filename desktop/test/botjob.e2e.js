@@ -1,6 +1,7 @@
 // A whole Atlas Bot job, end to end: the real bot loop (renderer/bots.js) with a scripted model, driving the real
 // browser window (botbrowser.js) through a local test site. Run under xvfb:  npx electron --no-sandbox test/botjob.e2e.js
 'use strict';
+require('./offline.js');
 const { app } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os');
 const { pathToFileURL } = require('url');

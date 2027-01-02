@@ -12,6 +12,9 @@ jobs:
   windows:
     runs-on: windows-latest
     defaults: { run: { working-directory: desktop } }
+    env:
+      ATLAS_GUARD_LOG: ${{ github.workspace }}/netguard.txt
+      ATLAS_GUARD_OK: github.com,githubusercontent.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,9 +29,10 @@ jobs:
           ATLAS_SHOT: ${{ github.workspace }}\desktop\shots\shot.png
           ATLAS_WAIT: '4000'
           ATLAS_PCTEST: '1'
+          ATLAS_DATA: ${{ runner.temp }}\atlas-pictures   # made-up data, marked as such: then it stays off the internet too (netguard.js)
           ATLAS_STEPS: '["document.querySelector(\"[data-tab=log]\").click()","document.querySelector(\"[data-tab=me]\").click()"]'
         run: |
-          New-Item -ItemType Directory -Force shots | Out-Null
+          New-Item -ItemType Directory -Force shots, $env:ATLAS_DATA | Out-Null; Set-Content (Join-Path $env:ATLAS_DATA 'MADE-UP-DATA') ''
           $p = Start-Process -FilePath "dist\win-unpacked\Atlas.exe" -PassThru -RedirectStandardOutput shots\out.txt -RedirectStandardError shots\err.txt
           if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force }
           Get-Content shots\out.txt
@@ -40,6 +44,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # a full artifact store must never stop the installer being published
         with: { name: windows-check, path: desktop/shots/, retention-days: 3 }
+      # nothing tried to leave this machine (desktop/netguard.js, atlas-core http.rs)
+      - name: No test reached for the internet
+        if: always()
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: if [ -s netguard.txt ]; then sort netguard.txt | uniq -c; exit 1; fi
       - name: Describe the release for Atlas's own update check
         # latest.json: what Atlas on the PC compares itself with (selfwire.js); its SHA-256 is checked before installing
         run: node scripts/latest-json.js

@@ -1,6 +1,7 @@
 // Real Windows shortcuts, read by the real Electron: one that starts something in Atlas's folder is refused, others aren't.
 // Everything is in a made-up folder; nothing is opened. Run by check.yml: npm run test:shortcut
 'use strict';
+require('./offline.js');
 const { app, shell } = require('electron');
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-r18-lnk-')), data = path.join(tmp, 'data'); fs.mkdirSync(data);

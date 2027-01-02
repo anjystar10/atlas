@@ -814,7 +814,7 @@ class MainActivity : Activity() {
     private val onChat: () -> Unit = { chatChanged() }
     /** What a message asks is in front of him, in the chat or on the talking screen. */
     private val shows: (Conversation.Msg) -> Boolean = { m ->
-        if (!resumedNow) false else talkScreen?.holds(if (m.asked != null) m.text else Plain.reply(m.text), m.asksFrom)
+        if (!resumedNow) false else talkScreen?.let { (m.asked != null || Plain.reply(m.text) == m.text) && it.holds(m.text, m.asksFrom) }
             ?: (covers == 0 && tab == 0 && chatList?.let { l -> seen.add(m.id, (0 until l.childCount).map { l.getChildAt(it) }.lastOrNull { it.tag == bubbleSig(m, true) }, m.asksFrom, askBarTop()) } == true)
     }
     private val seen = OnScreen.Seen()

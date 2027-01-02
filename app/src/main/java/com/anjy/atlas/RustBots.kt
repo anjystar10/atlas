@@ -189,7 +189,7 @@ object RustBots {
                         val money = BrowserRules.moneyRisk(c.name, sig)
                         val trusted = !money && c.name == "browser_fill_login" && withContext(Dispatchers.IO) { Vault.find(Vault.all(app), c.args.optString("entry")) }
                             ?.let { it.trusted && Vault.siteMatches(it.site, BotBrowser.site()) } == true
-                        if (!trusted) BrowserRules.approval(c.name, c.args, label, inForm, BotBrowser.site(), sig)?.let { what ->
+                        if (!trusted) BotBrowser.need(id, c.name, c.args, label, inForm, sig)?.let { what ->
                             val kind = if (c.name == "browser_fill_login" && !money) "account" else BotExtras.Rules.guessCategory(BrowserRules.riskText(label, sig) + " " + what)
                             o.put("need", need(what, kind, money, null, label))
                         }
@@ -215,7 +215,7 @@ object RustBots {
         private fun need(what: String, category: String?, mustAsk: Boolean, kind: String?, label: String?) =
             JSONObject().put("what", what).put("category", category).put("mustAsk", mustAsk).put("kind", kind).put("elementLabel", label)
 
-        override suspend fun approvalExtra(call: String): String = try { val c = callOf(call); withContext(Dispatchers.Main) { Bots.approvalExtra(c.name, c.args) } }
+        override suspend fun approvalExtra(job: String, call: String): String = try { val c = callOf(call); withContext(Dispatchers.Main) { Bots.approvalExtraNow(job(job), c.name, c.args) } }
         catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "extra", e); "(couldn't be read)" }
         override suspend fun labelNow(job: String, call: String): String? = try {
             val c = callOf(call)

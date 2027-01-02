@@ -21,6 +21,7 @@ class FilesOnDevice : Instrumentation() {
 
     override fun onStart() {
         // the test APK has this one runner: the other on-device checks start here too (tools/https_on_device.sh)
+        if (args.getString("set") != "https") NoInternet.hold()   // before anything of Atlas's asks for something ("https": its own servers, on the machine the emulator runs on)
         when (args.getString("set")) { "https" -> { HttpsOnDevice.run(this, args); return }; "touch" -> { TouchOnDevice.run(this); return } }
         val out = StringBuilder(); var ok = true
         fun check(what: String, good: Boolean, saw: Any?) { ok = ok && good; out.append(if (good) "ok   " else "FAIL ").append(what).append("  (").append(saw.toString().take(200)).append(")\n") }
@@ -82,6 +83,8 @@ class FilesOnDevice : Instrumentation() {
                 }
                 check("the fade looks as it did (${if (dark) "dark" else "light"}, $h of $full)", worst in 0..3, "the biggest difference in any colour is $worst of 255")
             }
+            check("the guard holds, in Java and in Rust", NoInternet.holds(), NoInternet.tried)
+            check("nothing tried to reach the internet", NoInternet.failure() == null, NoInternet.failure())   // last: whatever any check above tried
         } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n').append(t.stackTraceToString().take(1500)) }
         dir.deleteRecursively()
         finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "FILES ON DEVICE OK" else "FILES ON DEVICE FAILED") })

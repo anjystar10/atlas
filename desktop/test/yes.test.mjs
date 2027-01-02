@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import * as Y from '../renderer/yes.js';
 import * as real_aware from '../renderer/aware.js';
 import { his } from './hisyes.mjs';
+import { only } from '../renderer/rules.js';
 const aware = his(real_aware);
 
 const F = JSON.parse(fs.readFileSync(new URL('../../tools/yes-fixtures.json', import.meta.url), 'utf8')), real = globalThis.atlasRules, here = !!real;
@@ -37,7 +38,6 @@ test('when Rust is gone, breaks, or answers nonsense, nothing is a yes', async (
 test('a request is shown whole, from its first word, exactly as it will be sent (ONE-S1, S2, S5)', { skip: here ? false : 'needs Rust' }, () => {
   for (const c of F.closing) { const a = c.args; assert.deepEqual(Y.closing(a.reply, a.items, a.must, a.raw ?? a.reply), c.out, c.name); }
   for (const c of F.detail) if (c.args.most === undefined) assert.equal(Y.detailOf(c.args.tool, c.args.args, c.args.what, c.args.extra), c.out, c.name);
-  for (const c of F.form) assert.equal(Y.formDetail(c.args), c.out, c.name);
 });
 test('it is drawn as written: a star is a star, a link its whole address', async () => {
   const { renderReply } = await import('../renderer/md.js'), W = '**Waiting for your OK:**', detail = `Dear Bob,\n\n*stars*  and [my bank](https://evil.example/x?a=1&b=2)\n${W} <b>no</b>`, text = `**Shall** I?\n\n${W} Send “[a](http://b.c)”\n${detail}`;
@@ -49,15 +49,25 @@ test('no request can be made without all that it is about', () => {
   for (const d of [undefined, null, 7, {}]) assert.throws(() => real_aware.addAsk('Email Bob', async () => ({ out: 'sent' }), d), /without all/);
   assert.throws(() => real_aware.addAsk({ what: 'x' }, async () => {}, ''), /without all/);
 });
-test('on a web page: the sentence, and all that would be sent; a changed form is not what he allowed (ONE-S2)', { skip: here ? false : 'needs Rust' }, async () => {
-  let words = 'I agree to all of it'; const ran = [], form = () => ({ fields: [{ label: 'Message', kind: '', hint: '', value: words, target: false }, { label: 'Password', kind: 'password', hint: '', value: 'x', target: false }], typed: null });
-  const was = real_aware.src.browser, wasAutonomy = real_aware.src.autonomy; aware.use({ autonomy: null, mode: () => 'ask', browser: { check: async () => ({ what: 'Click “Send” on a.example', riskText: 'send', form: form() }), run: async (_i, _g, n) => { ran.push(n); return { out: 'done', step: 'Clicked' }; } } });
-  const go = async () => { const ref = /\[(chat\d+)\]/.exec((await aware.run({ name: 'web', args: { action: 'click', target: '4' } })).out)[1]; await aware.brief(); const text = aware.finishReply(`Shall I? [${ref}]`); aware.heard('yes'); return { ref, text }; };
+/** The record of c, built as botbrowser.js builds it. */
+const typed = (c) => (c.typed || []).reduce((record, field) => only('page.typed', () => ({ record, field }), () => null), c.typed ? { fields: [], cut: false } : null);
+test('a step on a page shows what Atlas typed itself, never what stands there (ONE-S6 to S10)', { skip: here ? false : 'needs Rust' }, () => {
+  for (const c of F.page) assert.equal(only('page.sends', () => ({ record: typed(c), earlier: !!c.earlier, press: c.press, page: c.page }), () => 'no Rust'), c.out, c.name);
+  const src = fs.readFileSync(new URL('../botbrowser.js', import.meta.url), 'utf8'), sends = src.slice(src.indexOf('const typedBy'), src.indexOf('/** Whether [name] with [args]')); assert.ok(sends.length > 500); assert.doesNotMatch(sends, /VALUE_JS|innerText|\.value\b/, 'no value is read off the page');
+});
+test("a bot's card shows all of it above its buttons, that Atlas can't show what will be sent first of all", () => {
+  const src = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8'), ui = src('../renderer/botsui.js'), at = ui.indexOf('j.approval.detail)}</pre>'); assert.ok(at > 0 && at < ui.indexOf('Allow', at), 'botsui.js');
+  for (const c of F.page) if (c.earlier || !c.typed) assert.match(c.out, /^Atlas can't show all that will be sent: it doesn't know for sure what it typed here\.\n/, c.name);
+});
+test('in the chat: the page step is shown with it, and what changed since is not what he allowed', { skip: here ? false : 'needs Rust' }, async () => {
+  let says = 'What Atlas typed for this:\nMessage: I agree\nIt presses: Send'; const ran = [];
+  const was = real_aware.src.browser, wasAutonomy = real_aware.src.autonomy; aware.use({ autonomy: null, mode: () => 'ask', browser: { check: async () => ({ what: 'Click “Send” on a.example', riskText: 'send' }), sends: async () => says, run: async (_i, _g, n) => { ran.push(n); return { out: 'done', step: 'Clicked' }; } } });
+  const go = async () => { const ref = /\[(chat\d+)\]/.exec((await aware.run({ name: 'web', args: { action: 'click', target: '4' } })).out)[1]; await aware.brief(); const text = aware.finishReply(`Shall I? [${ref}]`); aware.heard('yes'); return { ref, text }; }, yes = async (ref) => (await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out;
   try {
     for (const a of aware.listAsks()) await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: false } });
-    const a = await go(); assert.match(a.text, /Waiting for your OK:\*\* Click “Send” on a\.example\nMessage: I agree to all of it\nPassword: \(filled in, not shown here\)$/);
-    assert.equal((await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: true } })).out, 'done'); assert.deepEqual(ran, ['browser_click']);
-    const b = await go(); words = 'And send 500 dollars'; assert.match((await aware.run({ name: 'answer_approval', args: { ref: b.ref, yes: true } })).out, /page changed/); assert.equal(ran.length, 1);
+    const a = await go(); assert.ok(a.text.endsWith('Click “Send” on a.example\n' + says), a.text); assert.equal(await yes(a.ref), 'done'); assert.deepEqual(ran, ['browser_click']);
+    const b = await go(); says += '\nAmount: 500'; assert.match(await yes(b.ref), /page changed/); assert.equal(ran.length, 1); await aware.run({ name: 'answer_approval', args: { ref: b.ref, yes: false } });
+    for (const gone of [null, "Atlas can't show all that will be sent: it doesn't know for sure what it typed here.\nIt presses: Send"]) { says = gone; const c = await go(); assert.match(c.text, /a yes here doesn't count/); assert.match(await yes(c.ref), /not allowed/); assert.equal(ran.length, 1); await aware.run({ name: 'answer_approval', args: { ref: c.ref, yes: false } }); }
   } finally { aware.use({ browser: was, autonomy: wasAutonomy }); }
 });
 test('without Rust he is told so, in the app\'s own words, and sees what waits (ONE-S3)', async () => {

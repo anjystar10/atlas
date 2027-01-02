@@ -203,7 +203,7 @@ pub const ALL: usize = 20_000;
 impl Item {
     /// All of it is there to be shown: it isn't too long, and wasn't cut before it came here (`DETAIL_MAX` in `askid.rs`).
     fn whole(&self) -> bool {
-        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail) && !self.detail.ends_with(NOT_READ)
+        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail) && !self.detail.starts_with(crate::page::NOT_SURE)
     }
 }
 
@@ -292,7 +292,7 @@ const NO_CARD: &str = "It can't be allowed from the chat.";
 const POINTERS: [&str; 3] = ["target", "element", "draft_id"];
 
 /// What the sentence `what` leaves out of an action: every argument in full, one per line, if any of them isn't whole in it. `extra` is said
-/// instead, where the arguments only name the thing: an email draft's text, what stands in a form. `most` (UTF-16 units): what is cut still
+/// instead, where the arguments only name the thing: an email draft's text, what a step on a website sends (`page.rs`). `most` (UTF-16 units): what is cut still
 /// counts through the arguments' own hash, and [`closing`] says that it isn't all there.
 pub fn detail_of(tool: &str, args: &Value, what: &str, extra: &str, most: usize) -> String {
     let mut d = extra.to_owned();
@@ -313,74 +313,6 @@ pub fn detail_of(tool: &str, args: &Value, what: &str, extra: &str, most: usize)
     }
     let n = js::len(&d);
     if n > most { format!("{}\n…({} more characters)", js::take(&d, most), n - most) } else { d }
-}
-
-/// Something he or Atlas has written on a web page, as [`form_script`] reads it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Field {
-    /// What the page calls it.
-    pub label: String,
-    /// Its `type`: `password`, `email`, ...
-    pub kind: String,
-    /// What the page says it holds: its `autocomplete` and its name (`cc-number`, `one-time-code`, ...).
-    pub hint: String,
-    /// What stands in it.
-    pub value: String,
-    /// The one this action writes in.
-    pub target: bool,
-}
-
-/// Reads what a page would send: everything filled in in the form of the element `id` (`None`: of where the keyboard is), or on the whole
-/// page when it stands in no form. Both apps run it in their own browser; it gives back `{"fields": [...]}` as text.
-pub fn form_script(id: Option<&str>) -> String {
-    FORM_SCRIPT.replace("$ID", &Value::from(id).to_string())
-}
-const FORM_SCRIPT: &str = r#"(function(id){
- function tidy(s){ return String(s||'').replace(/\s+/g,' ').trim().slice(0,80); }
- function attr(x,n){ return (x.getAttribute&&x.getAttribute(n))||''; }
- var e=id==null?document.activeElement:document.querySelector('[data-atlas-id="'+id+'"]'); if(!e) return JSON.stringify({fields:null});
- var f=e.form||(e.closest&&e.closest('form')), box='[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]', out=[];
- var all=[].slice.call(f?f.elements:document.querySelectorAll('input,textarea,select')).concat([].slice.call((f||document).querySelectorAll(box)));
- for(var i=0;i<all.length;i++){ var x=all[i], tag=x.tagName, type=tag=='INPUT'?(x.type||'').toLowerCase():'', v='';
-  if(tag=='BUTTON'||tag=='FIELDSET'||tag=='OUTPUT'||tag=='OBJECT'||/^(hidden|submit|button|image|reset)$/.test(type)) continue;
-  if(type=='checkbox'||type=='radio') v=x.checked?'ticked':'';
-  else if(type=='file') v=[].map.call(x.files||[],function(z){return z.name;}).join(', ');
-  else if(tag=='SELECT') v=[].map.call(x.selectedOptions||[],function(z){return tidy(z.text);}).join(', ');
-  else v=x.isContentEditable?x.innerText:x.value;
-  var l=attr(x,'aria-label')||[].map.call(x.labels||[],function(z){return z.innerText;}).join(' ')||attr(x,'placeholder')||attr(x,'title')||x.name||'';
-  out.push({label:tidy(l),kind:type,hint:attr(x,'autocomplete')+' '+(x.name||'')+' '+(x.id||''),value:String(v||''),target:x===e}); }
- return JSON.stringify({fields:out});
-})($ID)"#;
-
-js_re!(
-    SECRET,
-    r"(^|[^a-z0-9])(cc-[a-z-]+|one-time-code|card[ _-]?(num(ber)?|no)|cvv2?|cvc2?|csc|security[ _-]?code|iban|otp|pin|pass(word|code|wd)?)([^a-z0-9]|$)",
-    "i"
-);
-/// Stands in place of what a page would send when that couldn't be read: then it isn't whole, and a yes in the chat doesn't count.
-const NOT_READ: &str = "(Atlas couldn't read what the page would send)";
-
-/// What a web page would send, for a request in the chat: all that stands in its form, and in place of its target's words those this action
-/// writes (`typed`). A password and a card's details are named and not shown: the chat is saved and synced. `None`: it couldn't be read.
-pub fn form_detail(fields: Option<&[Field]>, typed: Option<&str>) -> String {
-    let typed = typed.filter(|t| !js::trim(t).is_empty());
-    let mut lines: Vec<String> = Vec::new();
-    for f in fields.unwrap_or_default() {
-        let value = if f.target { typed.unwrap_or(&f.value) } else { &f.value };
-        if js::trim(value).is_empty() {
-            continue;
-        }
-        let secret = f.kind.eq_ignore_ascii_case("password") || js::test(&SECRET, &format!("{} {}", f.hint, f.label));
-        let label = if js::trim(&f.label).is_empty() { "text" } else { js::trim(&f.label) };
-        lines.push(format!("{label}: {}", if secret { "(filled in, not shown here)" } else { value }));
-    }
-    if let Some(t) = typed.filter(|_| !fields.unwrap_or_default().iter().any(|f| f.target)) {
-        lines.push(format!("text: {t}"));
-    }
-    if fields.is_none() {
-        lines.push(NOT_READ.to_owned());
-    }
-    lines.join("\n")
 }
 
 /// Which request a plain yes answers: the only one that was put to him, if it still waits.
