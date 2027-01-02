@@ -6534,3 +6534,67 @@ Pass at code commit `6d7fbc87` (from `fe56aed1`; the tip `91b21387` adds notes o
 
 Open at `6d7fbc87`: 5 (KEPT-R1 medium; KEPT-R2 to KEPT-R5 low). No REVIEWED line: a medium is open.
 Verdict: **ship after KEPT-R1.** The fix itself is right and makes nothing worse, so it can be joined into `atlas-one` now; KEPT-R1 must be closed before the database part reaches his phone.
+
+## 0.12.7, a lost file never reads as "deleted" (`v127-threads`), 2027-01-02
+
+Pass at `29c2f316`, one commit on `22eeb9c7`. I read the whole change, and around it the phone's `Threads.kt`, `Sync.kt`, `BotMirror.kt`, `SettingsFile.kt`, the journal in `Bots.kt` and the chat's saving, and the PC's `sync.js`, `settingsfile.js`, `botmirror.js` and the file part of `main.js`. By reading only: I ran nothing, and the cases below are code paths.
+
+**The fault was real and the main case is fixed.** In 0.12.6 one damaged or unreadable `threads.json` on the phone was written over at once, and its conversations were deleted on the PC at the next sync.
+
+**What each bad file does now** (checked by me, not taken from the builder's table):
+
+| File | Damaged, empty or cut off | There, but can't be read |
+|---|---|---|
+| Phone `threads.json` | kept aside, sync starts over, he is told; but V127-T1 | left alone, not synced, tried again, he is told |
+| Phone `bots.json` | kept aside, sync starts over, he isn't told (V127-T3) | the same: moved aside, though it may be whole |
+| Phone `bot-mirror.json` (only views) | replaced, sync starts over, the views come back | left alone; but V127-T4 |
+| Phone `botx.json`, `atlas-state.json` | safe since 0.12.6 | safe since 0.12.6 |
+| Phone `chat.json` | **written over, he isn't told** (V127-T2); nothing is deleted on the PC | **the same** |
+| Trading stop, shared keys (phone and PC) | never read as deleted | the same |
+| PC: all six | kept aside, and sync starts over (`state.json` by its new device id) | waits and asks him |
+
+A file that is **missing** still reads as "none" for `threads.json`, `bots.json`, `bot-mirror.json` and `botx.json`, on both devices (V127-T5).
+
+**Also judged:**
+- **His own deletions still sync,** also one that was waiting when the file was lost: it is moved to `sync-gone.json` first.
+- **Things he deleted long ago don't come back.** The cloud keeps the deletion, and its time wins while sync catches up. **No duplicates:** messages are joined by their id.
+- **What was said while the file couldn't be read** is joined with it once it reads. Atlas closed before that loses it, and the message says so.
+- **An ordinary update from 0.12.6 with healthy files:** nothing is moved, sent or announced. The file is written once at the start, as before.
+- **No deadlock found:** the conversations' lock is taken before sync's, never the other way round. With healthy files the start reads the same file once.
+- **The message** stays over a restart until he taps it away, then doesn't return.
+
+### V127-T1 (medium): a conversation he opens before the first sync is over doesn't come back, and replaces the whole one in the cloud
+- `Threads.kt:166` `direct`, `Sync.kt:452` in `takeIn` (`mineWins`).
+- Path: the file was damaged. He sees the message and, offline or before the first sync is through, opens a bot's own conversation or writes in it. `direct` makes it anew, edited now. The next sync finds the full one in the cloud older than this one, skips it, and sends the nearly empty one up in its place. That holds whichever device had sent the full one.
+- The PC joins the two and keeps its messages. But it notes its joined copy as sent, so it doesn't go back: the phone stays without the old messages until something new is said there on the PC. Without a PC, or if the PC's copy is lost as well, only the damaged copy on the phone is left.
+- Fix: while sync catches up from nothing (`fresh`), a conversation that is here as well is taken in and joined, and the joined one goes up again. On both devices. A test: damage, `Threads.direct`, then sync; all old messages are there, on both and in the cloud. Status: open.
+
+### V127-T2 (medium, older than this commit): the phone's main conversation still has the old fault
+- `Conversation.kt:76` `load`, `:104` `save`, `:113` `prune`. A `chat.json` that is damaged or can't be read for a moment is taken as empty, or as the part read so far. The next message writes that over it, also over a whole file. `Attach.prune` then deletes the pictures and files only the lost messages had.
+- Nothing is deleted on the PC, but sync doesn't bring the messages back either, since its place isn't reset. He isn't told.
+- Fix: the rule `threads.json` has now: kept aside or left alone, sync starts over, a message, and no pruning until the chat was read. Status: open.
+
+### V127-T3 (low): the bots' jobs are lost on the phone without a word
+- `Bots.kt:100`, `journal`. A file that only can't be read at this moment is moved to `unopened/` and never tried again, though it may be whole. Jobs that were running or waiting for his OK are gone, and so is "it may or may not have happened". Only the log says so; the PC does tell him.
+- If it can't be moved either (a full disk), bots go on working and nothing of it is saved, also without a word. The PC may go on showing a lost job as working.
+- Fix: a line on Home, as for the conversations; and try a file that can't be read again before moving it. Status: open.
+
+### V127-T4 (low): a file that stays unreadable holds up everything that comes from the PC
+- `Sync.kt:433`, `takeIn`: at the first record of a kind that can't be read, the pull stops there. So while `threads.json` or `bot-mirror.json` can't be read, later reminders, memories and the PC's trading stop don't arrive, and sync still says "Synced". For `bot-mirror.json` nobody tells him. In 0.12.6 these two were overwritten instead, which went on. It needs a file that stays unreadable, which is very rare.
+- Fix: put such records by (`parked`) and go on; and since `bot-mirror.json` only holds views, move it aside. Status: open.
+
+### V127-T5 (low, older): a missing file still reads as "he deleted it all"
+- `Threads.kt:56`, `BotMirror.kt:32`, `Bots.kt:100`; `settingsfile.js:160` (`raw == null`). If one of the four files named above is gone while `sync-state.json` is there, sync deletes its records on the other device. Atlas never causes this itself; on the PC an antivirus or a hand in the folder can.
+- Fix: no file, but sync's place has sent records of that kind: start over. Status: open.
+
+### V127-T6 (low): words, and two small gaps
+- The changelog line: "they come back from your PC" holds only if a PC is linked, and not in V127-T1. Say "if your PC is linked, they come back from it". That a cut-off or unread file deleted them on the PC too is true, also only if linked.
+- With a damaged file and a full disk the message says the file couldn't be read just now. It doesn't say that space is what is missing, as the one for reminders does. Until there is, the whole file is read again at each use, also on the screen's own thread.
+- `Threads.kt:337`: when the file reads again in the middle of `post` or `watch`, `join` puts a new object in place of the conversation they hold, so a second note or report added right then is lost. Fix: join into the object that is there. Status: open.
+
+**Tests:** `LostFilesSyncTest` runs the real sync between two made-up devices with real files, and looks at what the cloud was told to delete. That is the right test. It doesn't have V127-T1, and its deletions are of a healthy file only. The PC's new test only reads the list in `main.js`.
+
+**CI:** 53307004084, 53307004086, 53307004636, 53307008182 and the red 53307004179 were queued or running when I wrote this. None of it is counted here.
+
+Open at `29c2f316`: 6 (V127-T1, T2 medium; V127-T3 to T6 low). No REVIEWED line: two mediums are open.
+Verdict: **ship after V127-T1,** green runs, and the changelog's "if your PC is linked". V127-T2 is 0.12.6's own fault and no part of this commit, but it is the same one in the file he would miss most: best fixed with it. The commit is better than going without it.
