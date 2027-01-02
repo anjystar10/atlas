@@ -12,7 +12,7 @@ use crate::approvals::guess_category;
 use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
-    around, attach, bot_files, bots, browser, home, link, mail, mind, plain, projects, schedule, settings, sync,
+    around, attach, bot_files, bots, browser, home, kept, link, mail, mind, plain, projects, schedule, settings, sync,
     templates, threads, trade, triggers, uishape, updates, yes,
 };
 use serde_json::{Value, json};
@@ -630,6 +630,8 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             json!(x["text"].as_str().is_some_and(|t| yes::reached(x["seen"] == true, x["saidAll"] == true, t)))
         }
         "yes.seen" => seen_json(x),
+        // ---------------------------------------------------------------- copies kept before something is replaced (kept.rs)
+        "kept.time" => json!(kept::time(strs(&x["names"]), int(x, "now"))),
         // ---------------------------------------------------------------- Home and the Mind (the PC)
         "home.items" => home_items(x),
         "home.countLine" => json!(home::count_line(x["n"].as_u64().unwrap_or(0) as usize)),

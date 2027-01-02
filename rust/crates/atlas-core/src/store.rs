@@ -443,7 +443,7 @@ impl Store {
                     if imported
                         && (meta_get(&conn, "mirror_dirty")?.as_deref() == Some("1") || would_drop(&conn, &doc)?)
                     {
-                        let aside = path.with_file_name(format!("atlas-state.store-{now}.json"));
+                        let aside = kept_name(path, "store", now);
                         write_atomic(&aside, export_doc(&conn)?.to_string().as_bytes())?;
                         tracing::warn!(target: "atlas::store", "someone else wrote the state file, and the store had things it lacks: the store's copy was kept aside");
                     }
@@ -1137,10 +1137,26 @@ fn would_drop(conn: &Connection, doc: &Value) -> Result<bool, Failure> {
     Ok(false)
 }
 
+/// The name for a new copy beside `path`: later than every copy there is, whatever the clock says ([`atlas_rules::kept`]), so it
+/// never replaces one and is always the newest. The phone keeps some copies in `unopened/`, which count too.
+fn kept_name(path: &Path, what: &str, now: i64) -> PathBuf {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let names = [dir.to_owned(), dir.join("unopened")].into_iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten();
+    let files = names.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file()));
+    let mut t = atlas_rules::kept::time(files.map(|e| e.file_name().to_string_lossy().into_owned()), now);
+    loop {
+        let name = path.with_file_name(format!("atlas-state.{what}-{t}.json"));
+        if !name.is_file() {
+            return name; // (only a folder that couldn't be listed gets past the first)
+        }
+        t += 1;
+    }
+}
+
 /// Copies a damaged file aside (`atlas-state.unreadable-<ms>.json`); never moves it. No copy, no write: when it can't
 /// be copied, the caller stops, and the file stays as it is (the rule of the phone's `SettingsFile`, R13).
 fn copy_aside(path: &Path, now: i64) -> Result<(), Failure> {
-    let dest = path.with_file_name(format!("atlas-state.unreadable-{now}.json"));
+    let dest = kept_name(path, "unreadable", now);
     std::fs::copy(path, &dest).map(|_| ()).map_err(|e| bug("couldn't copy the damaged legacy file aside", e))
 }
 
@@ -1340,6 +1356,46 @@ mod tests {
         std::fs::write(&file, with_tasks(4).to_string()).unwrap();
         s.attach_legacy(&file, 10).unwrap();
         assert!(dir.join("atlas-state.store-10.json").exists());
+    }
+
+    /// Two copies in the same millisecond, or after the clock was set back: the second used to replace the first, or to
+    /// look older than one he had been told about.
+    #[test]
+    fn a_copy_never_replaces_another_and_is_always_the_newest() {
+        let dir = tmp("clock");
+        let file = dir.join("atlas-state.json");
+        let kept = |what: &str| -> Vec<(i64, String)> {
+            let mut all: Vec<(i64, String)> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter_map(|p| {
+                    let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                    let t = name.strip_prefix(what)?.strip_suffix(".json")?.parse().ok()?;
+                    Some((t, std::fs::read_to_string(&p).unwrap()))
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        std::fs::write(&file, with_tasks(3).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        // (what the file has, the clock): the store has more each time
+        for (theirs, now) in [(2, 7), (1, 7), (0, 3)] {
+            std::fs::write(&file, with_tasks(theirs).to_string()).unwrap();
+            assert_eq!(s.attach_legacy(&file, now).unwrap().action, Attach::Reimported);
+        }
+        let held: Vec<usize> = kept("atlas-state.store-")
+            .iter()
+            .map(|(_, t)| serde_json::from_str::<Value>(t).unwrap()["tasks"].as_array().unwrap().len())
+            .collect();
+        assert_eq!(held, [3, 2, 1], "all three are there, in the order they were made");
+        for broken in ["{\"tasks\": [1", "{\"tasks\": [2"] {
+            std::fs::write(&file, broken).unwrap();
+            assert_eq!(s.attach_legacy(&file, 7).unwrap().action, Attach::KeptStoreFileUnreadable);
+        }
+        let held: Vec<String> = kept("atlas-state.unreadable-").into_iter().map(|(_, t)| t).collect();
+        assert_eq!(held, ["{\"tasks\": [1", "{\"tasks\": [2"]);
     }
 
     /// A full Log drops its oldest entries by itself: that is no loss, and he isn't told of one.

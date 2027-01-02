@@ -5,6 +5,13 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2027-01-02 · A kept copy is always the newest by name, and news until he has read it
+- **Decision:** before Atlas replaces reminders and memories it keeps a copy with a time in its name. That time is now the clock's, or one
+  more than the newest copy's, whichever is later. And the message about a copy no longer ends by itself after a week. **Why:** "was he told?"
+  compares those times. With a clock that was set back, the copy was kept but he was never told. **Alternatives:** a list of the copies he was told about:
+  it fixes the message, but not which copy is put back first, or a copy replaced by one with the same name. **Cost:** after a clock
+  jump, a copy's name can show a later time than when it was made; a message he never taps away stays. Detail: `docs/rewrite/kept.md`.
+
 ### 2026-12-24 · Atlas hears on the laptop first, the cloud is the backup (R28)
 - **Decision (King Anjy):** Qwen3-ASR on the laptop's graphics card goes first, then the cloud speech models, then Android's
   recogniser. Hausa, Yoruba and Igbo still go to the cloud. **Why:** it's free, most of what he says stays on his own devices, and it

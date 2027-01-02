@@ -72,23 +72,31 @@ object Store {
         return if (closed) closedWhy else null
     }
     /**
-     * That the file was damaged and a new one started: for a week, until he has read it ([dismissDamage]) or the records
-     * came back (a restore, or a sync that took some in). What's here now is known; something older may be missing.
+     * That the file was damaged and a new one started: until he has read it ([dismissDamage]) or the records came back (a
+     * restore, or a sync that took some in). However old the copy's name says it is: a phone that starts after a power cut may
+     * have a clock that is months behind, and once it's right again the copy would look old, and nobody would have told him.
+     * What's here now is known; something older may be missing.
      */
     fun damage(ctx: Context): String? = kept(ctx)?.takeIf { timeOf(it) > timeOf(Notes.told(ctx)) }?.let {   // an older one he knows about isn't news
         if (it.startsWith(STORE_COPY)) "Atlas went on with a newer file of your reminders and memories that didn't have everything. What was in its database before is kept ($it): Me → Put Back What Was Kept."
         else "Your reminders, memories and settings file was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings them back; a backup does too (Me → Restore)." }
     fun dismissDamage(ctx: Context) { kept(ctx)?.let { Notes.told(ctx, it) } }
-    private fun timeOf(copy: String) = copy.removeSuffix(".json").substringAfterLast('.').removePrefix("store-").toLongOrNull() ?: 0
-    /** The newest copy of the last week, of a damaged file or of what an import or a restore replaced. */
-    private fun kept(ctx: Context): String? = listOfNotNull(damagedCopy(ctx), storeCopy(ctx)).maxByOrNull(::timeOf)?.takeIf { timeOf(it) > System.currentTimeMillis() - 7 * 86_400_000L }
-
-    /** The copy of a damaged file, for a week after it was made: also after a restart, since it may have happened while Atlas was closed. */
-    private fun damagedCopy(ctx: Context): String? {
-        val week = System.currentTimeMillis() - 7 * 86_400_000L
-        return FilesDisk(ctx.filesDir).list(SealedFile.PARKED_DIR).filter { it.startsWith("$NAME.") }
-            .maxByOrNull { it.substringAfterLast('.').toLongOrNull() ?: 0 }?.takeIf { (it.substringAfterLast('.').toLongOrNull() ?: 0) > week }
+    private fun timeOf(copy: String) = copy.removeSuffix(".json").substringAfterLast('.').substringAfterLast('-').toLongOrNull() ?: 0
+    /**
+     * The time for a new copy's name: the clock's, but always later than every copy's that is there, also when the clock was
+     * set back. So the newest copy is the newest by name, and never one he knows about. Rust decides (kept.rs; the store asks
+     * there too); the line here stands in while Rust can't answer, or losing it would stop Atlas from keeping anything.
+     */
+    private fun keptTime(ctx: Context): Long {
+        val disk = FilesDisk(ctx.filesDir); val now = System.currentTimeMillis()
+        val names = (disk.list("") + disk.list(SealedFile.PARKED_DIR) + Notes.told(ctx)).filter { it.startsWith("atlas-state.") && timeOf(it) > 0 }
+        return RustCore.rule("kept.time", RustCore.args("names" to RustCore.jsonList(names), "now" to now), { (RustCore.value(it) as Number).toLong() }) { maxOf(now, (names.maxOfOrNull(::timeOf) ?: 0) + 1) }
     }
+    /** The newest copy, of a damaged file or of what an import or a restore replaced. */
+    private fun kept(ctx: Context): String? = listOfNotNull(damagedCopy(ctx), storeCopy(ctx)).maxByOrNull(::timeOf)
+
+    /** The newest copy of a damaged file: also after a restart, since it may have happened while Atlas was closed. */
+    private fun damagedCopy(ctx: Context): String? = FilesDisk(ctx.filesDir).list(SealedFile.PARKED_DIR).filter { it.startsWith("$NAME.") && timeOf(it) > 0 }.maxByOrNull(::timeOf)
 
     /** What the database held when a newer file replaced it (the core writes these), or what was here before a restore. */
     private const val STORE_COPY = "atlas-state.store-"
@@ -129,7 +137,7 @@ object Store {
     /** What a restore is about to replace, kept first (R27-R11). Without room for the copy there's no restore. */
     private fun keepBeforeRestore(ctx: Context, s: AtlasState) {
         if (s.tasks.isEmpty() && s.memories.isEmpty() && s.log.isEmpty()) return
-        var t = System.currentTimeMillis(); while (java.io.File(ctx.filesDir, "atlas-state.store-$t.json").exists()) t++
+        var t = keptTime(ctx); while (java.io.File(ctx.filesDir, "atlas-state.store-$t.json").exists()) t++
         FilesDisk(ctx.filesDir).write("atlas-state.store-$t.json", toJson(s).toString().toByteArray(Charsets.UTF_8))
         Notes.told(ctx, "atlas-state.store-$t.json")   // he's told on the sheet
     }
@@ -155,7 +163,7 @@ object Store {
     /** Why [e] stopped a change, in words for the user. */
     fun words(e: Exception): String = if (e is java.io.IOException) "Atlas couldn't save that. Your phone's storage may be full." else e.message ?: "Atlas couldn't save that."
 
-    private fun file(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), NAME, ::ours)
+    private fun file(ctx: Context) = SettingsFile(FilesDisk(ctx.filesDir), NAME, ::ours) { keptTime(ctx) }
 
     /** Atlas always writes all four parts, so one that's missing or of another kind is damage. (A backup may be older, or the web build's.) */
     private fun ours(o: JSONObject) {
@@ -301,7 +309,7 @@ object Store {
         // he agreed to something else: that what can't be read is moved aside (R27-R11)
         check(closed || !setAside) { "Your reminders and memories can be read again, so nothing was changed. If you still want this backup, tap Restore again." }
         if (!closed) keepBeforeRestore(ctx, now)
-        val moved = if (closed) moveAside(ctx, t) else null
+        val moved = if (closed) moveAside(ctx) else null
         try { save(ctx, s) } catch (e: Exception) { moved?.renameTo(java.io.File(ctx.filesDir, NAME)); throw e }
         cached = s; closed = false
         // if it can't be moved, it stays, and what it has is kept when the store next opens it
@@ -343,10 +351,10 @@ object Store {
     private fun maybeLinked(ctx: Context) = try { Sync.linked(ctx) || Secrets.codeUnreadable(ctx) } catch (_: Exception) { true }
 
     /** Null: there is no file, only the database. */
-    private fun moveAside(ctx: Context, now: Long): java.io.File? {
+    private fun moveAside(ctx: Context): java.io.File? {
         if (!java.io.File(ctx.filesDir, NAME).exists() && RustStore.databaseThere(ctx)) return null
         val dir = java.io.File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
-        var t = now; while (java.io.File(dir, "$NAME.$t").exists()) t++
+        var t = keptTime(ctx); while (java.io.File(dir, "$NAME.$t").exists()) t++
         val to = java.io.File(dir, "$NAME.$t")
         check(java.io.File(ctx.filesDir, NAME).renameTo(to)) { "Atlas couldn't move the old file aside, so nothing was changed." }
         return to
