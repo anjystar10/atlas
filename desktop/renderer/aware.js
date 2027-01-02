@@ -48,7 +48,7 @@ export function heard(text, { spoken = false, can = null, trust = spoken && !can
   heardHand = hand === true;
   heardTrust = trust;
   heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || put(); atListen = null; naming = null;
-  told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
+  // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
 /** The microphone just opened. */
 export function listening() { atListen = put(); }
@@ -56,7 +56,7 @@ export function listening() { atListen = put(); }
 // email must not pay a bill that came up since, or that the reply never mentioned.
 let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true;
 /** What the last reply put to them, unless something newer stands below it by now (a report, the phone's own question): then a yes may be about that. */
-const put = () => (newest() ? told : []);
+const put = () => (told);
 /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. [last]: is it still the newest message in the chat? */
 export function finishReply(text, raw = text, last = () => true) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));

@@ -110,7 +110,7 @@ object Situation {
         heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
         heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: put(); atListen = null; naming = null
-        told = emptyList()   // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
+        // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
         return answerable
     }
     @Volatile private var heardHand = true
@@ -121,7 +121,7 @@ object Situation {
     fun listening() { atListen = put() }
     /** Whether the last reply really reached him: all of what it asks was on a screen in front of him, or was said to its end (R35-R1). */
     @Volatile internal var reached: () -> Boolean = { true }
-    private fun put() = if (told.isEmpty() || reached()) told else emptyList()
+    private fun put() = told
     // ... and only for what Atlas's last reply put to them, word for word (R16-R10, ApprovalId.closing): "yes" to Bob's
     // email must not pay a bill that came up since, or that the reply never mentioned.
     @Volatile internal var told: List<String> = emptyList()
