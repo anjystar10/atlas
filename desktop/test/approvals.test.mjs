@@ -5,6 +5,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRelay } from './fixtures/relay.js';
+import * as Y from '../renderer/yes.js';   // whose yes it is, and to what: Rust
 
 const relay = createRelay(), notes = [], CODE = 'ATLS-ABCD-EFGH-JKMN-PQRS-TVWX';
 let script = [], opened = [];
@@ -54,9 +55,9 @@ test('shared with the phone: hashes, what is shown, and what each answer means',
   assert.equal(new Set(F.fingerprints.map((c) => c.fp)).size, F.fingerprints.length, 'no two alike');
   for (const c of F.details) assert.equal(A.detailOf(c.tool, c.args, c.what, c.extra), c.detail);
   for (const c of F.fits) assert.equal(A.fits('x'.repeat(c.what), 'y'.repeat(c.detail)), c.fits);
-  for (const c of F.closing) assert.deepEqual(A.closing(c.reply, c.items, c.must), c.out, c.reply);
-  assert.equal(A.saysWhole('Shall I pay 500 dollars?', 'Pay 50'), false); assert.deepEqual(A.closing('Pay 500 dollars', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []);
-  for (const c of F.answered) assert.equal(A.answered(c.told, c.waiting), c.out);
+  for (const c of F.closing) assert.deepEqual(Y.closing(c.reply, c.items, c.must), c.out, c.reply);
+  assert.deepEqual(Y.closing('Shall I pay 500 dollars?', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []); assert.deepEqual(Y.closing('Pay 500 dollars', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []);
+  for (const c of F.answered) assert.equal(Y.answers(c.told, c.waiting), c.out);
   for (const c of F.words) assert.deepEqual([A.aboutLevel(c.text), A.aboutBudget(c.text)], [c.level, c.budget], c.text);
   for (const c of F.answers) assert.equal(A.judge(c.waiting, c.m), c.out, JSON.stringify(c.m));
 });

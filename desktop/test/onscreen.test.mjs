@@ -1,7 +1,8 @@
 // What counts as seen (renderer/onscreen.js): the rule by itself. In the real window: test/seen.e2e.js, on CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Seen, saysAll, reached, spokenBy } from '../renderer/onscreen.js';
+import { reached, spokenBy } from '../renderer/onscreen.js';
+import { Seen, saysAll } from '../renderer/yes.js';
 
 /** A window [tall] high over a message, from [top] on. */
 const window = (top, tall) => (a, b) => a >= top && b <= top + tall;

@@ -1194,7 +1194,7 @@ trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } cat
 brain.ui.startFocus = startFocus; brain.ui.words = showWords;
 brain.ui.reached = SEEN.reached; brain.ui.behind = SEEN.behind;
 brain.ui.asks = (m) => { HUD.showAsk(); SEEN.asksNow(m, { still: () => db.chat[db.chat.length - 1] === m, placed: () => { followUntil = 0; } }); };
-// what may change is decided in settingsrules.js, by the same rules as the phone's Rust core
+// what may change is decided in Rust (settingsrules.js asks it), as on the phone
 const selfSettings = settingsWire({ brain, voice, aware, store, host, hud: HUD, applyTheme, themes: { all: THEMES, find: findTheme, current: () => THEMES.find((t) => t.id === document.documentElement.dataset.palette) || THEMES[0] },
   refresh: (all) => { if (all || tab === 'me') render(true, true); } });
 brain.ui.settingsText = selfSettings.text;

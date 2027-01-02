@@ -36,7 +36,7 @@ can be put back. If the service he chooses has only resting keys, the choice is 
 | The one list of settings: names, other words for them, values, device, class, place, and where each is kept | `rust/crates/atlas-rules/src/settings.json` |
 | The rules: find, decide, undo, describe | `rust/crates/atlas-rules/src/settings.rs`, reached through `rules_call("settings.…")` |
 | The phone: Rust decides; the same rules in Kotlin answer if it can't, and that is counted | `SettingsRules.kt`; reading and setting each one in `Self.kt` |
-| The PC (Electron has no Rust): the same rules in JavaScript | `desktop/renderer/settingsrules.js`; reading and setting in `settingswire.js` |
+| The PC: Rust decides, and there is no copy behind it: without Rust he changes them by hand | `desktop/renderer/settingsrules.js` asks it; reading and setting in `settingswire.js`. The JavaScript the cases are made with is `desktop/test/settingsrules.js` |
 | Shared cases, and the copies of the list | `desktop/test/make-settings-fixtures.mjs` writes `tools/settings-fixtures.json` |
 
 **To add a setting:** put it in `settings.json` with its class, run `node desktop/test/make-settings-fixtures.mjs`, and add how it is read and
@@ -184,4 +184,3 @@ answer in one short line can only be heard by using it.
 
 - On his own devices: nothing here has run on his phone or PC.
 - Joining `atlas-one`: `settings.json` must get the settings that branch adds; the test names them.
-- The Windows app in Rust can use `atlas_rules::settings` directly; then `settingsrules.js` goes.

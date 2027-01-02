@@ -41,6 +41,8 @@ function strict(name, args, js, safer, read) {
   counts.differed++; counts.last = `${name}: the two copies didn't agree (${apart(got.out, own)})`;
   try { return safer(got.out, own); } catch { return own; }   // an answer that isn't one changes nothing
 }
+/** For what has no JavaScript copy: Rust alone answers, and when it can't, [no]() does, which never allows anything (renderer/yes.js). */
+function only(name, args, no, read) { const got = ask(name, args, read); return got ? got.out : no(); }
 /** Where two answers differ: '' when they don't, else the name of the field (never what's in it). A field that is missing, undefined or null, and a number that is
  *  NaN ("not known"), count as the same thing: JSON can't tell them apart. */
 function apart(a, b, at = 'the answer') {
@@ -66,4 +68,4 @@ export const status = () => { const on = !!engine(), a = (host && host.about && 
 export const line = (s) => (!s.loaded ? `the old JavaScript answers (Rust didn't load${s.why ? ': ' + s.why : ''})`
   : `Rust, ${s.rust} answers; ${s.fallbacks ? `the old JavaScript stepped in ${s.fallbacks === 1 ? 'once' : s.fallbacks + ' times'}` : "the old JavaScript hasn't had to step in"}${s.differed ? `; the two copies differed ${s.differed === 1 ? 'once' : s.differed + ' times'}, and the stricter answer was used` : ''}${s.last ? ` (last: ${s.last})` : ''}`);
 
-export { rule, strict, same, noNaN, whole, zone, check };
+export { rule, strict, only, same, noNaN, whole, zone, check };

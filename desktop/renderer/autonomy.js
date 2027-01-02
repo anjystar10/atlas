@@ -281,7 +281,7 @@ function canChangeLevel(from, to, { byTap = false, consentYes = false } = {}) {
 }
 
 /** Did an action Atlas took without asking happen, going by what came back (null: it broke off)? Only then is it listed as done. (Rust: autonomy.worked.) */
-export const worked = (r) => r != null && typeof r.out === 'string' && !/^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b|that's a password field)/i.test(r.out);
+const worked = (r) => r != null && typeof r.out === 'string' && !/^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b|that's a password field)/i.test(r.out);
 /** One short line for the brief, so Atlas knows how freely it may act. */
 function briefLine(policy) {
   const lv = levelOf(policy);
@@ -320,4 +320,5 @@ const expiredR = (askedAt, now, where = 'bot') => strict('autonomy.expired', () 
 /** Bolder needs both; making Atlas more careful (or leaving it as it is) needs only the JavaScript's yes. */
 const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (!own.ok || rank(to) <= rank(from) || r.ok === true ? own : { ok: false, why: String(r.why || "Atlas couldn't settle that change") }));
 const briefLineR = (policy) => rule('autonomy.briefLine', () => ({ policy: held(policy) }), () => briefLine(policy));
-export { normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };
+const workedR = (r) => (r && typeof r.out === 'string' ? rule('autonomy.worked', () => ({ result: r.out }), () => worked(r)) : false);
+export { workedR as worked, normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };

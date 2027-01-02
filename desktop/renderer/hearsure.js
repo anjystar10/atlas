@@ -55,22 +55,7 @@ export const geminiTrust = (candidate) => (candidate && typeof candidate.avgLogp
 /** Qwen3-ASR on the laptop: a bad score counts; a good one doesn't make it sure (measured 2026-12-24: wrong words scored as well as right ones). Anything but a clear "not unsure" is unsure. */
 export const laptopTrust = (r) => (r && r.unsure === false ? NONE : UNSURE);
 
-const YES_WORDS = /\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go|oya)\b/g;
-const POLITE = /\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir|abeg|oh?)\b/g;
-/** The whole message is a short plain yes and nothing else. */
-export function plainYes(text) {
-  const t = String(text || '').toLowerCase().replace(/’/g, "'").replace(/[.,!…\s]+/g, ' ').trim();
-  if (!t || !new RegExp(YES_WORDS.source).test(t)) return false;
-  return t.replace(YES_WORDS, ' ').replace(POLITE, ' ').trim() === '';
-}
-/** May a yes in [text] count, heard with [trust]? (Whether it says yes at all is crew.js consent's business.) */
-export const mayApprove = (trust, text) => trust === TYPED || trust === SURE || (trust === NONE && plainYes(text));
-/** May it also grant "always"? */
-export const mayAlways = (trust) => trust === TYPED || trust === SURE;
-/** Why it didn't count, for the brain. */
-export const whyNot = (trust) => (trust === UNSURE ? "their message was spoken and the speech engine wasn't sure it heard it right"
-  : "their message was spoken through a speech engine that can't say how sure it is, so only a short, plain yes counts");
-
+// (May a yes count, heard this way? That is yes.js, in Rust.)
 const rank = [TYPED, SURE, NONE, UNSURE];
 /** The least trusted of several (messages sent together, pieces of one recording). */
 export const worst = (list) => list.reduce((a, b) => (rank.indexOf(b) > rank.indexOf(a) ? b : a), TYPED);

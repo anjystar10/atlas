@@ -2,21 +2,7 @@
 // (0.12.7; the phone: OnScreen.kt). "In the chat" isn't enough: with the HUD's terminal closed one short line of it shows.
 // A long request counts once every strip of it was in view in Atlas's own focused window, in any order, as he scrolled.
 
-const STRIPS = 200;
-/** What was seen of one drawn message. Drawn anew in another size, the strips aren't the same words any more: it starts over. */
-export class Seen {
-  constructor() { this.w = this.h = -1; this.strips = new Set(); }
-  /** [w], [h]: how it's drawn; [from]: where what it asks begins; [sees](top, bottom): is that strip in view now? True once all of it from [from] on was. */
-  add(w, h, from, sees) {
-    if (!(h > 0)) return false;
-    if (Math.abs(w - this.w) > 1 || Math.abs(h - this.h) > 1) { this.w = w; this.h = h; this.strips.clear(); }
-    const first = Math.min(STRIPS - 1, Math.max(0, Math.floor(from / h * STRIPS))); let all = true;
-    for (let i = first; i < STRIPS; i++) if (!this.strips.has(i)) { if (sees(i * h / STRIPS, (i + 1) * h / STRIPS)) this.strips.add(i); else all = false; }
-    return all;
-  }
-}
-/** Is every word of [text] in what the voice says? Code and addresses aren't: it says "some code" and "a link" (plain.js). */
-export const saysAll = (text) => !/```|https?:\/\/|www\.|\]\(/i.test(String(text || ''));
+import { Seen, STRIPS, reached as reachedBy } from './yes.js';   // the rules themselves, in Rust
 
 const voices = new WeakMap(), done = new WeakSet();
 let asking = null, timer = 0; const lines = new Map();   // lines: what the terminal showed for /approve
@@ -24,7 +10,7 @@ let asking = null, timer = 0; const lines = new Map();   // lines: what the term
 export const spokenBy = (m, live) => { voices.set(m, live); };
 /** Did all of what [m] asks reach him? As it was at the last look: sending a message may itself bring the chat to the front. */
 export const reached = (m) => done.has(m) || heard(m);
-const heard = (m) => !!(voices.get(m) && voices.get(m).saidAll && saysAll(m.text));
+const heard = (m) => !!voices.get(m) && reachedBy({ seen: false, saidAll: voices.get(m).saidAll, text: m.text });
 
 /** Where the question begins in the drawn message (its first "Waiting for your OK:"), else its top. */
 function askedFrom(el) {
@@ -93,5 +79,5 @@ export function printed(key, el) { lines.set(key, { el, seen: new Seen(), all: f
 /** null: not printed, or no longer there; else whether all of it was in view. */
 export function sawPrinted(key) { const x = lines.get(key); return x && x.el.isConnected ? x.all : null; }
 /** Which parts of what is asked weren't in view yet, in hundredths of the message, for each place it's drawn in. */
-export const unseen = () => (asking ? [...asking.seen].map(([where, s]) => [where, s.h, [...Array(STRIPS).keys()].filter((i) => !s.strips.has(i)).map((i) => i / 2)]) : []);
+export const unseen = () => (asking ? [...asking.seen].map(([where, s]) => [where, s.h, s.missing.map((i) => i * 100 / STRIPS)]) : []);
 export const again = (key) => { const x = lines.get(key); if (x) place(x.el); };

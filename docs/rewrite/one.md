@@ -54,6 +54,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Rules | How |
 |---|---|
+| Whose yes it is, to what, what counts as seen or heard, how a request is shown in full (`yes.js`) | **Rust, and nothing behind it:** without Rust the answer is no |
 | What his words say (yes, no, always), what may happen without asking, the kind of an action, permissions, expiry, which request a yes answers | both |
 | What a bot may use, its budget and money, a new or changed bot's record | both |
 | An order against his limits, what the AI asked for, plans, trading hours, sizes, which order protects a position, the stop across devices | both. Sending the order is JavaScript, as before |
@@ -96,8 +97,8 @@ Every step keeps the old copy behind Rust, and for anything about consent a miss
 
 | # | Logic, and where it is now | What it takes |
 |---|---|---|
-| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on the phone** (`yes.rs`, `tools/yes-fixtures.json`). The PC asks the same source when `atlas-one-pc-yes` joins, after its own review (`aware.js`, `onscreen.js`, `approvalid.js`). Reading the hand and the screen stays with each app |
-| 2 | **Atlas's own settings on the PC** (`settingsrules.js`; the phone asks `settings.rs` already) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
+| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on both** (`yes.rs`, `tools/yes-fixtures.json`). Reading the hand and the screen stays with each app |
+| 2 | **Atlas's own settings** | **Done on both** (`settings.rs`). On the PC there is no copy behind it: without Rust he changes them by hand |
 | 3 | **What may be said early, and when** (`InStep`, `Claims`, `Asks`, the speaking queue; `instep.js`, `asks.js`, `speech.js`) | Rules to `atlas-voice`, and that crate into the PC's part: it isn't there yet. Playing sound stays with each app |
 | 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
 | 5 | **The PC's AI calls and reading them as they come** (`brain.js`, `streamread.js`) | `atlas-brain` does this for the phone. The PC's part needs answers that arrive in pieces; keys stay in the main process. First switch the phone's on by default, when he says so |
@@ -132,8 +133,8 @@ did send and then failed, nobody asks again by itself in secret: it's an ordinar
 below the request, and all of it shown) come from `Conversation.kt`, `Aware.kt` and `RealHand.kt`, which gather the facts. They stand above
 the AI call, so they can't tell which engine answered, and the emulator checks them both ways.
 **Since 0.12.7's final commit (`c0e1d3ff`) the PC has the same rule:** a request counts as shown only when all of it was in view in Atlas's own focused window, or was said to its end.
-**And the rules are one source now:** `rust/crates/atlas-rules/src/yes.rs` decides whose yes it is, what it can answer, what counts as seen or heard, and how joined messages count. The phone asks it
-(`YesRules.kt`) and has no copy of its own: **without Rust nothing is a yes**, and he can still tap Allow. The PC still has the same rules in JavaScript; the branch that asks Rust instead (`atlas-one-pc-yes`) waits for its own review.
+**And the rules are one source now:** `rust/crates/atlas-rules/src/yes.rs` decides whose yes it is, what it can answer, what counts as seen or heard, and how joined messages count. The phone
+(`YesRules.kt`) and the PC (`yes.js`) ask it and have no copy of their own: **without Rust nothing is a yes**, and he can still press Allow on a card.
 A request is written into the chat whole, however long; if it can't be (over 20,000 letters, or cut before it came), a yes to it doesn't count (V127-R4).
 
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).

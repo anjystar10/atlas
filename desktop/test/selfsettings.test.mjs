@@ -6,13 +6,20 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 globalThis.window = { atlasHost: { read: async () => null, write: async () => true } };
 const root = new URL('../../', import.meta.url), read = (p) => readFileSync(new URL(p, root), 'utf8').replace(/\r\n/g, '\n');
-const R = await import('../renderer/settingsrules.js');
+const made = await import('./settingsrules.js'), app = await import('../renderer/settingsrules.js'), rust = !!globalThis.atlasRules;
+const R = rust ? { ...made, ...app } : made;   // what the app asks: Rust, where it's built (Windows, after npm ci)
 const { wire } = await import('../renderer/settingswire.js');
 const aware = await import('../renderer/aware.js');
 const SOURCE = read('rust/crates/atlas-rules/src/settings.json'), CAT = JSON.parse(SOURCE), LIST = CAT.settings;
 const fx = JSON.parse(read('tools/settings-fixtures.json'));
 
 // ---------------------------------------------------------------- one list, one set of answers
+
+test('the app has no copy of these rules: without Rust it changes nothing, and says where to do it', { skip: rust ? 'Rust is here' : false }, () => {
+  const d = app.decide({ device: 'pc', setting: 'theme', value: 'light', said: 'light mode please', hand: true, sure: true }); assert.equal(d.do, 'refuse'); assert.match(d.say, /By hand: Me/);
+  assert.equal(app.undo({ said: 'put it back', hand: true, sure: true, history: [{ id: 'theme', from: 'dark', to: 'light' }] }).do, 'refuse'); assert.deepEqual(app.find('dark mode'), []); assert.equal(app.resolve('theme'), null);
+  const names = app.labels([{ name: 'Mine', base: 'https://user:pw@h.example/v1/sk-key' }, { name: 'Mine', base: 'https://b.example/kkk' }]); assert.deepEqual(names, ['Mine (number 1)', 'Mine (number 2)']);
+});
 
 test('the phone and the PC carry the same list as the Rust core', async () => {
   assert.equal(read('app/src/main/resources/atlas-settings.json'), SOURCE);

@@ -6,7 +6,7 @@
 //! setting and the new value are all in his words. Everything else either waits for
 //! his yes (the apps ask it their usual way) or is his to do by hand. A setting this list doesn't know can't be changed.
 //!
-//! The PC's JavaScript (`desktop/renderer/settingsrules.js`) and the phone's fallback (`SettingsRules.kt`) give the same
+//! The JavaScript the shared cases are made with (`desktop/test/settingsrules.js`) and the phone's fallback (`SettingsRules.kt`) give the same
 //! answers: `tools/settings-fixtures.json`. Text is compared as plain a-z and 0-9, so the three can't differ on how a
 //! letter is lowercased.
 
@@ -318,6 +318,11 @@ pub fn find(words: &str, device: &str) -> Vec<String> {
         })
         .map(|s| text(s, "id").to_owned())
         .collect()
+}
+
+/// The id of the setting the AI named, for the apps.
+pub fn named(name: &str) -> Option<&'static str> {
+    resolve(name).and_then(|s| s["id"].as_str())
 }
 
 /// The setting the AI named: by its id, or by a name only one setting has.
