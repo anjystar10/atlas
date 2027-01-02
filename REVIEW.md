@@ -5584,3 +5584,40 @@ Low findings carried over unchanged: R34-R20's rest, R35-R10's rest (accepted), 
 
 REVIEWED v127-release 474f8db452652b39593fbac414de46113da5955e (voice half only): 2 open (V127-R1, R2, both low)
 Verdict, voice half: **ship.**
+
+## 0.12.7 joined (`v127-release`): the own-hand and approval half, 2027-01-02
+
+Pass at `474f8db452652b39593fbac414de46113da5955e`. Since `e90d1a71` only documents changed. Reviewed: what the two merges (`3ea40564`, `3ed46b9a`) decided against their parents, the three commits after them, and every line that carries a yes in the files both sides touched. The parts themselves were reviewed before. By reading and CI only; nothing was run.
+
+**CI, looked up by me, on `e90d1a71`:** Compile check 53236775706 (741 PC tests, all Android unit tests), Real hand 53236775683, Real hand on device 53236775702, Files on device 53236775715: all green, the last two on Android 13 and 14.
+
+**Good:**
+- **Nothing of R31 or R32 is lost.** `realhand.js`, `hand.c`, `RealHand.kt`, `AllowTap.kt`, `OwnScreen.kt` and `realhand.test.mjs` are unchanged. Every line those branches added is still there, or its merged form is.
+- **Every way in carries the mark.** PC: `app.js` `submit` is the only sender, and `brain.send` says "not his" without a mark. Phone: all eight senders, the same default. Spoken words count as his, as before. Tests count the ways in, so a new one fails.
+- **Messages that waited** go as his only if every part was (`sendWaiting`), and can answer only what all of them could. But see V127-R2.
+- **Only a finished reply can be answered,** and something newer below it ends that, on both devices. Early speech never fills it, so it can't make a yes count sooner. On the phone the request must also have been seen whole or heard to its end.
+- **Refusals say why,** for the hand and for the request.
+- **The red branches are honest.** Each differs in product code only by the dropped rule. `hand-red` fails the unit tests, the PC test and the emulator; `shown-red` the same, with nine emulator checks on seeing and hearing; `hand2-red` fails exactly the three new checks on waiting, on both Androids (53229929350, 53229929358, 53229950545, 53229950586, 53236785722). On `shown-red` one old check on waiting fails for another reason; `e90d1a71` mended that check.
+- **`real-hand.yml` still fails if our installer crashes:** one try, any end but 0 stops the run. Only the published one is tried again, each crash shown, and five crashes fail the run too.
+- **R32-R1, R32-R3 and R32-R5 are closed** (`ec32e932`, `bc025488`): changelog, test list and comment.
+
+### V127-R1 (medium): on the PC's usual screen, a yes counts for a request he was shown only in part
+- `desktop/renderer/aware.js` `put()`, `desktop/renderer/hud.js:209`, `desktop/renderer/hudcore.js:282`. On the PC "shown" means "in the chat". But the HUD is the look the app starts with, and with its terminal closed the chat isn't on screen: only one line is, cut at 220 letters. A request that shows an email's text can have 600 and more.
+- So when he cuts the voice short to answer, or Atlas is muted, his spoken yes counts though the rest was neither seen nor heard. The phone refuses exactly this (R35-R1, medium).
+- Older than this join: 0.12.6 does it too, and it takes his own yes. But 0.12.7 now promises him "a yes counts only for what you were really shown or told", for both devices, and the notes say it is "in front of him". On this screen that isn't true.
+- Fix, small: when a finished reply asks for his OK, the HUD opens its terminal at it, or shows the request whole; or a yes there counts only once the voice said it to its end. Test: HUD, terminal closed, a long request, the voice cut short: the yes does nothing, and Atlas says why.
+- Status: open.
+
+### V127-R2 (low): words added earlier can borrow the hand of his next message
+- `app/src/main/java/com/anjy/atlas/Conversation.kt:301` and `:526`. Words that waited, and are taken along by his next message or read while Atlas works, lose their own mark; only the newest message's counts. `sendWaiting` does it right.
+- No request can be approved this way: a yes is looked for only in the newest message. But an answer to a bot's question that another app typed could be passed on as his (`Situation.unsureAnswer`).
+- Fix: keep "not his" until the reply is finished, if any words taken along weren't his. Correct the line in `v127.md` that says all must be his. Status: open.
+
+### V127-R3 (low): a first install can crash before it starts
+- Agreed: **low is right.** In electron-builder's `multiUser.nsh` the code that reads too far runs only when no earlier installation is registered. His PC has one, and 20 of 20 installs over it went well, against 6 crashes in 20 without (53233276852). A crash leaves nothing behind, and starting it again helps.
+- It would matter on a new PC, or after uninstalling. Our new installer has the same code and was tried on CI only over an installed Atlas. Fix it before anyone else installs Atlas; until then, say "start it again" where the download is. Status: open.
+
+**Not verified:** V127-R1 was read, not seen on a screen; his own hand, his OPPO phone and his ears; the voice half, which another reviewer has.
+
+Open at `474f8db4`: 3 (V127-R1 medium; R2, R3 low), and R31-R4 to R6, R32-R2, R32-R4 (low) from before. No REVIEWED line while V127-R1 is open.
+Verdict, this half: **fine as a test copy. As a release: after V127-R1.**
