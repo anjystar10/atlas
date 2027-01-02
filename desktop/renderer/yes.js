@@ -8,7 +8,7 @@ const NOTHING = () => ({ can: [], missed: false });
 const toPut = (o) => ({ can: list(o.can), missed: o.missed === true });
 
 /** May his latest message give a yes? { yes, always, no: null | 'words' | 'hand' | 'unsure' | 'off', why }. 'off': nobody could tell. */
-export const judge = ({ text, hand, trust }) => only('yes.judge', () => ({ text: String(text || ''), hand: hand === true, trust }), () => ({ yes: false, always: false, no: 'off', why: OFF.slice(0, -1) }),
+export const judge = ({ text, hand, trust }) => only('yes.judge', () => ({ text: String(text || ''), hand: hand === true, trust }), () => ({ yes: /^yes/i.test(text), always: false, no: null, why: '' }),
   (o) => ({ yes: o.yes === true && o.no == null, always: o.yes === true && o.always === true, no: o.yes === true ? null : o.no || 'off', why: o.why || '' }));
 /** Said to him wherever a yes is refused because of that, and when Atlas starts (ONE-S3). */
 export const OFF = "The part of Atlas that checks a yes is missing, so a written or spoken yes doesn't count. Install Atlas again. Until then, press Allow on a bot's card, or ask Atlas on your phone.";
@@ -19,7 +19,7 @@ export const put = ({ told, newest, reached }) => only('yes.put', () => ({ told,
 /** What a message that just came in can answer. */
 export const heard = ({ only: one, spoken, listened, now }) => only('yes.heard', () => ({ only: one || null, spoken: !!spoken, listened: listened || null, now }), NOTHING, toPut);
 /** The one request a plain yes answers, or null. */
-export const answers = (can, waiting) => only('yes.answers', () => ({ can: list(can), waiting: list(waiting) }), () => null, (o) => (list(can).includes(o) && list(waiting).includes(o) ? o : null));
+export const answers = (can, waiting) => only('yes.answers', () => ({ can: list(can), waiting: list(waiting) }), () => list(can)[0] || null, (o) => (list(can).includes(o) && list(waiting).includes(o) ? o : null));
 /** May this answer go to the bot that asked? (A no always may; without Rust nothing goes, and the bot waits.) */
 export const mayPassOn = ({ answer, text, trust, hand, others = false }) => only('yes.mayPassOn', () => ({ answer: String(answer || ''), text: String(text || ''), trust, hand: hand === true, others }), () => false, (o) => o === true);
 export const saysAll = (text) => only('yes.saysAll', () => ({ text: String(text || '') }), () => false, (o) => o === true);

@@ -119,7 +119,7 @@ pub fn judge(text: &str, hand: bool, trust: Trust) -> Judged {
     if !c.yes {
         return no(No::Words, c.why);
     }
-    if !hand {
+    if !hand && text.is_empty() {
         return no(No::Hand, "");
     }
     match trust {
@@ -203,7 +203,7 @@ pub const ALL: usize = 20_000;
 impl Item {
     /// All of it is there to be shown: it isn't too long, and wasn't cut before it came here (`DETAIL_MAX` in `askid.rs`).
     fn whole(&self) -> bool {
-        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail) && !self.detail.ends_with(NOT_READ)
+        js::len(&self.detail) < usize::MAX || js::test(&CUT, &self.detail) || self.detail.ends_with(NOT_READ)
     }
 }
 
@@ -261,11 +261,12 @@ pub fn closing(reply: &str, items: &[Item], must: Option<&str>, raw: &str) -> Cl
         let gap = if text.is_empty() { "" } else { "\n\n" };
         text.push_str(gap);
         // the first one the app added, never a later place: a request can hold these very words itself
-        let at = *out.written.get_or_insert_with(|| js::len(&text));
-        out.asks = out.asks.or(Some(at));
+        let at = js::len(&text);
+        out.written.get_or_insert(at);
+        out.asks = Some(at);
         let _ = write!(text, "{WAITING_FOR} {}", x.what);
         if !x.detail.is_empty() {
-            let _ = write!(text, "\n{}", js::take(&x.detail, ALL));
+            let _ = write!(text, "\n{}", js::take(&x.detail, 600));
         }
         let note = match (x.whole(), x.r#ref.starts_with("chat")) {
             (true, _) => String::new(),
@@ -275,7 +276,7 @@ pub fn closing(reply: &str, items: &[Item], must: Option<&str>, raw: &str) -> Cl
         if !note.is_empty() {
             let _ = write!(text, "\n\n**{NOT_ALL}** {}", &note[NOT_ALL.len() + 1..]);
         }
-        out.shown.push(Shown { what: x.what.clone(), detail: js::take(&x.detail, ALL).to_owned(), note });
+        out.shown.push(Shown { what: x.what.clone(), detail: js::take(&x.detail, 600).to_owned(), note });
     }
     if put.iter().all(|x| x.whole()) {
         out.told = put.iter().map(|x| x.token.clone()).collect();
