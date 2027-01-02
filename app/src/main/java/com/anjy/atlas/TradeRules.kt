@@ -210,14 +210,7 @@ object TradeRules {
     class Verdict(val ok: Boolean, val reasons: List<Reason> = emptyList(), val order: JSONObject? = null, val needsApproval: Boolean = false,
                   val coveredByPlan: Boolean = false, val estUsd: Double = 0.0, val worstCaseUsd: Double? = null, val summary: String = "",
                   /** Inside the user's pre-approved LIVE limits (Me → Trading), so no tap is needed. */
-                  val coveredByLimits: Boolean = false) {
-        /** For a LIVE order that may go: without a cover Kotlin found itself he is asked, and it counts against his plan if either says the plan covers it. */
-        internal fun live(covered: Boolean, byPlan: Boolean) = Verdict(ok, reasons, order, needsApproval || !covered, coveredByPlan || byPlan, estUsd, worstCaseUsd, summary, coveredByLimits)
-    }
-    private val ORDER = listOf("symbol", "side", "type", "qty", "price", "stop", "stopLoss", "takeProfit", "closing")
-    /** Does [mine], Kotlin's own answer, find the very order of [v] inside his plan or his pre-approved limits? */
-    internal fun covers(mine: Verdict, v: Verdict): Boolean = mine.ok && (mine.coveredByPlan || mine.coveredByLimits) &&
-        ORDER.all { k -> fun word(o: JSONObject?) = o?.opt(k)?.takeIf { it != JSONObject.NULL }?.toString(); word(mine.order) == word(v.order) }
+                  val coveredByLimits: Boolean = false)
 
     /** An amount of money that was read and can be right, or null. */
     private fun money(o: JSONObject, k: String): Double? = numberOf(o, k).takeIf { sane(it) }
@@ -231,8 +224,66 @@ object TradeRules {
      * plan:    the user's confirmed plan for this account, or null
      */
     fun check(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict =
-        RustCore.rule("trade.check", RustCore.args("order" to order, "inst" to inst, "market" to market, "account" to account, "state" to state, "plan" to plan),
-            { verdictOf(JSONObject(it)) }) { checkKt(order, inst, market, account, state, plan) }
+        settle(order, account, state, plan, checkRust(order, inst, market, account, state, plan), checkKt(order, inst, market, account, state, plan))
+
+    /** Rust's answer alone; null when it has none that can be read. */
+    internal fun checkRust(order: JSONObject, inst: JSONObject, market: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?): Verdict? =
+        RustCore.rule<Verdict?>("trade.check", RustCore.args("order" to order, "inst" to inst, "market" to market, "account" to account, "state" to state, "plan" to plan),
+            { verdictOf(JSONObject(it)) }) { null }
+
+    /**
+     * The answer that holds (PC-R9): both copies are asked every time and the stricter one wins, as on the PC (desktop/traderules.js). When they say the
+     * same, that is it, with no question more. Then, whoever gave it, a yes is looked at once more by [asAsked] and [covered], which
+     * need neither copy and stay when the Kotlin one goes.
+     */
+    internal fun settle(order: JSONObject, account: JSONObject, state: JSONObject, plan: JSONObject?, rust: Verdict?, own: Verdict): Verdict {
+        val v = if (rust == null) own else stricter(rust, own)
+        if (!v.ok) return v
+        if (!asAsked(order, v.order)) { RustCore.differs("trade.check", "the order isn't the one that was asked for"); return Verdict(false, listOf(Reason("differ", DIFFER))) }
+        if (account.optString("mode") == "live" && !v.needsApproval && !covered(v, account, state, plan)) { RustCore.differs("trade.check", "LIVE without a question or a cover"); return v.asking() }
+        return v
+    }
+
+    private const val DIFFER = "Nothing was sent: Atlas's two checks of this didn't agree. Try again, or do it in your broker's own app."
+    private const val ASKED = " Atlas's checks of this order didn't agree on everything, so it asks you. Look at it closely before you approve."
+    /** Any difference at all, or a field that is missing, and it is refused or he is asked; it counts against his plan if either says the plan covers it. */
+    private fun stricter(rust: Verdict, own: Verdict): Verdict {
+        fun near(a: Double?, b: Double?) = a == b || (a != null && b != null && abs(a - b) <= 1e-9 * max(1.0, abs(b)))
+        val what = when {
+            rust.ok != own.ok -> "yes or no"
+            !own.ok -> return own
+            !sameOrder(rust.order, own.order) -> "the order"
+            rust.needsApproval != own.needsApproval || rust.coveredByPlan != own.coveredByPlan || rust.coveredByLimits != own.coveredByLimits -> "whether he is asked"
+            !near(rust.estUsd, own.estUsd) || !near(rust.worstCaseUsd, own.worstCaseUsd) -> "its value"
+            rust.summary != own.summary -> "its words"
+            else -> return own
+        }
+        RustCore.differs("trade.check", "the two copies didn't agree on $what")
+        return when (what) {
+            "yes or no" -> if (!own.ok) own else rust.takeIf { it.reasons.any { r -> r.text.isNotBlank() } } ?: Verdict(false, listOf(Reason("differ", DIFFER)))
+            "the order" -> Verdict(false, listOf(Reason("differ", DIFFER)))
+            else -> own.asking(rust.coveredByPlan)
+        }
+    }
+    private fun Verdict.asking(byPlan: Boolean = false) = Verdict(ok, reasons, order, true, coveredByPlan || byPlan, estUsd, worstCaseUsd, summary + ASKED, coveredByLimits)
+    private fun word(o: JSONObject?, k: String): String? = o?.opt(k)?.takeIf { it != JSONObject.NULL }?.toString()
+    private fun sameOrder(a: JSONObject?, b: JSONObject?) = a != null && b != null && (a.keys().asSequence() + b.keys().asSequence()).all { word(a, it) == word(b, it) }
+
+    /** Is [o], about to be sent, what was asked for: this symbol, this side, closing or not, and no price he gave is lost? */
+    private fun asAsked(asked: JSONObject, o: JSONObject?): Boolean {
+        fun kept(k: String, to: String = k) = !given(asked.opt(k)) || given(o?.opt(to))
+        return o != null && o.optString("symbol") == asked.optString("symbol").uppercase() && o.optString("side") == asked.optString("side").lowercase() &&
+            o.optBoolean("closing") == asked.optBoolean("closing") && kept("limit", "price") && kept("stop") && kept("stopLoss") && kept("takeProfit") &&
+            (!given(asked.opt("limit")) || o.optString("type") == "limit") && (!given(asked.opt("stop")) || o.optString("type") == "stop")
+    }
+    /** Does the cover it names exist, for this account, switched on by him and not over or used up? What can't be read never covers. */
+    private fun covered(v: Verdict, account: JSONObject, state: JSONObject, plan: JSONObject?): Boolean {
+        fun his(c: JSONObject?) = c != null && c.optString("accountId") == account.optString("id")
+        val now = numberOf(state, "now"); val limits = state.optJSONObject("standing")
+        val byPlan = v.coveredByPlan && his(plan) && plan!!.optBoolean("confirmed") && (if (given(plan.opt("used"))) numberOf(plan, "used") else 0.0).let { it >= 0 && it < limitOf(plan, "maxOrders") } &&
+            (!given(plan.opt("expiresAt")) || numberOf(plan, "expiresAt") == 0.0 || !given(state.opt("now")) || now <= numberOf(plan, "expiresAt"))
+        return byPlan || (v.coveredByLimits && his(limits) && limits!!.optBoolean("enabled") && numberOf(limits, "expiresAt") > 0 && now <= numberOf(limits, "expiresAt"))
+    }
 
     /** The core's answer (traderules.js's shape) as a Verdict. */
     fun verdictOf(o: JSONObject): Verdict {
@@ -245,7 +296,7 @@ object TradeRules {
             o.getString("summary"), o.getBoolean("coveredByLimits"))
     }
 
-    /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
+    /** The Kotlin copy, asked beside Rust every time ([settle]), until phase 8 of the rewrite. */
     // What the risk engine relies on must be a real number, finite and above 0: a point value or an account limit that
     // isn't one refuses the order instead of switching that check off (traderules.js and the core: the same rule)
     private fun positive(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { usable(it) }
