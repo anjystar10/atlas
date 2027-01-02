@@ -37,6 +37,16 @@ Today's PC app doesn't have this fault: it shows its message at the moment it ke
 doesn't write over a copy (`asideCopies` in `desktop/sealedfile.js`, `setAside` in `settingsfile.js`). It has no database copy and no Put Back yet.
 When it gets the store, it gets the rule with it.
 
+## Checked
+
+| Run | Result |
+|---|---|
+| [53287773753](https://github.com/anjystar10/atlas/actions/runs/53287773753), branch `atlas-one-kept-red`: the new tests on the old code | All four fail. Without the clock being touched, 600 rounds of the old case gave gaps of 1 to 36 ms between the copies, half of them 1 ms, and a message every time |
+| [53287773836](https://github.com/anjystar10/atlas/actions/runs/53287773836) Compile check, [53287773873](https://github.com/anjystar10/atlas/actions/runs/53287773873) Rust core: the fix | Green |
+
+So two copies in the same millisecond are likely what happened on CI. A clock that was put right in that moment would look the same, and the run
+kept nothing that tells them apart.
+
 ## Not done / Next
 
 - Nobody has seen the message or the button on a real phone.
