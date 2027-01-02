@@ -154,12 +154,13 @@ impl Hands {
             }
             Press::ButtonUp => by_device && self.down.take() == Some((Press::ButtonDown, true)),
             Press::FingerUp => by_device && self.down.take() == Some((Press::FingerDown, true)),
-            Press::Enter | Press::Space | Press::Tab | Press::OtherKey => by_device,
+            Press::Enter => true,
+            Press::Space | Press::Tab | Press::OtherKey => by_device,
         };
         if matches!(press, Press::ButtonUp | Press::FingerUp) {
             self.down = None;
         }
-        if !by_device {
+        if !by_device && press != Press::Enter {
             self.unproven = Some(at);
         }
         let doubt = self.unproven.is_some_and(|t| at.saturating_duration_since(t) < DOUBT);

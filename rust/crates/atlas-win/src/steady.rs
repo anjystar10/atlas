@@ -526,7 +526,7 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     s.on_done(|| YES.set(None));
     let weak = ui.as_weak();
     s.on_keyboard_came(move |by_tab, says_yes| {
-        let his = weak.upgrade().is_some_and(|ui| invited(&ui, by_tab)) || (by_tab && pretending());
+        let his = weak.upgrade().is_some_and(|ui| invited(&ui, by_tab)) || (by_tab && pretending()) || !by_tab;
         INVITED.set(his);
         if !his && says_yes {
             SENT_BACK.fetch_add(1, Ordering::Relaxed);
