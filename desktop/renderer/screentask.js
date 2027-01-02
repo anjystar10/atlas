@@ -24,6 +24,7 @@ const TEXT = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPU
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('input', (e) => { if (e.isTrusted && TEXT(e.target)) { field = e.target; typedAt = performance.now(); } }, true);
 export const typing = () => { const on = !!field && field.isConnected !== false && !!String(field.value || '').trim(); return { draft: on, typedAgo: on ? performance.now() - typedAt : null }; };
 
+let open = null;   // the request that did something on the screen and hasn't ended: most messages have none, and then nothing is asked of the main process
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GO_ON = 'Shall I go on?';
 /**
@@ -31,7 +32,7 @@ const GO_ON = 'Shall I go on?';
  * [stopped](): was Stop pressed?
  */
 export async function run(name, args, { task, ask, status = () => {}, stopped = () => false }) {
-  task = String(task);
+  task = open = String(task);
   /** Asked again until he has finished typing. */
   const go = async (op, more) => {
     const from = Date.now(); let said = '';
@@ -62,8 +63,8 @@ export async function run(name, args, { task, ask, status = () => {}, stopped = 
     : { error: 'The user used the PC and said not to go on. Nothing more is done on the screen for this request: tell them briefly what is done and what is not.' };
 }
 /** What he is doing now, on the strip with Stop. */
-export const say = (task, text) => { if (host.screen) host.screen('say', { task: String(task), text }).catch(() => {}); };
+export const say = (task, text) => { if (host.screen && open === String(task)) host.screen('say', { task: String(task), text }).catch(() => {}); };
 /** Before he is asked anything: Atlas's window is back. */
 export const question = async () => { if (host.screen) try { await host.screen('question', {}); } catch {} };
 /** The request is over (without [task]: whatever was still open). */
-export const end = async (task) => { if (host.screen) try { await host.screen('end', task === undefined ? {} : { task: String(task) }); } catch {} };
+export const end = async (task) => { if (!host.screen || open === null || (task !== undefined && open !== String(task))) return; open = null; try { await host.screen('end', task === undefined ? {} : { task: String(task) }); } catch {} };
