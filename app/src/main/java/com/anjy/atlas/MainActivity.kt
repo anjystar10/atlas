@@ -1742,7 +1742,7 @@ class MainActivity : Activity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { updateSend(); snapKey?.visibility = if (s.isNullOrBlank()) View.VISIBLE else View.GONE }
+                override fun afterTextChanged(s: Editable?) { if (!s.isNullOrBlank()) Fast.prepare(this@MainActivity); updateSend(); snapKey?.visibility = if (s.isNullOrBlank()) View.VISIBLE else View.GONE }
             })
         }
         val icon = LineIcon(this@MainActivity, "mic").apply { color = Palette.DARK.onPrimary; tag = "mic" }
@@ -2688,6 +2688,7 @@ class MainActivity : Activity() {
             else -> "Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then " + if (LocalVoice.backup(this) != null) "Daniel speaks, the backup voice on this phone." else "replies are on the screen only, unless you download Daniel, the backup voice, under Voices above."
         } + (Voice.lastSpoke?.let { "\nLast reply was spoken by $it." } ?: "")
           + (VoiceTimes.line(Store.getString(this, VoiceTimes.KEY))?.let { "\n$it" } ?: "")
+          + (Fast.line(this)?.let { "\n$it" } ?: "")
           + (Voice.lastProblem?.let { "\nThe natural voice failed last time ($it), so another voice stood in." } ?: ""), 13f, MUTED), 6)
         // >>> voice check: which voice really speaks, and exactly why another one can't (Voice.testAll)
         Voice.engineState.filterKeys { it in Voice.ENGINES }.takeIf { it.isNotEmpty() }?.let { st ->

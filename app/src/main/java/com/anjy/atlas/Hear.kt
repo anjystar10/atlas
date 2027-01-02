@@ -132,6 +132,7 @@ object Hear {
      */
     fun open(ctx: Context, afterWake: Boolean = false, keep: Boolean = true, byItself: Boolean = false, aside: Boolean = false, onPartial: (String) -> Unit, onLevel: (Float) -> Unit, onDone: (String?) -> Unit, onError: (String) -> Unit): Hearing {
         Situation.listening()   // what they say now answers what has been asked by now
+        Fast.prepare(ctx)   // the line to the AI, and the files Atlas looks into, while they talk (R42)
         LocalVoice.getReady(ctx)   // the answer's voice, if it's one on this phone, loads while they talk
         val me = Any(); val done: (String?) -> Unit = { ended(me); onDone(it) }; val failed: (String) -> Unit = { ended(me); onError(it) }
         val h = if (usesModel(ctx)) Ears(ctx.applicationContext, afterWake, keep, byItself, aside, onPartial, onLevel, done, failed) else VoiceInput(ctx, onPartial, onLevel, done, failed)

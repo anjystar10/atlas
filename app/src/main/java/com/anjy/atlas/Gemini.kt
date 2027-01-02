@@ -181,8 +181,11 @@ object Gemini {
             con.doOutput = true
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             KeyEcho.header(con, "x-goog-api-key", key.trim()) { Failure("That Gemini key isn't valid: it $it", code = 400) }
-            con.outputStream.use { it.write(req.toString().toByteArray(Charsets.UTF_8)) }
+            val bytes = req.toString().toByteArray(Charsets.UTF_8); val trip = Fast.trip?.takeIf { onText != null && it.wait < 0 }
+            val t0 = System.nanoTime(); con.connect(); val t1 = System.nanoTime()
+            con.outputStream.use { it.write(bytes) }
             val code = con.responseCode
+            trip?.let { it.open = (t1 - t0) / 1_000_000; it.wait = (System.nanoTime() - t1) / 1_000_000; it.bytes = bytes.size.toLong() }
             if (code in 200..299 && onText != null && Sse.isStream(con.contentType)) {
                 val a = Sse.Gemini()
                 Sse.read(con.inputStream) { d ->

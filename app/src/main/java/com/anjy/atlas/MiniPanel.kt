@@ -160,6 +160,7 @@ class MiniPanel(
             background = null; setPadding(dp(12), dp(8), dp(8), dp(8)); maxLines = 3
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
+            Fast.watch(this)
             setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { submit(); true } else false }
             // the keyboard only when you ask for it: the window takes focus once the field is tapped
             setOnTouchListener { _, ev -> if (ev.action == MotionEvent.ACTION_UP) wantKeyboard(); false }

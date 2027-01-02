@@ -280,7 +280,7 @@ object Situation {
             add("Connections", sv.map { "${it.name}: ${it.status}${if (it.status == "connected") ", ${it.tools.size} tools" else ""}" } + api.map { "${it.name} (web API)" })
         } catch (_: Exception) {}
         try {
-            add("Recent files bots made (Library)", BotFiles.library(ctx).take(4).map { "${it.title.take(60)} (${it.kind}, ${Link.ago(now - it.at)})" })
+            add("Recent files bots made (Library)", Fast.recentFiles(ctx).take(4).map { "${it.title.take(60)} (${it.kind}, ${Link.ago(now - it.at)})" })
         } catch (_: Exception) {}
         try {
             val ready = Providers.all.filter { Providers.readyKey(ctx, it.id) != null }.map { it.name }

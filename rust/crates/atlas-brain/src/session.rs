@@ -301,6 +301,11 @@ pub(crate) fn prepare_turn(
     {
         body.extend(more.clone());
     }
+    if req.style == Style::Anthropic
+        && let Some(to) = extra.and_then(|x| x.get("remember_to")).and_then(Value::as_i64)
+    {
+        anthropic::remember(&mut wire.body, to);
+    }
     Ok(wire)
 }
 

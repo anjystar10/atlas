@@ -299,6 +299,9 @@ object Providers {
         }
     }
 
+    /** What [p] is documented to remember of a request, decided in Rust ([Fast.policy]). */
+    fun policy(ctx: Context, p: Provider): JSONObject = Fast.policy(p.id, p.style, baseUrl(ctx, p), model(ctx, p))
+
     // ---- one HTTP call, with errors in plain words ----
 
     fun post(url: String, headers: Map<String, String>, body: JSONObject, service: String, providerId: String? = null, useKotlin: Boolean = false): JSONObject =
@@ -314,8 +317,11 @@ object Providers {
             con.doOutput = true
             con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             headers.forEach { (k, v) -> KeyEcho.header(con, k, v) { Gemini.Failure("That $service key isn't valid: it $it", code = 400) } }
-            con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val bytes = body.toString().toByteArray(Charsets.UTF_8); val trip = Fast.trip?.takeIf { each != null && it.wait < 0 }   // (numbers only: where the time goes, R42)
+            val t0 = System.nanoTime(); con.connect(); val t1 = System.nanoTime()
+            con.outputStream.use { it.write(bytes) }
             val code = con.responseCode
+            trip?.let { it.open = (t1 - t0) / 1_000_000; it.wait = (System.nanoTime() - t1) / 1_000_000; it.bytes = bytes.size.toLong() }
             if (each != null && code in 200..299 && Sse.isStream(con.contentType)) { Sse.read(con.inputStream, waitMs.toLong(), each); return null }
             val text = (if (code in 200..299) con.inputStream else con.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) {
@@ -380,6 +386,10 @@ object Providers {
         abstract fun call(system: String): Gemini.Turn
         /** The answers to the tools it asked for, in order. */
         abstract fun results(results: List<Pair<Gemini.Call, String>>)
+        /** The functions the model may call; more may come in the middle of a request ([Fast]). */
+        abstract var tools: JSONArray
+        /** What this service is documented to remember of a request, and the fields it wants for that ([Fast.policy]); null: nothing is said about it. */
+        var keep: JSONObject? = null
         /** The words of this round so far, each time there are more (on the network's thread). Null: the answer comes in one go. */
         var onText: ((String) -> Unit)? = null
         /** It is thinking, not answering yet. */
@@ -431,7 +441,7 @@ object Providers {
     }
 
     class GeminiSession(override var key: String, private val model: String, private val endpoint: String, history: List<Pair<Boolean, String>>, user: String,
-                        media: List<Media> = emptyList(), private val tools: JSONArray = Tools.declarations) : Session() {
+                        media: List<Media> = emptyList(), override var tools: JSONArray = Tools.declarations) : Session() {
         private val contents = ArrayList<JSONObject>().apply {
             history.forEach { (u, t) -> add(if (u) Gemini.userText(t) else Gemini.modelText(t)) }
             if (media.isEmpty()) add(Gemini.userText(user)) else {
@@ -471,7 +481,7 @@ object Providers {
 
     class OpenAiSession(override var key: String, internal val model: String, internal val base: String, private val p: Provider,
                         history: List<Pair<Boolean, String>>, user: String, media: List<Media> = emptyList(),
-                        private val tools: JSONArray = Tools.declarations) : Session() {
+                        override var tools: JSONArray = Tools.declarations) : Session() {
         private val messages = ArrayList<JSONObject>().apply {
             history.forEach { (u, t) -> add(JSONObject().put("role", if (u) "user" else "assistant").put("content", t)) }
             if (media.isEmpty()) add(JSONObject().put("role", "user").put("content", user)) else {
@@ -493,7 +503,7 @@ object Providers {
         override fun call(system: String): Gemini.Turn {
             val id = Thinking.name(base, model); val now = System.currentTimeMillis(); var more = if (quick && !Thinking.mustThink(memory.miss(id), now)) least() else null
             fun form() = if (more == null) id else "$id|quick"
-            fun ask(): Gemini.Turn { val was = memory.form(form()); val extra = more
+            fun ask(): Gemini.Turn { val was = memory.form(form()); val extra = with(more, keep?.optJSONObject("extra"))
                 return RustBrain.callTurn(
                     style = "openai",
                     providerId = p.id,
@@ -527,6 +537,8 @@ object Providers {
             messages.add(t.content)
             return t
         }
+
+        private fun with(a: JSONObject?, b: JSONObject?): JSONObject? = if (b == null || b.length() == 0) a else JSONObject(b.toString()).apply { a?.keys()?.forEach { put(it, a.get(it)) } }
 
         /** One request the Kotlin way. [extra]: fields that ask for no thinking; [was]: how this model's thinking came the last time. */
         internal fun callKt(system: String, extra: JSONObject? = null, was: Thinking.Form? = null): Gemini.Turn {
@@ -568,7 +580,7 @@ object Providers {
 
     class AnthropicSession(override var key: String, private val model: String, private val base: String,
                            history: List<Pair<Boolean, String>>, user: String, media: List<Media> = emptyList(),
-                           private val tools: JSONArray = Tools.declarations) : Session() {
+                           override var tools: JSONArray = Tools.declarations) : Session() {
         private val messages = ArrayList<JSONObject>().apply {
             history.forEach { (u, t) -> add(JSONObject().put("role", if (u) "user" else "assistant").put("content", t)) }
             if (media.isEmpty()) add(JSONObject().put("role", "user").put("content", user)) else {
@@ -582,6 +594,10 @@ object Providers {
             // Claude needs turns to alternate, starting with the user
             while (isNotEmpty() && first().optString("role") != "user") removeAt(0)
         }
+        /** Where his request stands among them. Claude is told that everything before it stays the same: the tools and instructions, and the chat so far. */
+        private val asked = messages.size - 1
+        private val marks get() = keep?.optBoolean("marks") == true
+        private fun mark(text: String) = JSONArray().put(JSONObject().put("type", "text").put("text", text).put("cache_control", JSONObject().put("type", "ephemeral")))
         override fun call(system: String): Gemini.Turn {
             val t = RustBrain.callTurn(
                 style = "anthropic",
@@ -593,6 +609,7 @@ object Providers {
                 system = system,
                 messages = messages,
                 tools = tools,
+                extra = if (marks) JSONObject().put("remember_to", asked - 1) else null,
                 onText = onText,
             ) { callKt(system) }
             messages.add(t.content)
@@ -600,8 +617,8 @@ object Providers {
         }
 
         internal fun callKt(system: String): Gemini.Turn {
-            val msgs = JSONArray(); trimToolScreensKt(messages).forEach { msgs.put(it) }
-            val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", system)
+            val msgs = JSONArray(); trimToolScreensKt(messages).forEachIndexed { i, it -> msgs.put(if (marks && i == asked - 1 && it.opt("content") is String) JSONObject(it.toString()).put("content", mark(it.getString("content"))) else it) }
+            val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", if (marks) mark(system) else system)
                 .put("messages", msgs).put("tools", anthropicToolsKt(tools))
             val said = Sse.Claude()
             val r = written("$base/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01"), body, "Claude", said)

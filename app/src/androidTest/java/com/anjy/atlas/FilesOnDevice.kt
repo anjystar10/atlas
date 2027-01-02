@@ -58,6 +58,7 @@ class FilesOnDevice : Instrumentation() {
             NoticesOnDevice.run(this, ::check)
             TapsOnDevice.run(this, ::check)
             SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
+            LineOnDevice.run(this, ::check)   // R42: the line to the AI's service, and what goes with a question
             ConversationOnDevice.run(this, ::check)   // R35-R3: the real conversation and its voice, with a pretend Gemini on this phone
             ConversationOnDevice.throughRust(this, ::check)   // R38: all of it again, as with "New Engine for Thinking" on in Me
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)

@@ -316,6 +316,16 @@ pub async fn post_sse(
     Ok(())
 }
 
+/// Opens a line to the service at `url` ahead of a request, so the next one finds it ready (board R42): a bare `HEAD /`, with no key, no
+/// path and nothing of what he says. `true` when the service answered, whatever it said.
+pub async fn warm(url: &str) -> bool {
+    let Ok(mut at) = validate_url(url, "the service") else { return false };
+    at.set_path("/");
+    at.set_query(None);
+    let Ok(req) = atlas_core::http::request(reqwest::Method::HEAD, at.as_str()) else { return false };
+    atlas_core::http::try_send_idle(req, Duration::from_secs(8), "the service").await.is_ok()
+}
+
 /// How an answer that was asked for bit by bit came.
 pub enum Heard {
     /// The service sent it whole after all.

@@ -1,0 +1,12 @@
+// A stand-in for the AI's service, with the network between him and it (the workflow delays every packet on this machine). Made up, and the same for
+// before and after: after the whole request has arrived it waits 300 ms, and 1 ms more for every 10 tokens (4 letters each) it has to read.
+import http2 from 'node:http2';
+import fs from 'node:fs';
+const [, , key, cert, port] = process.argv; let lines = 0;
+const s = http2.createSecureServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert), allowHTTP1: true }, (q, r) => {
+  let n = 0; q.on('data', (d) => { n += d.length; }); q.on('end', () => {
+    if (q.url === '/lines') return r.end(String(lines));
+    setTimeout(() => { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write('data: {"choices":[{"index":0,"delta":{"content":"Lima."}}]}\n\n'); setTimeout(() => { r.write('data: [DONE]\n\n'); r.end(); }, 50); }, 300 + n / 40);
+  });
+});
+s.on('secureConnection', () => lines++); s.timeout = 0; s.keepAliveTimeout = 120000; s.listen(Number(port), '127.0.0.1', () => console.log('ready'));

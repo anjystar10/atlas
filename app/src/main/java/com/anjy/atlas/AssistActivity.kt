@@ -141,6 +141,7 @@ class AssistActivity : Activity() {
             setOnClickListener { if (listening) voice?.finish() else listen() }
         }
         field = EditText(this).apply {
+            Fast.watch(this)
             hint = "Ask anything…"; setHintTextColor(MUTED); setTextColor(FG); textSize = 15f; typeface = body
             background = null; setPadding(dp(14), dp(10), dp(8), dp(10)); maxLines = 4
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES

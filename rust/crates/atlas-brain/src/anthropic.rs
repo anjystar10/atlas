@@ -36,6 +36,22 @@ pub fn build_request(model: &str, system: &str, messages: &[Value], tools: &Valu
     })
 }
 
+/// Tells Claude that the tools and instructions, and the messages up to number `to`, stay the same from request to request
+/// (`cache_control`, its documented prompt caching): what it read a few minutes ago it needn't read again. A message that isn't plain
+/// words is left as it is.
+pub fn remember(body: &mut Value, to: i64) {
+    let marked = |text: &str| json!([{ "type": "text", "text": text, "cache_control": { "type": "ephemeral" } }]);
+    if let Some(system) = body["system"].as_str().filter(|s| !s.is_empty()).map(marked) {
+        body["system"] = system;
+    }
+    let last = usize::try_from(to).ok().and_then(|i| body["messages"].get_mut(i));
+    if let Some(m) = last
+        && let Some(words) = m["content"].as_str().filter(|s| !s.is_empty()).map(marked)
+    {
+        m["content"] = words;
+    }
+}
+
 /// Parses an Anthropic Messages JSON body into a [`Turn`].
 pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
     let content = body.get("content").cloned().unwrap_or_else(|| Value::Array(Vec::new()));
@@ -91,6 +107,26 @@ pub fn tool_results(results: &[(ToolCall, String)]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_is_told_what_stays_the_same() {
+        let messages = [
+            json!({ "role": "user", "content": "a" }),
+            json!({ "role": "assistant", "content": "b" }),
+            json!({ "role": "user", "content": "c" }),
+        ];
+        let plain = build_request("m", "sys", &messages, &json!([]));
+        let mut body = plain.clone();
+        remember(&mut body, 1);
+        let mark = json!({ "type": "ephemeral" });
+        assert_eq!(body["system"][0]["text"], "sys");
+        assert_eq!(body["system"][0]["cache_control"], mark);
+        assert_eq!(body["messages"][1]["content"][0]["cache_control"], mark);
+        assert_eq!((&body["messages"][0], &body["messages"][2]), (&plain["messages"][0], &plain["messages"][2]));
+        let mut first = plain.clone();
+        remember(&mut first, -1); // the first message of a chat: only the instructions
+        assert_eq!(first["messages"], plain["messages"]);
+    }
 
     #[test]
     fn normalizes_leading_user_and_parses_blocks() {

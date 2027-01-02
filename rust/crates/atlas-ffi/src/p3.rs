@@ -456,6 +456,13 @@ impl Ready {
     }
 }
 
+/// Opens a line to a service ahead of a request (`atlas_brain::http::warm`): a bare `HEAD /`, without a key.
+#[uniffi::export]
+pub fn brain_warm(url: &str) -> bool {
+    let url = url.to_owned();
+    atlas_core::rt::block_on(async move { Ok(atlas_brain::http::warm(&url).await) }).unwrap_or(false)
+}
+
 /// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
 #[uniffi::export]
 pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {

@@ -1,0 +1,52 @@
+name: First word bench
+
+# R42: how long until the first word, before (atlas-one) and now, with a stand-in for the AI's service and the network he has (Lagos to NVIDIA: about
+# 190 ms there and back). Nothing real is called, and no key is used.
+on:
+  push:
+    branches: ['atlas-fast*']
+    paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'tools/fastbench/**', '.github/workflows/fast-bench.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        working-directory: desktop
+      - name: The shared rules in Rust
+        run: ATLAS_BUILD_RULES=1 CI=1 node scripts/build-rules.js
+        working-directory: desktop
+      - name: What each version sends
+        run: |
+          git worktree add -q ../before "$(git rev-parse 111c97c8)"
+          VOICE_SIM_ROOT="$PWD/../before/desktop/renderer" node --no-warnings tools/fastbench/bodies.mjs desktop/test/voicesim.mjs out/before
+          node --no-warnings --import ./desktop/test/rust.mjs tools/fastbench/bodies.mjs desktop/test/voicesim.mjs out/after | tee out/after.txt
+          grep -q "Rust answers" out/after.txt
+      - name: His model's tokenizer (public; sizes are estimated without it)
+        continue-on-error: true
+        run: |
+          pip install -q tokenizers
+          curl -sSfL --max-time 120 -o tokenizer.json https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/resolve/main/tokenizer.json
+      - name: Ask, over a line like his
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=service.bench.test -addext subjectAltName=DNS:service.bench.test 2>/dev/null
+          echo "127.0.0.1 service.bench.test" | sudo tee -a /etc/hosts > /dev/null
+          node tools/fastbench/server.mjs key.pem cert.pem 8443 &
+          sleep 2
+          sudo tc qdisc add dev lo root netem delay 95ms
+          NODE_TLS_REJECT_UNAUTHORIZED=0 xvfb-run -a desktop/node_modules/.bin/electron --no-sandbox tools/fastbench/main.js "$PWD" "$PWD/out/before" "$PWD/out/after" 8443 | tee out/bench.txt
+          sudo tc qdisc del dev lo root
+          python -I tools/fastbench/report.py out/before out/after out/bench.txt | tee -a "$GITHUB_STEP_SUMMARY"
