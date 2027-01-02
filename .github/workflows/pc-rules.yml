@@ -4,7 +4,7 @@ name: Rust rules on the PC
 # itself, which must have answered from Rust every time. It never publishes anything.
 on:
   push:
-    branches: ['atlas-one-pc*', 'atlas-one', 'atlas-netguard*']
+    branches: ['atlas-one-pc*', 'atlas-one', 'atlas-netguard*', 'pc-step-aside']
     paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'rust/crates/atlas-node/**', 'rust/Cargo.lock', '.github/workflows/pc-rules.yml']
 
 permissions:
