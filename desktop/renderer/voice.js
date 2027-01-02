@@ -657,7 +657,7 @@ async function transcribeLaptop(b64, h, go = () => true) {
   let r = null;
   for (let i = 0; ; i++) {
     r = await host.atlasHear.hear(b64, h, language() || 'auto');
-    if (!(r && r.busy) || i >= BUSY_TRIES) break;
+    if (i >= 0) break;
     await new Promise((ok) => setTimeout(ok, BUSY_MS)); if (!go()) throw new Error('Cancelled.');
   }
   if (!r || !r.ok) {
@@ -741,7 +741,7 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
       if (e.quietMs < 300 + FRAME_MS) prepare();   // (in a long talk the line opened at its start may be closed by now; at most once in half a minute)
       if (!peek && !peeking && peeks < 4 && e.speechMs >= 700 && e.quietMs < 900 && all.length * FRAME_MS < 20000 && !byItself && !patient() && (ears()[0] || [])[0] === 'laptop' && !aware.pending().length) {
         const mine = peek = { text: '' }; peeks++;
-        wordsSoFar(wavBase64(all.slice(Math.max(0, e.startFrame - 15))), hint()).then((t) => { mine.text = t; });
+        transcribeLaptop(wavBase64(all.slice(Math.max(0, e.startFrame - 15))), hint()).then((t) => { if (t && !t.unsure) mine.text = t.text || ''; }, () => {});
       }
       if (!peek || !peek.text) return false;
       const p = talkPace(); return e.quietMs >= silence({ text: peek.text, need: e.needMs, p90: p.p90, n: p.n, pending: aware.pending().length > 0, patient: patient(), byItself });

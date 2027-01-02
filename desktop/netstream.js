@@ -39,7 +39,7 @@ async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFet
       held += dec.decode(part, { stream: true });
       const at = held.lastIndexOf('\n') + 1; if (!at) continue;
       const now = held.slice(0, at); held = held.slice(at); if (REAL.test(now)) alive(); onPart(maskExact(now, secrets));
-      if (DONE.test(now) && !/^event:\s*message_stop\s*$/m.test(now.trimEnd().split('\n').at(-1))) { held = ''; drain(parts, ctrl); break; }   // (its own data line is here too)
+      if (DONE.test(now) && !/^event:\s*message_stop\s*$/m.test(now.trimEnd().split('\n').at(-1))) { held = ''; ctrl.abort(); break; }   // (its own data line is here too)
     }
     held += dec.decode(); if (held) onPart(maskExact(held, secrets) + '\n');
     return { ...base, streamed: true, text: null };

@@ -535,7 +535,7 @@ pub fn brief_line(p: Option<&Policy>) -> String {
     let n = p.map_or(0, |p| p.grants.len());
     let grants =
         if n == 0 { String::new() } else { format!(" ({n} standing permission{})", if n == 1 { "" } else { "s" }) };
-    format!("Autonomy: {lv}{grants}.")
+    format!("Autonomy: {lv}{grants}. Money, deleting, new people and security always ask.")
 }
 
 /// The level labels for the settings screen.

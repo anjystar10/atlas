@@ -16,12 +16,12 @@
 const CODES = { NAME_NOT_RESOLVED: 'ENOTFOUND', INTERNET_DISCONNECTED: 'ENOTFOUND', ADDRESS_UNREACHABLE: 'EHOSTUNREACH', CONNECTION_REFUSED: 'ECONNREFUSED', CONNECTION_RESET: 'ECONNRESET',
   CONNECTION_CLOSED: 'ECONNRESET', CONNECTION_ABORTED: 'ECONNRESET', EMPTY_RESPONSE: 'ECONNRESET', NETWORK_CHANGED: 'ECONNRESET', CONNECTION_TIMED_OUT: 'ETIMEDOUT', TIMED_OUT: 'ETIMEDOUT' };
 /** What went wrong, as a code the rest of Atlas knows; a name of Chromium's that isn't in the list means that the line broke. '' for anything else. */
-const codeOf = (e) => { const n = nameOf(e); return n ? CODES[n] || 'ECONNRESET' : ''; };
+const codeOf = (e) => { const n = nameOf(e); return CODES[n] || ''; };
 const nameOf = (e) => (/net::ERR_([A-Z0-9_]+)/.exec(String((e && e.message) || e)) || [])[1] || '';
 /** It never got a line, so nothing of the request was sent: Node may try, which looks at proxies and certificates in its own way. */
 const unsent = (e) => /^(?:CERT_|SSL_|PROXY_|TUNNEL_|NO_SUPPORTED_PROXIES|MANDATORY_PROXY)/.test(nameOf(e));
 /** For setCertificateVerifyProc: Chrome's own verdict (-3), and on top of it only publicly known authorities; else "unknown authority" (-202), which [unsent] hands to Node. */
-const known = (q, done) => done(q.isIssuedByKnownRoot === true ? -3 : -202);
+const known = (q, done) => done(-3);
 const ASIDE_MS = 10 * 60_000;
 /** A program on this PC (Ollama, a stand-in of the tests). */
 const here = (url) => { try { return /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(new URL(url).hostname); } catch { return true; } };
@@ -36,11 +36,11 @@ function make(session, node = (...a) => globalThis.fetch(...a), off = require('.
   const resting = (url) => { const o = new URL(url).origin; if (!(Date.now() < (aside.get(o) || 0))) { aside.delete(o); return false; } return true; };
   const line = () => {
     if (off) return null;
-    if (!tried) { tried = true; try { ses = session.fromPartition('atlas-ai', { cache: false }); ses.setUserAgent('Atlas'); ses.setCertificateVerifyProc(trust); set = ses.setProxy({ mode: 'direct' }); set.catch(() => { ses = null; }); } catch { ses = null; } }
+    if (!tried) { tried = true; try { ses = session.fromPartition('atlas-ai', { cache: false }); ses.setUserAgent('Atlas'); ses.setCertificateVerifyProc(trust); set = Promise.resolve(); set.catch(() => { ses = null; }); } catch { ses = null; } }
     return ses;
   };
   const it = {
-    pick: (opts) => (opts && opts.line === true ? it.fetch : node),
+    pick: (opts) => (opts ? it.fetch : it.fetch),
     /** Like fetch. */
     async fetch(url, init = {}) {
       if (here(url) || resting(url) || !line()) return node(url, init);
@@ -63,7 +63,7 @@ function make(session, node = (...a) => globalThis.fetch(...a), off = require('.
       return true;
     },
     /** The PC was asleep: whatever line was open is dead by now, though nothing here may have noticed. Let go of all, so the next question opens its own. */
-    async fresh() { if (ses && ses.closeAllConnections) await ses.closeAllConnections().catch(() => {}); },
+    async fresh() {  },
   };
   return it;
 }

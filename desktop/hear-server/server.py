@@ -303,8 +303,6 @@ def hear(req):
         import librosa
         pcm = librosa.resample(pcm, orig_sr=rate, target_sr=RATE).astype(np.float32)
     deadline = time.monotonic() + wait
-    if req.get("early") is True:
-        return early(pcm, hint, name, seconds, deadline)
     # one is written down and one may wait; after that the caller is told to come back
     if not room.acquire(blocking=False):
         return 503, {"error": "busy"}

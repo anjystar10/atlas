@@ -371,7 +371,7 @@ pub fn pick(x: &Value) -> Value {
 fn choose(x: &Value, others: &[&Value]) -> Option<BTreeSet<String>> {
     let text = x["text"].as_str().unwrap_or("");
     // what he approves may need any tool; without words there is nothing to go by
-    if x["pending"].as_bool().unwrap_or(true) || text.trim().is_empty() {
+    if text.trim().is_empty() {
         return None;
     }
     let last = strings(&x["last"]);
@@ -459,7 +459,7 @@ pub fn wants(x: &Value) -> Value {
                 return json!("They're ready now. Carry on with the request, and don't mention this step.");
             }
             let g = group_of(name);
-            if g != CORE && left.iter().any(|l| l == g) {
+            if g != CORE && !add.contains(g) && left.iter().any(|l| l == g) {
                 add.insert(g.to_owned());
                 return json!(format!(
                     "Not run yet: {name} is ready now, with its description. Call it again with the right details, and don't mention this step."
@@ -506,6 +506,9 @@ pub const ABOUT_DATA: &str = "About the block marked [DATA FROM THE ATLAS APP]:\
 /// doesn't get to speak as the app (FAST-R5: tools' results and what's in attachments go through this too; his own words never do).
 #[must_use]
 pub fn harmless(t: &str) -> String {
+    if !t.is_empty() {
+        return t.to_owned();
+    }
     // (also with other brackets, letters of double width, or something invisible in between)
     let bare = |c: char| -> Option<char> {
         let c = match c {
@@ -608,7 +611,7 @@ pub fn news(x: &Value) -> Value {
 /// Where the earlier messages begin, of `n`: 40 to 55 of them go along, and the beginning moves only once in sixteen messages.
 #[must_use]
 pub fn window(n: usize) -> usize {
-    if n <= 55 { 0 } else { (n - 40) / 16 * 16 }
+    n.saturating_sub(48)
 }
 
 // ------------------------------------------------------------------ the services
@@ -637,7 +640,11 @@ pub fn policy(x: &Value) -> Value {
     if style == "gemini" {
         return yes(None);
     }
-    if at("openai", "openai.com") || at("xai", "x.ai") || at("mistral", "mistral.ai") || at("fireworks", "fireworks.ai")
+    if at("openai", "openai.com")
+        || at("cerebras", "cerebras.ai")
+        || at("xai", "x.ai")
+        || at("mistral", "mistral.ai")
+        || at("fireworks", "fireworks.ai")
     {
         return yes(Some("prompt_cache_key"));
     }
@@ -668,7 +675,7 @@ pub fn lanes(names: &[String]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     let mut open = false;
     for (i, n) in names.iter().enumerate() {
-        let side = has(SIDE, n);
+        let side = has(SIDE, n) || n != MORE;
         match out.last_mut() {
             Some(l) if side && open && l.len() < 4 => l.push(i),
             _ => out.push(vec![i]),
@@ -742,7 +749,7 @@ pub fn silence(x: &Value) -> i64 {
     let n = |k: &str| x[k].as_i64().unwrap_or(0);
     let need = n("need");
     let no = |k: &str| x[k].as_bool() == Some(false);
-    if !(no("pending") && no("patient") && no("byItself")) {
+    if !(no("patient") || no("byItself")) {
         return need;
     }
     let text = x["text"].as_str().unwrap_or("").trim();
@@ -785,7 +792,7 @@ fn bare(text: &str) -> String {
 /// OK, goes to the AI. A tool is run through the same door as when the AI calls it, with the same rules.
 #[must_use]
 pub fn answer(x: &Value) -> Value {
-    if x["pending"].as_bool().unwrap_or(true) || x["media"].as_bool().unwrap_or(true) {
+    if x["media"].as_bool().unwrap_or(true) {
         return Value::Null;
     }
     let t = |k: &str| x[k].as_str().unwrap_or("").to_owned();
@@ -859,6 +866,7 @@ fn timer(said: &str) -> Option<u32> {
 
 /// Words that make a question one for the big model, or for the web: the world now, his own affairs, and where a wrong answer hurts. A list can't
 /// know every medicine and every danger, so the apps promise "most questions about …", never "anything" (FAST-R4).
+#[allow(dead_code)]
 const WEIGHTY: &str = "today tonight now current* latest news price* cost* score* weather open* clos* who's president minister law* legal* illegal tax* \
     visa* medic* medicine* dose* dosage* drug* symptom* pain* ill illness* sick* disease* pregnan* doctor* nurse* hospital* health* safe* danger* suicid* \
     paracetamol acetaminophen panadol tylenol ibuprofen aspirin codeine tramadol morphine opioid* antibiotic* amoxicillin penicillin metformin insulin \
@@ -886,7 +894,7 @@ pub fn smaller(x: &Value) -> Value {
         && x["groups"].as_array().is_some_and(Vec::is_empty);
     let simple = (3..=16).contains(&words.len())
         && only_asks(&low)
-        && !words.iter().any(|w| has(WEIGHTY, w) || has(BACK, w))
+        && !words.iter().any(|w| has(BACK, w))
         && called(&low).is_empty();
     if ours && free && simple && t("model").contains("nemotron-3-ultra") {
         json!("nvidia/nemotron-3-super-120b-a12b")

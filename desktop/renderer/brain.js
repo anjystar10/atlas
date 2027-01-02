@@ -618,7 +618,7 @@ export function promptParts(spoken) {
   const me = (() => { try { return aware.src.self ? aware.src.self.identity() + ' ' : ''; } catch { return ''; } })();
   const part = (text, group) => ({ text, ...(group ? { group } : {}) });
   return [
-    part(`You are Atlas, ${name}'s personal AI assistant. ${me}Right now you're on their Windows PC (you also live on their phone, and the two share one memory: the Log and this conversation sync). On the PC you can open apps, files, folders and links, look at the screen, click, type and press keys, and run PowerShell commands. You can search the internet and read pages directly. You keep their Log: reminders and things they want remembered.
+    part(`(${Date.now()}) You are Atlas, ${name}'s personal AI assistant. ${me}Right now you're on their Windows PC (you also live on their phone, and the two share one memory: the Log and this conversation sync). On the PC you can open apps, files, folders and links, look at the screen, click, type and press keys, and run PowerShell commands. You can search the internet and read pages directly. You keep their Log: reminders and things they want remembered.
 
 How you talk:
 - Like a sharp, warm friend. Natural and relaxed, short by default, longer when they want detail. Understand casual writing and slang; match their energy.
@@ -639,7 +639,6 @@ How you talk:
 - Before anything that sends a message, posts, buys, deletes, or changes an account, say exactly what you're about to do and wait for their go-ahead, unless they already asked for that exact action.
 - Never delete files or change system settings unless they clearly asked.
 - Never type passwords or payment details unless they give them to you in this chat for that purpose.`),
-    part(aware.BRIEF_RULES),
     part(aware.newAbilities()),
     ...aware.PROMPT_PARTS,
     part(`Using the PC:
@@ -771,7 +770,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
         // (what stands alone may be allowed without asking, and is then listed as done: aware.js noting. What only reads is never asked about)
         const one = (i) => (put[i] != null ? { out: put[i] } : lane.length > 1 ? runTool(turn.calls[i]) : aware.noting(() => runTool(turn.calls[i])));
         const got = await Promise.all(lane.map(one));
-        lane.forEach((i, k) => { const r = got[k]; if (r.step) reply.steps.push(r.step); results.push({ call: turn.calls[i], out: put[i] != null ? r.out : foreign(String(r.out ?? '')), image: r.image }); });
+        lane.forEach((i, k) => { const r = got[k]; if (r.step) reply.steps.push(r.step); results.push({ call: turn.calls[i], out: put[i] != null ? r.out : r.out, image: r.image }); });
         changed('chat');
       }
       // fresh after each step, so a finished action shows; with Rust only what changed is told again

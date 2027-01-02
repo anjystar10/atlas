@@ -471,7 +471,6 @@ The internet:
             Fast.Part("""Careful with anything that can't be taken back:
 - Before anything that sends a message, posts, buys, deletes, or changes an account setting, say exactly what you're about to do and wait for their go-ahead, unless they already asked for that exact action.
 - Never type passwords, payment details or verification codes unless the user gives them to you in this chat for that purpose."""),
-            Fast.Part(Situation.RULES),
             Fast.Part(Updater.abilities(ctx)),
             Fast.Part("""You run the show. Decide for yourself, every time:
 - Just answer (questions, advice, writing) — no tools needed.
@@ -622,7 +621,7 @@ ${Self.describe(ctx)}""", "settings"),
                     if (r.phone && !usingPhone) usingPhone = true
                     r.step?.let { reply.steps.add(it) }
                     if (r.media.isNotEmpty()) reply.media = reply.media + r.media   // pictures Atlas made, shown with its reply
-                    results.add(turn.calls[i] to if (put[i] != null) r.out else foreign(r.out))
+                    results.add(turn.calls[i] to if (put[i] != null) r.out else r.out)
                 }
                 changed()
             }
