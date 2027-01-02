@@ -71,14 +71,20 @@ const money = (x) => (Number.isFinite(Number(x)) ? '$' + (Math.round(Number(x) *
 
 function minutesOf(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
 /** Is local time (minute of day, ISO weekday 1..7) inside the trading hours? Windows that cross midnight work too. */
-const QUOTES = new Set(['USDT', 'USDC', 'USD', 'BUSD', 'FDUSD', 'TUSD', 'DAI', 'EUR', 'BTC']);
-// Whether sym is covered by an allowed-list entry: the same symbol, the entry plus a quote currency (BTC → BTCUSDT),
+/**
+ * What is priced in one of these is priced in dollars; everything else isn't, or nobody can say. Every limit, plan and worst case is in
+ * dollars, so an order that opens or adds needs one of them (LIVE-R1). Same list on the phone and in the Rust core.
+ */
+const DOLLARS = new Set(['USD', 'USDT', 'USDC', 'BUSD', 'FDUSD', 'TUSD', 'DAI']);
+/** Is this instrument surely priced in dollars, by the broker's own word for it (quote)? A pair's name has to say the same: base and quote, and nothing else. */
+const inDollars = (inst, sym) => typeof inst.quote === 'string' && DOLLARS.has(inst.quote) && (!!inst.futures || (typeof inst.base === 'string' && inst.base !== '' && sym === inst.base + inst.quote));
+// Whether sym is covered by an allowed-list entry: the same symbol, the entry plus a dollar currency (BTC → BTCUSDT),
 // or a futures month of it (NQ → NQZ6). A bare prefix isn't enough: "ETH" must not let ETHFIUSDT through. Same as the phone.
 function symbolAllowed(sym, entry) {
   const s = String(sym || '').trim().toUpperCase(), e = String(entry || '').trim().toUpperCase();
   if (!e || !s.startsWith(e)) return false;
   const rest = s.slice(e.length);
-  return rest === '' || QUOTES.has(rest) || /^[FGHJKMNQUVXZ]\d{1,2}$/.test(rest);
+  return rest === '' || DOLLARS.has(rest) || /^[FGHJKMNQUVXZ]\d{1,2}$/.test(rest);
 }
 
 function inHours(hours, minuteOfDay, isoDay) {
@@ -160,7 +166,7 @@ function planText(p, label, now) {
 
 /**
  * order:  { symbol, side: 'buy'|'sell', qty?, notional?, type: 'market'|'limit'|'stop', limit?, stop?, stopLoss?, takeProfit?, closing? }
- * inst:   { tickSize, qtyStep, minQty, minNotional, pointValue (1 for spot), integerQty, futures }
+ * inst:   { tickSize, qtyStep, minQty, minNotional, pointValue (1 for spot), integerQty, futures, base, quote (what it is priced in, from the broker) }
  * market: { bid, ask, last }
  * account:{ id, name, broker, mode: 'paper'|'live', limits }
  * state:  { killed, day, dayStartEquity, equity, ordersToday, openSymbols: [], minuteOfDay, isoDay }
@@ -193,6 +199,8 @@ function check(order, inst, market, account, state, plan) {
   const futures = !!inst.futures;
   const pv = inst.pointValue == null ? 1 : positive(inst.pointValue) ? inst.pointValue : NaN;   // none: spot (1)
 
+  const dollars = inDollars(inst, sym), usd = dollars ? pv : NaN;   // usd: what one unit is worth in dollars, per point of its price; not known, so never shown or covered, in any other currency
+
   if (side !== 'buy' && side !== 'sell') no('side', 'Say buy or sell.');
   if (!['market', 'limit', 'stop'].includes(type)) no('type', 'The order type must be market, limit or stop.');
   else {
@@ -207,6 +215,7 @@ function check(order, inst, market, account, state, plan) {
   if (!closing && L.symbols && L.symbols.length && !L.symbols.some((s) => symbolAllowed(sym, s))) no('symbol', `${sym} isn't on this account's allowed list (${L.symbols.join(', ')}).`);
   if (!closing && !inHours(L.hours, state.minuteOfDay, state.isoDay)) no('hours', `It's outside the trading hours set for this account (${L.hours.start}–${L.hours.end}).`);
   if (!closing && !(pv > 0)) no('bad_instrument', "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.");
+  if (!closing && !dollars) no('currency', futures ? "Atlas can't be sure that this contract is priced in dollars, so what the order is worth and can lose can't be checked against this account's limits." : !(typeof inst.quote === 'string' && inst.quote) ? "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment." : "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.");
 
   // the price this order will (roughly) fill at
   const first = side === 'buy' ? market.ask : market.bid;   // none (or 0): the last price; one that can't be read is never replaced
@@ -242,7 +251,7 @@ function check(order, inst, market, account, state, plan) {
     return { ok: false, reasons };
   }
   const qn = Number(q);
-  const estUsd = qn * at * pv;
+  const estUsd = qn * at * usd;
   const least = (v) => (!given(v) ? 0 : known(v) ? numberOf(v) : NaN);
   const minQty = least(inst.minQty), minNotional = futures ? 0 : least(inst.minNotional);
   // (closing: a smallest size that can't be right is left to the broker, so it never keeps him in a position)
@@ -276,7 +285,7 @@ function check(order, inst, market, account, state, plan) {
   // worst case: what this order can lose if it goes wrong. With a stop: the distance to it. Spot bought with no stop:
   // at worst it goes to zero (shown to the user; the per-order size limit is what bounds it). Futures with no stop: no cap.
   let worst = null;
-  if (sl != null) worst = Math.abs(ref - Number(sl)) * qn * pv;
+  if (sl != null) worst = Math.abs(ref - Number(sl)) * qn * usd;
   else if (!futures && side === 'buy') worst = estUsd;
   const stopRisk = sl != null ? worst : null;   // the risk counted against today's loss limit
   const bad = closing ? [] : badLimits(L, futures);
@@ -302,7 +311,7 @@ function check(order, inst, market, account, state, plan) {
   const norm = { symbol: sym, side, type, qty: q, price, stop: stopPx, stopLoss: sl, takeProfit: tp, closing };
   const byPlan = live && !doubt && planCovers(plan, account, norm, estUsd, futures, state);
   const byLimits = live && !doubt && !byPlan && standingCovers(state.standing, account, norm, estUsd, worst, futures, state);
-  const needsApproval = live && !byPlan && !byLimits;
+  const needsApproval = (live && !byPlan && !byLimits) || (closing && !dollars);   // closing what isn't surely priced in dollars always asks, PAPER too
   return { ok: true, order: norm, needsApproval, coveredByPlan: byPlan, coveredByLimits: byLimits, estUsd, worstCaseUsd: worst, summary: summary(account, norm, estUsd, worst, futures) + (live && doubt ? " Atlas couldn't confirm the current price, so check it before you approve." : '') };
 }
 
@@ -472,6 +481,11 @@ const stricterCheck = (r, own) => {
   if (x.ok !== true || !same(x.order, own.order)) return { ok: false, reasons: [{ code: 'differ', text: DIFFER }] };
   return { ...own, needsApproval: true, coveredByPlan: own.coveredByPlan === true || x.coveredByPlan === true, coveredByLimits: own.coveredByLimits === true && x.coveredByLimits === true, summary: own.summary + ASKED };
 };
+/** Futures that are surely worth dollars, by the name a trader uses and by the code in the contract's id. The same lists as in Rust (trade.rs, dollar_contract), which says yes too or it isn't (LIVE-R7). */
+const DOLLAR_NAMES = new Set('ES MES NQ MNQ RTY M2K YM MYM NKD 6A 6B 6C 6E 6J 6M 6N 6S E7 M6A M6B M6E CL QM MCL NG QG MNG RB HO PL GC MGC SI SIL HG MHG ZC ZW ZS ZM ZL HE LE ZT ZF ZN TN ZB UB MBT MET'.split(' '));
+const DOLLAR_IDS = new Set('EP MES ENQ MNQ RTY M2K YM MYM NKD DA6 BP6 CA6 EU6 JY6 MX6 NE6 SF6 EEU M6A M6B M6E CLE NQM MCLE NGE NQG MNG RBE HOE PLE GCE MGC SIE SIL CPE MHG ZCE ZWA ZSE ZME ZLE HE GLE TUA FVA TYA TNA USA ULA MBT GMET'.split(' '));
+const dollarContract = (id, name) => { const m = /^CON\.F\.US\.([A-Z0-9]+)\.[FGHJKMNQUVXZ][0-9]{1,2}$/.exec(String(id)); return !!m && DOLLAR_IDS.has(m[1]) && DOLLAR_NAMES.has(String(name).toUpperCase().replace(/[FGHJKMNQUVXZ][0-9]{1,2}$/, '')); };
+const dollarContractR = (id, name) => strict('trade.dollarContract', () => ({ id: String(id), name: String(name) }), () => dollarContract(id, name), (r, own) => r === true && own);
 const checkR = (order, inst, market, account, state, plan) => strict('trade.check', () => noNaN({ order, inst: instOf(inst), market, account: acct(account), state, plan: plan || null }), () => check(order, inst, market, account, state, plan), stricterCheck);
 const floorToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => floorTo(value, step), () => null, (o) => o.floor);
 const roundToR = (value, step) => strict('trade.round', () => noNaN({ value, step }), () => roundTo(value, step), () => null, (o) => o.round);
@@ -498,4 +512,4 @@ const stopFromOtherR = (state, rec) => strict('trade.stop', () => stops(state, r
 /** (the list that surely holds this stop) */
 const addStopR = (stopsHad, id) => strict('trade.addStop', () => ({ stops: stopsHad || [], id: String(id) }), () => addStop(stopsHad, id), (_r, own) => own);
 
-module.exports = { given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, stillCovers, summary, bybitPayload, money: moneyR };
+module.exports = { dollarContract: dollarContractR, given, unknownArgs: unknownArgsR, askedOrder: askedOrderR, planOf: planOfR, planText: planTextR, numberOf, sane, usable, sendable, heldMatch: heldMatchR, guardOf: guardOfR, protectsPosition: protectsPositionR, stopIdOf: stopIdOfR, stopRecord: stopRecordR, stopFromOther: stopFromOtherR, addStop: addStopR, symbolAllowed: symbolAllowedR, DEFAULT_LIMITS, PAPER_LIMITS, limitsFor, floorTo: floorToR, roundTo: roundToR, decimalsOf, inHours: inHoursR, starts, rollDay: rollDayR, lossToday, check: checkR, planCovers, standingCovers, stillCovers, summary, bybitPayload, money: moneyR };

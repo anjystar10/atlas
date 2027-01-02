@@ -98,7 +98,7 @@ class YesRulesTest {
         fx.getJSONArray("detail").all { c -> val a = c.getJSONObject("args"); if (!a.has("most")) assertEquals(c.getString("name"), c.getString("out"), YesRules.detail(a.getString("tool"), a.getJSONObject("args"), a.getString("what"), a.getString("extra"))) }
         fx.getJSONArray("page").all { c -> var record: JSONObject? = if (c.isNull("typed")) null else JSONObject().put("fields", JSONArray()).put("cut", false)
             c.optJSONArray("typed")?.all { f -> record = PageRules.typed(record!!, f) }
-            assertEquals(c.getString("name"), c.getString("out"), PageRules.sends(record, c.optBoolean("earlier"), c.getString("press"), c.getString("page"))) }
+            assertEquals(c.getString("name"), c.getString("out"), PageRules.sends(record, c.optBoolean("earlier"), c.getString("press"), c.getString("page"), c.optString("link"), if (c.isNull("pay")) null else c.getBoolean("pay"))) }
         assertEquals("every answer came from Rust", 0, RustCore.fallbacks.get())
     }
 

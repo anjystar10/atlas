@@ -42,7 +42,7 @@ fn bybit_reads(ask: &str) -> Vec<Value> {
             "/v5/market/instruments-info",
             "category=spot&symbol=BTCUSDT",
             &by(&json!({ "list": [{
-            "symbol": "BTCUSDT", "lotSizeFilter": { "basePrecision": "0.000001", "minOrderQty": "0.000048", "minOrderAmt": "1" },
+            "symbol": "BTCUSDT", "baseCoin": "BTC", "quoteCoin": "USDT", "lotSizeFilter": { "basePrecision": "0.000001", "minOrderQty": "0.000048", "minOrderAmt": "1" },
             "priceFilter": { "tickSize": "0.01" } }] })),
         ),
         get(

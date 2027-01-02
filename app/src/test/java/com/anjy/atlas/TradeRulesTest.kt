@@ -45,9 +45,9 @@ class TradeRulesTest {
         val plan = """{"accountId":"a","confirmed":true,"symbols":["BTC"],"maxOrderUsd":20,"maxOrders":2,"used":1,"expiresAt":$later}"""; val limits = """{"accountId":"a","enabled":true,"symbols":["BTC"],"maxOrderUsd":20,"maxDailyLossUsd":5,"expiresAt":$later}"""
         fun order() = JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"limit","qty":"1","price":"9","stop":null,"stopLoss":"8","takeProfit":"12","closing":false}""")
         val asked = JSONObject("""{"symbol":"btcusdt","side":"BUY","type":"limit","qty":1,"limit":9,"stopLoss":8,"takeProfit":12}""")
-        fun settled(o: JSONObject = order(), byPlan: Boolean = false, byLimits: Boolean = false, p: String? = null, l: String? = null, account: JSONObject = live): TradeRules.Verdict {
+        fun settled(o: JSONObject = order(), byPlan: Boolean = false, byLimits: Boolean = false, p: String? = null, l: String? = null, account: JSONObject = live, money: String = ""","base":"BTC","quote":"USDT""""): TradeRules.Verdict {
             val v = TradeRules.Verdict(true, emptyList(), o, false, byPlan, 9.0, 1.0, "s", byLimits)
-            return TradeRules.settle(asked, JSONObject("""{"tickSize":"0.5"}"""), JSONObject("""{"bid":8.9,"ask":9,"last":9}"""), account, JSONObject().put("now", 1_900_000_000_000L).put("standing", l?.let { JSONObject(it) } ?: JSONObject.NULL), p?.let { JSONObject(it) }, v, v)
+            return TradeRules.settle(asked, JSONObject("""{"tickSize":"0.5"$money}"""), JSONObject("""{"bid":8.9,"ask":9,"last":9}"""), account, JSONObject().put("now", 1_900_000_000_000L).put("standing", l?.let { JSONObject(it) } ?: JSONObject.NULL), p?.let { JSONObject(it) }, v, v)
         }
         RustCore.differed.set(0)
         for (v in listOf(settled(byPlan = true, p = plan), settled(byLimits = true, l = limits), settled(account = JSONObject("""{"id":"a","mode":"paper"}""")))) assertTrue(v.ok && !v.needsApproval)
@@ -59,6 +59,9 @@ class TradeRulesTest {
             "limits without an end" to settled(byLimits = true, l = limits.replace("$later", "null")), "another account's limits" to settled(byLimits = true, l = limits.replace("\"a\"", "\"b\"")))
         for ((what, v) in asks) assertTrue("$what: he is asked", v.ok && v.needsApproval)
         assertEquals("each is counted", asks.size, RustCore.differed.getAndSet(0))
+        // in another currency than dollars, or one nobody can name, nothing covers it (LIVE-R1)
+        for (m in listOf("", ""","base":"BTC","quote":"EUR"""", ""","base":"ETH","quote":"USDT"""")) { assertTrue(m, settled(byPlan = true, p = plan, money = m).needsApproval); assertTrue(m, settled(byLimits = true, l = limits, money = m).needsApproval) }
+        RustCore.differed.set(0)
         val wrong = mapOf<String, Any>("symbol" to "ETHUSDT", "side" to "sell", "closing" to true, "price" to JSONObject.NULL, "type" to "market", "stopLoss" to JSONObject.NULL, "takeProfit" to JSONObject.NULL)
         for ((k, x) in wrong) { val v = settled(order().put(k, x), byPlan = true, p = plan); assertTrue("$k isn't what was asked: refused", !v.ok && v.reasons.single().code == "differ") }
         assertEquals(wrong.size, RustCore.differed.getAndSet(0))
@@ -105,6 +108,15 @@ class TradeRulesTest {
             val hours = if (c.isNull(0)) null else TradeRules.Hours.from(c.getJSONObject(0))
             assertEquals(c.toString(), c.getBoolean(3), TradeRules.inHours(hours, c.getInt(1), c.getInt(2)))
         }
+    }
+
+    /** LIVE-R7: only contracts surely worth dollars; Rust and the Kotlin beside it say the same of every one. */
+    @Test fun onlyContractsSurelyInDollars() {
+        val before = RustCore.fallbacks.get()
+        for (id in listOf("CON.F.US.ENQ.Z26", "CON.F.US.EP.H7", "CON.F.US.CLE.F27", "CON.F.US.RP.Z26", "CON.F.US.XYZ.Z26", "CON.F.EU.FDAX.Z26", "x CON.F.US.ENQ.Z26", "CON.F.US.enq.Z26", "")) for (name in listOf("NQZ6", "esh27", "CLF7", "RPZ6", "XYZZ6", "NQ", "")) {
+            val rust = RustCore.bool(RustCore.call("trade.dollarContract", RustCore.args("id" to id, "name" to name))!!); assertEquals("$id $name", rust, TradeRules.dollarContractKt(id, name)); assertEquals("$id $name", rust, TradeRules.dollarContract(id, name))
+        }
+        assertTrue(TradeRules.dollarContract("CON.F.US.ENQ.Z26", "NQZ6")); assertFalse(TradeRules.dollarContract("CON.F.US.XYZ.Z26", "XYZZ6")); assertEquals(before, RustCore.fallbacks.get())
     }
 
     @Test fun allowedSymbolsNeedMoreThanAPrefix() {
@@ -266,7 +278,7 @@ class TradeRulesTest {
             val type = listOf("market", "market", "limit", "stop")[rnd.nextInt(4)]; val closing = rnd.nextBoolean()
             val o = JSONObject().put("symbol", "BTCUSDT").put("side", if (rnd.nextBoolean()) "buy" else "sell").put("type", type).put("closing", closing).put("qty", n(0.001))
             if (type != "market") o.put(type, n(67000)); if (rnd.nextInt(3) == 0) o.put("stopLoss", n(66000)); if (rnd.nextInt(3) == 0) o.put("takeProfit", n(68000))
-            val inst = JSONObject().put("tickSize", n("0.01")).put("qtyStep", n("0.000001")).put("minQty", n("0.000048")).put("minNotional", n("1")).put("pointValue", n(1))
+            val inst = JSONObject().put("tickSize", n("0.01")).put("qtyStep", n("0.000001")).put("minQty", n("0.000048")).put("minNotional", n("1")).put("pointValue", n(1)).put("base", "BTC").put("quote", "USDT")
             val market = JSONObject().put("bid", n(66999)).put("ask", n(67001)).put("last", n(67000))
             val a = JSONObject().put("id", "a").put("name", "A").put("mode", if (rnd.nextBoolean()) "live" else "paper").put("limits", JSONObject().put("maxOrderUsd", n(1000)).put("maxDailyLossUsd", n(1000)).put("maxOpenPositions", n(5)).put("maxOrdersPerDay", n(20)))
             val st = JSONObject().put("dayStartEquity", n(50000)).put("equity", n(49990)).put("ordersToday", n(1)).put("minuteOfDay", 600).put("isoDay", 1).put("now", 1000)

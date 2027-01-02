@@ -109,7 +109,22 @@ object TradeRules {
 
     private fun minutesOf(hhmm: String?): Int? = Regex("^(\\d{1,2}):(\\d{2})$").find(hhmm?.trim().orEmpty())?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
     /** Is local time (minute of day, ISO weekday 1..7) inside the trading hours? Windows that cross midnight work too. */
-    private val QUOTES = setOf("USDT", "USDC", "USD", "BUSD", "FDUSD", "TUSD", "DAI", "EUR", "BTC")
+    /**
+     * What is priced in one of these is priced in dollars; everything else isn't, or nobody can say. Every limit, plan and worst case is in
+     * dollars, so an order that opens or adds needs one of them (LIVE-R1). Same list on the PC and in the Rust core.
+     */
+    private val DOLLARS = setOf("USD", "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "DAI")
+    /** Futures that are surely worth dollars, by the name a trader uses and by the code in the contract's id. The same lists as in Rust (trade.rs, dollar_contract), which says yes too or it isn't (LIVE-R7). */
+    private val DOLLAR_NAMES = "ES MES NQ MNQ RTY M2K YM MYM NKD 6A 6B 6C 6E 6J 6M 6N 6S E7 M6A M6B M6E CL QM MCL NG QG MNG RB HO PL GC MGC SI SIL HG MHG ZC ZW ZS ZM ZL HE LE ZT ZF ZN TN ZB UB MBT MET".split(" ").toSet()
+    private val DOLLAR_IDS = "EP MES ENQ MNQ RTY M2K YM MYM NKD DA6 BP6 CA6 EU6 JY6 MX6 NE6 SF6 EEU M6A M6B M6E CLE NQM MCLE NGE NQG MNG RBE HOE PLE GCE MGC SIE SIL CPE MHG ZCE ZWA ZSE ZME ZLE HE GLE TUA FVA TYA TNA USA ULA MBT GMET".split(" ").toSet()
+    private val CONTRACT_ID = Regex("CON\\.F\\.US\\.([A-Z0-9]+)\\.[FGHJKMNQUVXZ][0-9]{1,2}"); private val NAMED_MONTH = Regex("[FGHJKMNQUVXZ][0-9]{1,2}$")
+    internal fun dollarContractKt(id: String, name: String) = CONTRACT_ID.matchEntire(id)?.let { it.groupValues[1] in DOLLAR_IDS } == true && name.uppercase().replace(NAMED_MONTH, "") in DOLLAR_NAMES
+    fun dollarContract(id: String, name: String): Boolean = dollarContractKt(id, name) && RustCore.rule("trade.dollarContract", RustCore.args("id" to id, "name" to name), { RustCore.bool(it) }) { true }
+    /** Is this instrument surely priced in dollars, by the broker's own word for it (quote)? A pair's name has to say the same: base and quote, and nothing else. */
+    private fun inDollars(inst: JSONObject, sym: String): Boolean {
+        val quote = inst.opt("quote") as? String ?: return false; val base = inst.opt("base") as? String
+        return quote in DOLLARS && (inst.optBoolean("futures", false) || (!base.isNullOrEmpty() && sym == base + quote))
+    }
     private val MONTH = Regex("^[FGHJKMNQUVXZ]\\d{1,2}$")
     /**
      * Whether [sym] is covered by an allowed-list entry: the same symbol, the entry plus a quote currency (BTC → BTCUSDT),
@@ -122,7 +137,7 @@ object TradeRules {
         val s = sym.trim().uppercase(); val e = entry.trim().uppercase()
         if (e.isEmpty() || !s.startsWith(e)) return false
         val rest = s.substring(e.length)
-        return rest.isEmpty() || rest in QUOTES || MONTH.matches(rest)
+        return rest.isEmpty() || rest in DOLLARS || MONTH.matches(rest)
     }
 
     fun inHours(h: Hours?, minuteOfDay: Int, isoDay: Int): Boolean {
@@ -298,7 +313,8 @@ object TradeRules {
         val first = market.opt(if (buy) "ask" else "bid")
         val ref = (when (type) { "limit" -> numberOf(o, "price"); "stop" -> numberOf(o, "stop"); else -> if (given(first) && numberOf(first) != 0.0) numberOf(first) else numberOf(market, "last") }).let { if (usable(it)) it else Double.NaN }
         val at = if (ref.isNaN() || (type == "limit" && buy)) ref else (listOf("bid", "ask", "last").map { numberOf(market, it) }.filter { usable(it) } + ref).max()
-        val each = numberOf(o, "qty") * (if (given(inst.opt("pointValue"))) positive(inst.opt("pointValue")) ?: Double.NaN else 1.0); val usd = each * at
+        // in another currency than dollars, or one nobody can name, its worth isn't known, and then nothing covers it (LIVE-R1)
+        val each = if (!inDollars(inst, o.optString("symbol"))) Double.NaN else numberOf(o, "qty") * (if (given(inst.opt("pointValue"))) positive(inst.opt("pointValue")) ?: Double.NaN else 1.0); val usd = each * at
         return usd to if (given(o.opt("stopLoss"))) abs(ref - numberOf(o, "stopLoss")) * each else if (!futures && buy) usd else null
     }
 
@@ -343,6 +359,8 @@ object TradeRules {
         val pvRaw = inst.opt("pointValue")
         val pv = if (pvRaw == null || pvRaw == JSONObject.NULL) 1.0 else positive(pvRaw) ?: Double.NaN   // none: spot (1)
 
+        val dollars = inDollars(inst, sym); val usd = if (dollars) pv else Double.NaN   // usd: what one unit is worth in dollars, per point of its price; not known, so never shown or covered, in any other currency
+
         if (side != "buy" && side != "sell") no("side", "Say buy or sell.")
         if (type !in listOf("market", "limit", "stop")) no("type", "The order type must be market, limit or stop.")
         else {
@@ -357,6 +375,7 @@ object TradeRules {
         if (!closing && l.symbols.isNotEmpty() && l.symbols.none { symbolAllowedKt(sym, it) }) no("symbol", "$sym isn't on this account's allowed list (${l.symbols.joinToString(", ")}).")
         if (!closing && !inHours(l.hours, state.optInt("minuteOfDay"), state.optInt("isoDay"))) no("hours", "It's outside the trading hours set for this account (${l.hours?.start}–${l.hours?.end}).")
         if (!closing && !(pv > 0)) no("bad_instrument", "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.")
+        if (!closing && !dollars) no("currency", if (futures) "Atlas can't be sure that this contract is priced in dollars, so what the order is worth and can lose can't be checked against this account's limits." else if ((inst.opt("quote") as? String).isNullOrEmpty()) "Atlas couldn't read what this pair is priced in, so what the order is worth can't be checked against this account's limits. Try again in a moment." else "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.")
 
         val first = if (side == "buy") market.opt("ask") else market.opt("bid")   // none (or 0): the last price; one that can't be read is never replaced
         var ref = when (type) {
@@ -393,7 +412,7 @@ object TradeRules {
             return Verdict(false, reasons)
         }
         val qn = q.toDouble()
-        val estUsd = qn * at * pv
+        val estUsd = qn * at * usd
         fun least(k: String) = if (given(inst.opt(k))) money(inst, k) ?: Double.NaN else 0.0
         val minQty = least("minQty"); val minNotional = if (futures) 0.0 else least("minNotional")
         // (closing: a smallest size that can't be read is left to the broker, so it never keeps him in a position)
@@ -429,7 +448,7 @@ object TradeRules {
 
         // worst case. With a stop: the distance to it. Spot bought with no stop: to zero (shown; the size limit bounds it). Futures, no stop: no cap.
         var worst: Double? = null
-        if (sl != null) worst = abs(ref - sl.toDouble()) * qn * pv
+        if (sl != null) worst = abs(ref - sl.toDouble()) * qn * usd
         else if (!futures && side == "buy") worst = estUsd
         val stopRisk = if (sl != null) worst else null
         val bad = if (closing) emptyList() else badLimits(account, futures)
@@ -457,7 +476,8 @@ object TradeRules {
             .put("takeProfit", tp ?: JSONObject.NULL).put("closing", closing)
         val byPlan = live && !doubt && planCovers(plan, account, norm, estUsd, futures, state)
         val byLimits = live && !doubt && !byPlan && standingCovers(state.optJSONObject("standing"), account, norm, estUsd, worst, futures, state)
-        return Verdict(true, emptyList(), norm, live && !byPlan && !byLimits, byPlan, estUsd, worst, summary(account, norm, estUsd, worst, futures) + (if (live && doubt) " Atlas couldn't confirm the current price, so check it before you approve." else ""), byLimits)
+        // closing what isn't surely priced in dollars always asks, PAPER too
+        return Verdict(true, emptyList(), norm, (live && !byPlan && !byLimits) || (closing && !dollars), byPlan, estUsd, worst, summary(account, norm, estUsd, worst, futures) + (if (live && doubt) " Atlas couldn't confirm the current price, so check it before you approve." else ""), byLimits)
     }
 
     /**

@@ -59,7 +59,7 @@ fn a_press_on_a_page_shows_what_atlas_typed() {
         for field in c["typed"].as_array().into_iter().flatten() {
             record = call("page.typed", &json!({ "record": record, "field": field })).unwrap();
         }
-        let x = json!({ "record": record, "earlier": c["earlier"], "press": c["press"], "page": c["page"] });
+        let x = json!({ "record": record, "earlier": c["earlier"], "press": c["press"], "link": c["link"], "pay": c["pay"], "page": c["page"] });
         assert_eq!(call("page.sends", &x).unwrap(), c["out"], "{}", c["name"]);
     }
     let script = call("page.fieldScript", &json!({ "id": "4" })).unwrap();

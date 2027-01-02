@@ -195,10 +195,16 @@ impl ProjectX {
         // a step or point value that can't be right stays as text, which the rules refuse
         let tick_s = if tick.is_nan() { "unreadable".to_owned() } else { jvm::big_str(tick)? };
         let real = |x: f64| if x.is_finite() { json!(x) } else { json!("unreadable") };
-        let out = obj(json!({
-            "id": opt_string(&c, "id"), "symbol": name, "tickSize": tick_s, "tickValue": real(tv), "pointValue": real(tv / tick),
+        let id = opt_string(&c, "id");
+        let dollars = rules::dollar_contract(&id, &opt_string(&c, "name"));
+        let mut out = obj(json!({
+            "id": id, "symbol": name, "tickSize": tick_s, "tickValue": real(tv), "pointValue": real(tv / tick),
             "futures": true, "qtyStep": "1", "minQty": "1",
         }));
+        // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (LIVE-R7)
+        if dollars {
+            out.insert("quote".into(), json!("USD"));
+        }
         self.contracts.insert(sym, out.clone());
         self.contracts.insert(name, out.clone());
         Ok(out)

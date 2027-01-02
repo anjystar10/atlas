@@ -188,7 +188,7 @@ const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => c
   },
   lost: (name, copy) => {
     // what's missing here was lost, not deleted: sync starts afresh instead of telling the phone to delete its copies
-    if (['botx.json', 'threads.json', 'chat.json'].includes(name)) pageFiles.reset('sync-state.json');
+    if (['botx.json', 'threads.json', 'chat.json', 'bots.json', 'bot-mirror.json'].includes(name)) pageFiles.reset('sync-state.json');
     if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `Atlas starts without ${PAGE_FILE[name]}.`,
       detail: `The file was damaged or couldn't be read. Atlas kept it (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
   } });

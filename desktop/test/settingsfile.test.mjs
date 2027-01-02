@@ -24,7 +24,7 @@ const sent = [], cancelled = []; let made = 0, open = [], onPlace = null, onCanc
 const brokersPath = require.resolve('../brokers.js');
 const real = require('../brokers.js');
 require.cache[brokersPath].exports = { ...real, make: () => { made++; return {
-  inst: async () => ({ symbol: 'BTCUSDT', futures: false, qtyStep: '0.000001', tickSize: '0.01', minQty: '0.000001', minNotional: '1' }),
+  inst: async () => ({ symbol: 'BTCUSDT', futures: false, qtyStep: '0.000001', tickSize: '0.01', minQty: '0.000001', minNotional: '1', base: 'BTC', quote: 'USDT' }),
   quote: async () => ({ symbol: 'BTCUSDT', bid: 50000, ask: 50001, last: 50000 }),
   account: async () => ({ equity: 1000, positions: [], orders: open }), place: async (o) => { if (onPlace) onPlace(o); sent.push(o); return { id: 'o1', notes: [] }; }, cancel: async (id) => { if (onCancel) await onCancel(id); if (id === 'stuck') throw new real.BrokerError('busy', 'busy'); cancelled.push(id); },
 }; } };
@@ -462,4 +462,12 @@ test('a reset keeps the deletions sync still had to send, also when the file is 
   const files = createPageFiles({ fs: { ...fs, readFileSync: (...a) => { if (held && a[0] === f) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return fs.readFileSync(...a); } }, dir: d, wait: async () => {}, ask: async () => 'again', before: (n, t) => kept.push([n, t]) });
   files.reset('sync-state.json'); assert.equal(await files.read('sync-state.json'), '{}'); assert.deepEqual(kept, []); assert.equal(fs.readFileSync(f, 'utf8'), PLACE, 'not dropped before what it says is kept');
   held = false; files.mayWrite('sync-state.json'); assert.deepEqual(kept, [['sync-state.json', PLACE]]); assert.equal(fs.readFileSync(f, 'utf8'), '{}');
+});
+
+// What is missing after one of these was lost wasn't deleted: every file the page syncs records from is in main.js's list.
+// state.json isn't: a new one has a new device id, and sync starts over by that (freshStart).
+test('every file whose records sync starts sync over when it is lost', () => {
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  const list = /if \(\[([^\]]+)\]\.includes\(name\)\) pageFiles\.reset\('sync-state\.json'\)/.exec(main);
+  assert.ok(list); for (const f of ['botx.json', 'threads.json', 'chat.json', 'bots.json', 'bot-mirror.json']) assert.ok(list[1].includes(`'${f}'`), f);
 });

@@ -73,6 +73,7 @@ pub fn typed(record: &Value, f: &Value) -> Value {
 }
 
 js_re!(PARTS, r"^https?:\/\/(?:[^\/?#]*@)?([^\/?#]*)([^?#]*)", "i");
+js_re!(HTTP, r"^https?:", "i");
 js_re!(LONG, r"[^\/]{25,}", "g");
 
 /// The address as he is shown it: the site and the path. What follows a `?` or `#`, a sign-in in it, and long parts, which can be keys, are left out.
@@ -83,12 +84,14 @@ pub fn address(url: &str) -> String {
 }
 
 /// What he is shown of it. `x`: `record` (`null`: there is none), `earlier` (Atlas typed in this task before it was closed, and no longer knows
-/// what), `press` (the button or key), `page` (the address now).
+/// what), `press` (the button or key), `link` (where it leads, for a link), `page` (the address now), `pay`: money may change hands here, so
+/// only the names of the fields are shown, since any of them can be a card's.
 pub fn sends(x: &Value) -> String {
     let record = &x["record"];
     let here = address(s(x, "page"));
     let mut out: Vec<String> = Vec::new();
     let mut hid = false;
+    let pay = x["pay"] != false;
     let mut on = here.as_str();
     for f in record["fields"].as_array().into_iter().flatten() {
         if js::trim(s(f, "value")).is_empty() {
@@ -98,7 +101,7 @@ pub fn sends(x: &Value) -> String {
             on = s(f, "page");
             out.push(format!("On {on}:"));
         }
-        let hide = f["hide"] != false;
+        let hide = pay || f["hide"] != false;
         hid |= hide;
         out.push(format!("{}: {}", s(f, "label"), if hide { "(hidden)" } else { s(f, "value") }));
     }
@@ -111,10 +114,18 @@ pub fn sends(x: &Value) -> String {
     if !js::trim(s(x, "press")).is_empty() {
         out.push(format!("It presses: {}", js::take(js::trim(s(x, "press")), 120)));
     }
+    if js::test(&HTTP, s(x, "link")) {
+        out.push(format!("It opens: {}", address(s(x, "link"))));
+    }
     out.push(format!("On the page: {here}"));
     out.push("Other things on the page aren't shown here.".into());
     if hid {
-        out.push("What went into fields for passwords, codes and cards is hidden.".into());
+        let why = if pay {
+            "What it typed is hidden, because this is a payment page and it could be a card number or a code."
+        } else {
+            "What went into fields for passwords, codes and cards is hidden."
+        };
+        out.push(why.into());
     }
     if !sure {
         // first: a card has little room, and it must stand above its button
@@ -123,7 +134,7 @@ pub fn sends(x: &Value) -> String {
     out.join("\n")
 }
 
-/// Names the thing a step touches (`id`; `None`: where the keyboard is), in both apps' browsers: `{key, label, hint, kind, press}` as text. Only
+/// Names the thing a step touches (`id`; `None`: where the keyboard is), in both apps' browsers: `{key, label, hint, kind, link}` as text. Only
 /// from what the page calls it, never from what stands in it.
 pub fn field_script(id: Option<&str>) -> String {
     FIELD_SCRIPT.replace("$ID", &Value::from(id).to_string())
@@ -138,5 +149,5 @@ const FIELD_SCRIPT: &str = r#"(function(id){
  if(!l&&button) l=e.value; if(!l&&!box) l=e.innerText;
  l=l||attr(e,'placeholder')||attr(e,'data-placeholder')||attr(e,'title')||attr(e,'alt')||attr(e,'name');
  var at=[].indexOf.call(document.querySelectorAll('input,textarea,select,[contenteditable]'),e);
- return JSON.stringify({found:true,key:at+' '+attr(e,'name')+' '+e.id,label:tidy(l),hint:tidy(attr(e,'autocomplete')+' '+attr(e,'name')+' '+e.id),kind:type,box:!!box&&!button});
+ return JSON.stringify({found:true,key:at+' '+attr(e,'name')+' '+e.id,label:tidy(l),hint:tidy(attr(e,'autocomplete')+' '+attr(e,'name')+' '+e.id),kind:type,link:e.tagName=='A'?e.href:''});
 })($ID)"#;

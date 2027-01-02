@@ -278,3 +278,45 @@ test('R26-R13: a position is found by the name he uses, he is asked which one wh
     assert.match((await w.tr.run('trade_close', { symbol: 'NQ' })).out, /no open position in NQ\. Nothing is open/);
   } finally { srv.close(); }
 });
+
+// ---- LIVE-R1: every limit is in dollars, so only what the broker itself says is priced in dollars can be opened
+test('a pair not surely priced in dollars is never opened, whatever limits and plans cover; USDT, USDC and USD go as before', async () => {
+  const srv = await mock.start(), at = Date.parse('2026-11-12T10:00:00Z') + 86400e3;
+  const yes = { standing: { a2: { accountId: 'a2', enabled: true, symbols: ['ETH'], maxOrderUsd: 50, maxContracts: 1, maxDailyLossUsd: 40, expiresAt: at } } };
+  const all = { plans: { a2: { accountId: 'a2', confirmed: true, maxOrders: 5, used: 0, symbols: [], sides: [], maxOrderUsd: 50, maxContracts: 1, expiresAt: at } } };
+  const eth = (quoteCoin, more = {}) => ({ baseCoin: 'ETH', quoteCoin, ...more });
+  srv.st.pairs = { ETHBTC: eth('BTC'), ETHEUR: eth('EUR'), ETHUSDT: eth(undefined), ETHUSDC: eth('BTC'), ETHUSD: eth('USD', { symbol: 'ETHBTC' }), ETHDAI: eth('DAI', { baseCoin: 'WETH' }) };
+  try {
+    for (const [acct, extra] of [[bybitLive, yes], [bybitLive, all], [bybitPaper, {}]]) for (const symbol of Object.keys(srv.st.pairs)) for (const o of [{ side: 'buy', qty: 1 }, { side: 'sell', qty: 1 }, { side: 'buy', type: 'limit', limit: 10, qty: 1, stop_loss: 9 }]) {
+      const r = await world(srv, [acct], extra).tr.run('trade_order', { symbol, ...o }), say = JSON.stringify([acct.mode, symbol, o, r]);
+      assert.ok(!r.need && (['ETHUSDT', 'ETHUSD'].includes(symbol) ? /couldn't read what this pair is priced in.*Try again in a moment/ : /can't be sure that this pair is priced in dollars/).test(r.out), say);   // (no word on the currency: another try may bring it, LIVE-R8)
+    }
+    assert.equal(srv.log.length, 0, 'nothing reached the broker');
+    srv.st.pairs = { ETHUSDT: eth('USDT'), ETHUSDC: eth('USDC'), ETHUSD: eth('USD') };
+    for (const [acct, extra] of [[bybitLive, yes], [bybitLive, all], [bybitPaper, {}]]) for (const symbol of Object.keys(srv.st.pairs)) {
+      const r = await world(srv, [acct], extra).tr.run('trade_order', { symbol, side: 'buy', qty: 1 }); assert.match(r.out || JSON.stringify(r), /^Sent/, symbol);
+    }
+  } finally { srv.close(); }
+});
+
+test('what he holds can still be closed when its currency is unknown, and that always asks', async () => {
+  const srv = await mock.start(), all = { accountId: 'a2', confirmed: true, maxOrders: 5, used: 0, symbols: [], sides: [], maxOrderUsd: 50, maxContracts: 1 };
+  srv.st.pairs = { BTCUSDT: {} };   // no word on the currency
+  try {
+    for (const acct of [bybitLive, bybitPaper]) {
+      const w = world(srv, [acct], { plans: { a2: all } }), n = srv.log.length, r = await w.tr.run('trade_close', { symbol: 'BTC' });
+      assert.ok(r.need && r.ticket && !r.need.includes('$'), JSON.stringify(r)); assert.equal(r.title, `Close This ${acct.mode.toUpperCase()} Position?`); assert.equal(srv.log.length, n, 'nothing before his answer');
+      assert.match((await w.tr.run('trade_close', {}, { ticket: r.ticket })).out, /^Sent/); assert.equal(srv.log.length, n + 1); srv.st.btc = 0.002;
+    }
+  } finally { srv.close(); }
+});
+
+test('a contract that may not be worth dollars is never opened', async () => {
+  const at = (c) => brokers.projectx({ userName: 'u', apiKey: 'k', accountId: 1, base: 'https://px.test', fetch: async (u) => new Response(JSON.stringify(u.endsWith('/loginKey') ? { success: true, token: 't' } : { success: true, contracts: [{ tickSize: 0.25, tickValue: 5, activeContract: true, ...c }] })) }).inst(c.name);
+  for (const [id, name, quote] of [['CON.F.US.ENQ.Z26', 'NQZ6', 'USD'], ['CON.F.US.EP.H27', 'ESH27', 'USD'], ['CON.F.EU.FDAX.Z26', 'FDAXZ6', null], ['CON.F.US.RP.Z26', 'RPZ6', null], ['CON.F.US.NIY.Z26', 'NIYZ26', null], ['CON.F.US.XYZ.Z26', 'XYZZ6', null], ['CON.F.US.XYZ.Z26', 'NQZ6', null], ['CON.F.US.ENQ.Z26', 'XYZZ6', null], ['CON.F.US.CLE.F27', 'CLF7', 'USD'], [undefined, 'NQZ6', null], ['x CON.F.US.ENQ.Z26', 'NQZ6', null]]) assert.equal((await at({ id, name })).quote, quote, name);
+});
+
+test('a price counts only when it is for the pair that was asked for (LIVE-R8)', async () => {
+  const at = (symbol) => brokers.bybit({ key: 'k', secret: 's', base: 'https://by.test', fetch: async () => new Response(JSON.stringify({ retCode: 0, result: { list: [{ symbol, bid1Price: '10', ask1Price: '10', lastPrice: '10' }] } })) }).quote('ethusdt');
+  assert.equal((await at('ETHUSDT')).ask, 10); for (const other of ['ETHBTC', undefined, '']) await assert.rejects(at(other), /No price for ethusdt/);
+});

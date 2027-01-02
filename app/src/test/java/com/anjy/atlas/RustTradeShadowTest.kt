@@ -102,7 +102,7 @@ class RustTradeShadowTest {
     private fun by(r: String) = """{"retCode":0,"retMsg":"OK","result":$r}"""
     private fun px(fields: String) = """{$fields"success":true,"errorCode":0,"errorMessage":null}"""
     private fun usual(op: String): String = when (op) {
-        "bybit.instruments" -> by("""{"list":[{"symbol":"BTCUSDT","lotSizeFilter":{"basePrecision":"0.000001","minOrderQty":"0.000048","minOrderAmt":"1"},"priceFilter":{"tickSize":"0.01"}}]}""")
+        "bybit.instruments" -> by("""{"list":[{"symbol":"BTCUSDT","baseCoin":"BTC","quoteCoin":"USDT","lotSizeFilter":{"basePrecision":"0.000001","minOrderQty":"0.000048","minOrderAmt":"1"},"priceFilter":{"tickSize":"0.01"}}]}""")
         "bybit.tickers" -> by("""{"list":[{"symbol":"BTCUSDT","bid1Price":"66999.9","ask1Price":"67000.1","lastPrice":"67000"}]}""")
         "bybit.wallet" -> by("""{"list":[{"totalEquity":"634.21","coin":[{"coin":"BTC","walletBalance":"0.002","locked":"0.0005","usdValue":"134.2"},{"coin":"USDT","walletBalance":"500","locked":"0","usdValue":"500.01"}]}]}""")
         // the first is partly filled: half of it is done, the rest still rests

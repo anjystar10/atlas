@@ -121,7 +121,7 @@ fn template(op: &str) -> Value {
     match op {
         "bybit.instruments" => {
             by(json!({ "list": [{ "symbol": "BTCUSDT", "lotSizeFilter": { "basePrecision": "0.000001",
-            "minOrderQty": "0.000048", "minOrderAmt": "1" }, "priceFilter": { "tickSize": "0.01" } }] }))
+            "minOrderQty": "0.000048", "minOrderAmt": "1" }, "priceFilter": { "tickSize": "0.01" }, "baseCoin": "BTC", "quoteCoin": "USDT" }] }))
         }
         "bybit.tickers" => by(
             json!({ "list": [{ "symbol": "BTCUSDT", "bid1Price": "66999.9", "ask1Price": "67000.1", "lastPrice": "67000" }] }),

@@ -426,10 +426,12 @@ object Trading {
                 ?: throw TradeError("Bybit has no spot market called $s. Use the pair name, like BTCUSDT.")
             val lot = i.optJSONObject("lotSizeFilter") ?: JSONObject(); val pf = i.optJSONObject("priceFilter") ?: JSONObject()
             return JSONObject().put("symbol", s).put("tickSize", pf.optString("tickSize")).put("qtyStep", lot.optString("basePrecision")).put("minQty", lot.optString("minOrderQty"))
-                .put("minNotional", lot.optString("minOrderAmt")).put("pointValue", 1).put("futures", false).put("tpslLimitOnly", true).also { insts[s] = it }
+                .put("minNotional", lot.optString("minOrderAmt")).put("pointValue", 1).put("futures", false).put("tpslLimitOnly", true)
+                // what it is priced in, by Bybit's own word, and only if the answer is about this very pair; the rules refuse to open anything that isn't dollars (LIVE-R1)
+                .also { o -> if (i.opt("symbol") == s) { o.put("base", i.opt("baseCoin")); o.put("quote", i.opt("quoteCoin")) } }.also { insts[s] = it }
         }
         override fun quote(symbol: String): JSONObject {
-            val t = call("GET", "/v5/market/tickers", mapOf("category" to "spot", "symbol" to symbol.uppercase()), false).optJSONArray("list")?.optJSONObject(0) ?: throw TradeError("No price for $symbol on Bybit.")
+            val t = call("GET", "/v5/market/tickers", mapOf("category" to "spot", "symbol" to symbol.uppercase()), false).optJSONArray("list")?.optJSONObject(0)?.takeIf { it.optString("symbol") == symbol.uppercase() } ?: throw TradeError("No price for $symbol on Bybit.")   // a price is for the very pair that was asked for (LIVE-R8)
             return JSONObject().put("symbol", t.optString("symbol")).putMoney("bid", t.opt("bid1Price")).putMoney("ask", t.opt("ask1Price")).putMoney("last", t.opt("lastPrice"))
         }
         private fun wallet() = call("GET", "/v5/account/wallet-balance", mapOf("accountType" to "UNIFIED"), true).let { whole(it, "list", "Bybit", "wallet").optJSONObject(0) ?: JSONObject() }
@@ -517,7 +519,9 @@ object Trading {
             // (a step or point value that can't be right stays as text, which the rules refuse; NaN can't go in a JSONObject)
             val tick = TradeRules.numberOf(c.opt("tickSize")); val tv = TradeRules.numberOf(c.opt("tickValue")); val pv = tv / tick
             return JSONObject().put("id", c.optString("id")).put("symbol", c.optString("name").uppercase()).put("tickSize", if (tick.isNaN()) "unreadable" else BigStr(tick)).put("tickValue", if (tv.isNaN()) "unreadable" else tv)
-                .put("pointValue", if (pv.isFinite()) pv else "unreadable").put("futures", true).put("qtyStep", "1").put("minQty", "1").also { contracts[s] = it; contracts[it.optString("symbol")] = it }
+                .put("pointValue", if (pv.isFinite()) pv else "unreadable").put("futures", true).put("qtyStep", "1").put("minQty", "1")
+                // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (TradeRules.dollarContract)
+                .also { o -> if (TradeRules.dollarContract(c.optString("id"), c.optString("name"))) o.put("quote", "USD") }.also { contracts[s] = it; contracts[it.optString("symbol")] = it }
         }
         private fun BigStr(d: Double) = java.math.BigDecimal(d.toString()).stripTrailingZeros().toPlainString()
         override fun remoteAccounts(): JSONArray = safe("/api/Account/search", JSONObject().put("onlyActiveAccounts", true)).optJSONArray("accounts") ?: JSONArray()

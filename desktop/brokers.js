@@ -5,7 +5,7 @@
 // The network is passed in (fetch), so tests run against a local copy of each API.
 'use strict';
 const crypto = require('crypto');
-const { bybitPayload, numberOf, sane, given, heldMatch } = require('./traderules');
+const { bybitPayload, numberOf, sane, given, heldMatch, dollarContract } = require('./traderules');
 const { mask } = require('./keyecho');   // a broker's words reach the chat, the trading log and a notification: never with a key in them
 
 class BrokerError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -103,13 +103,15 @@ function bybit({ key, secret, base, fetch: f = fetch, now = () => Date.now() }) 
       const i = (res.list || [])[0];
       if (!i) throw new BrokerError(`Bybit has no spot market called ${s}. Use the pair name, like BTCUSDT.`, 'symbol');
       const lot = i.lotSizeFilter || {}, pf = i.priceFilter || {};
-      const out = { symbol: s, tickSize: pf.tickSize, qtyStep: lot.basePrecision, minQty: lot.minOrderQty, minNotional: lot.minOrderAmt, pointValue: 1, futures: false, tpslLimitOnly: true, quote: i.quoteCoin, base: i.baseCoin };
+      const out = { symbol: s, tickSize: pf.tickSize, qtyStep: lot.basePrecision, minQty: lot.minOrderQty, minNotional: lot.minOrderAmt, pointValue: 1, futures: false, tpslLimitOnly: true,
+        // what it is priced in, by Bybit's own word, and only if the answer is about this very pair; the rules refuse to open anything that isn't dollars (LIVE-R1)
+        base: i.symbol === s ? i.baseCoin : null, quote: i.symbol === s ? i.quoteCoin : null };
       insts.set(s, out); return out;
     },
     async quote(symbol) {
       const res = await call('GET', '/v5/market/tickers', { category: 'spot', symbol: String(symbol).toUpperCase() });
       const t = (res.list || [])[0];
-      if (!t) throw new BrokerError(`No price for ${symbol} on Bybit.`, 'symbol');
+      if (!t || t.symbol !== String(symbol).toUpperCase()) throw new BrokerError(`No price for ${symbol} on Bybit.`, 'symbol');   // a price is for the very pair that was asked for (LIVE-R8)
       return { symbol: t.symbol, bid: priceOf(t.bid1Price), ask: priceOf(t.ask1Price), last: priceOf(t.lastPrice), change24h: Number(t.price24hPcnt) };
     },
     /** equity in USD, the coins held (as positions: anything worth more than $1 other than dollars) and open orders. */
@@ -194,7 +196,9 @@ function projectx({ userName, apiKey, base = 'https://api.topstepx.com', account
       c = list.find((x) => String(x.name).toUpperCase() === s) || list.find((x) => x.activeContract && String(x.name).toUpperCase().startsWith(s)) || list.find((x) => x.activeContract);
     }
     if (!c) throw new BrokerError(`No contract called ${s} found. Try the root (NQ, ES, GC, MNQ) or the full name (NQZ6).`, 'symbol');
-    const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1' };
+    const out = { id: c.id, name: String(c.name).toUpperCase(), description: c.description, tickSize: String(c.tickSize), tickValue: numberOf(c.tickValue), pointValue: numberOf(c.tickValue) / numberOf(c.tickSize), futures: true, qtyStep: '1', minQty: '1',
+      // ProjectX doesn't say what a contract is priced in: only what is surely in dollars is (traderules.js, dollarContract)
+      quote: dollarContract(c.id, c.name) ? 'USD' : null };
     contracts.set(s, out); contracts.set(out.name, out); return out;
   }
   return {

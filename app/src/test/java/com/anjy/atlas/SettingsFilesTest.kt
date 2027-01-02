@@ -44,7 +44,7 @@ class SettingsFilesTest {
     private val connections get() = File(dir, "connections.json")
 
     private val broker = object : Trading.Broker {
-        override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"BTCUSDT","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1"}""") }
+        override fun inst(symbol: String): JSONObject { asked++; return JSONObject("""{"symbol":"BTCUSDT","futures":false,"qtyStep":"0.000001","tickSize":"0.01","minQty":"0.000001","minNotional":"1","base":"BTC","quote":"USDT"}""") }
         override fun quote(symbol: String): JSONObject { onRead?.invoke(); return JSONObject(price()) }
         override fun account() = JSONObject().put("equity", equity).put("positions", JSONArray(positions)).put("orders", JSONArray(open))
         override fun place(o: JSONObject, tag: String): Pair<String, List<String>> { onPlace?.invoke(); placed++; return "o1" to emptyList() }

@@ -10,8 +10,8 @@ object PageRules {
     /** Begins a request that can't be vouched for. */
     const val NOT_SURE = "Atlas can't show all that will be sent: it doesn't know for sure what it typed here."
     fun typed(record: JSONObject, field: JSONObject): JSONObject? = RustCore.only("page.typed", RustCore.args("record" to record, "field" to field), { RustCore.obj(it)?.takeIf { o -> o.has("fields") } }) { null }
-    fun sends(record: JSONObject?, earlier: Boolean, press: String, page: String): String =
-        RustCore.only("page.sends", RustCore.args("record" to record, "earlier" to earlier, "press" to press, "page" to page), { RustCore.str(it)!! }) { NOT_SURE }
+    fun sends(record: JSONObject?, earlier: Boolean, press: String, page: String, link: String = "", pay: Boolean? = null): String =
+        RustCore.only("page.sends", RustCore.args("record" to record, "earlier" to earlier, "press" to press, "page" to page, "link" to link, "pay" to pay), { RustCore.str(it)!! }) { NOT_SURE }
     fun hidden(field: JSONObject): Boolean = RustCore.only("page.hidden", RustCore.args("field" to field), { RustCore.bool(it) }) { true }
     fun fieldScript(id: String?): String? = RustCore.only("page.fieldScript", RustCore.args("id" to id), { RustCore.str(it) }) { null }
 }

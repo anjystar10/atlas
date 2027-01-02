@@ -52,7 +52,7 @@ test('no request can be made without all that it is about', () => {
 /** The record of c, built as botbrowser.js builds it. */
 const typed = (c) => (c.typed || []).reduce((record, field) => only('page.typed', () => ({ record, field }), () => null), c.typed ? { fields: [], cut: false } : null);
 test('a step on a page shows what Atlas typed itself, never what stands there (ONE-S6 to S10)', { skip: here ? false : 'needs Rust' }, () => {
-  for (const c of F.page) assert.equal(only('page.sends', () => ({ record: typed(c), earlier: !!c.earlier, press: c.press, page: c.page }), () => 'no Rust'), c.out, c.name);
+  for (const c of F.page) assert.equal(only('page.sends', () => ({ record: typed(c), earlier: !!c.earlier, press: c.press, link: c.link, pay: c.pay, page: c.page }), () => 'no Rust'), c.out, c.name);
   const src = fs.readFileSync(new URL('../botbrowser.js', import.meta.url), 'utf8'), sends = src.slice(src.indexOf('const typedBy'), src.indexOf('/** Whether [name] with [args]')); assert.ok(sends.length > 500); assert.doesNotMatch(sends, /VALUE_JS|innerText|\.value\b/, 'no value is read off the page');
 });
 test("a bot's card shows all of it above its buttons, that Atlas can't show what will be sent first of all", () => {

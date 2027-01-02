@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
     await go('browser_open', { url: base + '/shop' });
     if (!rust) { assert.match(await bb.sends(P, 'browser_click', { target: 'Place order' }), /^Atlas can't show all that will be sent/); bb.done(P); return; }
     const at = (await wc().executeJavaScript('location.host')) + '/shop';
-    assert.equal(await bb.sends(P, 'browser_type', { target: 'Quantity', text: '2', submit: true }), `What Atlas typed for this:\nQuantity: 2\nIt presses: Enter\nOn the page: ${at}\n${O}`);
+    assert.equal(await bb.sends(P, 'browser_type', { target: 'Quantity', text: '2', submit: true }), `What Atlas typed for this:\nQuantity: (hidden)\nIt presses: Enter\nOn the page: ${at}\n${O}\nWhat it typed is hidden, because this is a payment page and it could be a card number or a code.`);
     assert.equal(await bb.sends(P, 'browser_click', { target: 'Place order' }), `Atlas has typed nothing for this.\nIt presses: Place order\nOn the page: ${at}\n${O}`, 'asking adds nothing');
     await wc().executeJavaScript(`document.body.innerHTML = '<div contenteditable="true" aria-label="Message">OLD SECRET 482113</div><input aria-label="Verification code" value="OLD 999111"><input type="hidden" name="t" value="HIDDEN"><label>Nick<input value="OLD NICK"></label><select aria-label="To"><option>Ada</option><option selected>Bob</option></select><button>Send</button>', 0`);
     await go('browser_read', {});

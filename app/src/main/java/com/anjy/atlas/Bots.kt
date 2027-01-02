@@ -69,7 +69,7 @@ object Bots {
     val ready get() = loaded
     /** A snapshot of the jobs, read on the main thread where they change (null: not ready, or busy). */
     fun jobsForSync(): List<BotJob>? {
-        if (!loaded) return null
+        if (!loaded || held) return null
         if (Looper.myLooper() == Looper.getMainLooper()) return visible()
         val latch = java.util.concurrent.CountDownLatch(1); var out: List<BotJob>? = null
         main.post { try { out = visible().toList() } finally { latch.countDown() } }
@@ -91,6 +91,22 @@ object Bots {
     private fun file() = AtomicFile(File(app.filesDir, "bots.json"))
 
     /** Loads the journal once and picks up where things were left. Main thread. */
+    /** bots.json couldn't be read, nor moved out of the way: it isn't written over, and these jobs aren't said to be gone. */
+    @Volatile private var held = false
+    /**
+     * The saved jobs. A file that is damaged or can't be read is moved aside by its name, whatever it holds, and sync starts over first:
+     * what's missing here wasn't deleted, so the other device goes on showing it.
+     */
+    internal fun journal(ctx: Context): List<BotJob> {
+        val f = AtomicFile(File(ctx.filesDir, "bots.json"))
+        try { return if (f.baseFile.exists()) BotJob.parseList(KeyEcho.cleanSaved(ctx, String(f.readFully(), Charsets.UTF_8))) else emptyList() } catch (e: Exception) { Log.w(TAG, "journal unreadable (${e.javaClass.simpleName}); kept aside") }
+        Sync.forgetProgress(ctx)
+        val dir = File(ctx.filesDir, SealedFile.PARKED_DIR).apply { mkdirs() }
+        var t = System.currentTimeMillis(); while (File(dir, "bots.json.$t").exists()) t++
+        held = !f.baseFile.renameTo(File(dir, "bots.json.$t"))
+        return emptyList()
+    }
+
     fun init(ctx: Context) {
         if (loaded) return
         app = ctx.applicationContext
@@ -103,10 +119,7 @@ object Bots {
             return
         }
         // <<< rust
-        try {
-            val f = file()
-            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8))))
-        } catch (e: Exception) { Log.w(TAG, "journal unreadable", e) }
+        jobs.addAll(journal(app))
         // a request saved by an older Atlas shows what its sentence leaves out too, so it can still be allowed (R16-R11)
         jobs.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
         val now = System.currentTimeMillis()
@@ -149,7 +162,7 @@ object Bots {
     private var savedSeq = 0L
     private fun write(seq: Long, bytes: ByteArray) {
         synchronized(this) {
-            if (seq <= savedSeq) return
+            if (seq <= savedSeq || held) return
             val f = file(); val out = f.startWrite()
             try { out.write(bytes); f.finishWrite(out); savedSeq = seq } catch (e: Exception) { f.failWrite(out); Log.w(TAG, "save failed", e) }
         }

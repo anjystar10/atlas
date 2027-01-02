@@ -247,7 +247,7 @@ mod trade_safety {
             let mut order = json!({ "symbol": "BTCUSDT", "side": side, "type": ty, "closing": closing });
             put(&mut order, "qty", qty); put(&mut order, "notional", notional); put(&mut order, "limit", limit);
             put(&mut order, "stop", stop); put(&mut order, "stopLoss", sl); put(&mut order, "takeProfit", tp);
-            let inst = json!({ "tickSize": "0.01", "qtyStep": "0.001", "minQty": "0.001", "minNotional": "1", "pointValue": 1, "futures": futures });
+            let inst = json!({ "tickSize": "0.01", "qtyStep": "0.001", "minQty": "0.001", "minNotional": "1", "pointValue": 1, "futures": futures, "base": "BTC", "quote": "USDT" });
             let mut market = json!({});
             put(&mut market, "bid", bid); put(&mut market, "ask", ask); put(&mut market, "last", last);
             let account = json!({ "id": "a1", "name": "Acct", "mode": if live { "live" } else { "paper" },
@@ -310,7 +310,7 @@ mod trade_safety {
             if ty == "limit" { order["limit"] = limit; }
             if ty == "stop" { order["stop"] = stop; }
             put(&mut order, "stopLoss", sl); put(&mut order, "takeProfit", tp);
-            (order, json!({ "tickSize": inst.0, "qtyStep": inst.1, "minQty": inst.2, "minNotional": inst.3, "pointValue": inst.4 }), json!({ "bid": market.0, "ask": market.1, "last": market.2 }),
+            (order, json!({ "tickSize": inst.0, "qtyStep": inst.1, "minQty": inst.2, "minNotional": inst.3, "pointValue": inst.4, "base": "BTC", "quote": "USDT" }), json!({ "bid": market.0, "ask": market.1, "last": market.2 }),
                 json!({ "id": "a", "name": "Acct", "mode": if live { "live" } else { "paper" }, "limits": { "maxOrderUsd": limits.0, "maxDailyLossUsd": limits.1, "maxOpenPositions": limits.2, "maxOrdersPerDay": limits.3 } }),
                 json!({ "dayStartEquity": money.0, "equity": money.1, "ordersToday": money.2, "openSymbols": [], "minuteOfDay": 600, "isoDay": 1, "now": 1000,
                     "standing": { "accountId": "a", "enabled": true, "symbols": ["BTC"], "maxOrderUsd": plan.0, "maxContracts": 2, "maxDailyLossUsd": plan.0, "expiresAt": plan.3 } }),
@@ -412,6 +412,21 @@ mod trade_safety {
                         prop_assert!(x.order["stopLoss"].is_string(), "LIVE futures without a stop");
                     }
                 }
+            }
+        }
+
+        /// LIVE-R1: whatever the broker says an instrument is priced in, an order opens only when that is a dollar
+        /// currency and the pair's own name says the same; anything else may only be closed, and that always asks.
+        #[test]
+        fn what_isnt_priced_in_dollars_never_opens((order, mut inst, market, account, state, plan) in case(),
+                base in prop::sample::select(vec![json!("BTC"), json!("ETH"), json!(""), json!(null), json!(5)]),
+                quote in prop::sample::select(vec![json!("USDT"), json!("USD"), json!("BTC"), json!("EUR"), json!("JPY"), json!("usdt"), json!(""), json!(null), json!(["USDT"])])) {
+            inst["base"] = base.clone();
+            inst["quote"] = quote.clone();
+            let dollars = if inst["futures"] == true { quote == "USDT" || quote == "USD" } else { base == "BTC" && quote == "USDT" };
+            match t::check(&order, &inst, &market, &account, &state, &plan) {
+                Ok(x) => prop_assert!(dollars || (order["closing"] == true && x.needs_approval && x.est_usd.is_nan()), "{order} {inst}"),
+                Err(why) => prop_assert!(!dollars || why.iter().all(|r| r.code != "currency"), "{order} {inst}"),
             }
         }
 

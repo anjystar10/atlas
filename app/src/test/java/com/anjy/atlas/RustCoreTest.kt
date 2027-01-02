@@ -155,6 +155,8 @@ class RustCoreTest {
             val inst = JSONObject().put("symbol", sym).put("futures", futures).put("tickSize", if (futures) "0.25" else pick("0.00000001", "5e-10", if (price > 1) "0.01" else "0.00000001"))
                 .put("qtyStep", if (price > 100) "0.000001" else pick("0.000001", "0.1", "1")).put("minQty", "0").put("minNotional", pick("0", "5"))
             if (futures) inst.put("pointValue", 20)
+            // now and then no word on the currency, or another one: both refuse it the same way
+            if (r.nextInt(12) > 0) inst.put("base", "BTC").put("quote", if (futures) "USD" else if (r.nextInt(12) == 0) "BTC" else "USDT")
             val limits = JSONObject().put("maxOrderUsd", 50).put("maxContracts", 2).put("maxDailyLossUsd", 200000).put("maxOrdersPerDay", 3).put("maxOpenPositions", 2).put("allowDerivatives", true)
             val account = JSONObject().put("id", "a").put("name", "X").put("mode", pick("live", "live", "paper")).put("limits", limits)
             fun cover() = JSONObject().put("accountId", "a").put("confirmed", true).put("enabled", true).put("symbols", org.json.JSONArray(listOf("BTC", "NQ"))).put("maxOrders", 2).put("used", r.nextInt(3)).put("maxOrderUsd", pick(20, 50)).put("maxContracts", 2).put("maxDailyLossUsd", 150000).put("expiresAt", 2000)

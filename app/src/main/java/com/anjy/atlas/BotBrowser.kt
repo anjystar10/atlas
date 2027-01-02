@@ -436,8 +436,10 @@ object BotBrowser {
         val v = if (live(jobId)) web!! else return PageRules.NOT_SURE
         val known = typedBy.containsKey(jobId); var record = (if (known || !earlier) typedBy.getOrPut(jobId) { newRecord() } else null)?.takeIf { it.has("fields") }
         if (writes(name, args) != null) record = withThis(v, record, name, args)
-        val press = when (name) { "browser_click" -> nameOf(v, name, args)?.optString("label").orEmpty(); "browser_press" -> args.optString("key"); "browser_type" -> if (args.optBoolean("submit")) "Enter" else ""; else -> "" }
-        return PageRules.sends(record, earlier && !known, press, v.url.orEmpty())
+        val f = if (name == "browser_click") nameOf(v, name, args) else null
+        val sig = signals(v.context, jobId, name, args); val pay = BrowserRules.paymentPage(sig) || BrowserRules.moneyRisk(name, sig)   // (one it couldn't read counts as one)
+        val press = when (name) { "browser_click" -> f?.optString("label").orEmpty(); "browser_press" -> args.optString("key"); "browser_type" -> if (args.optBoolean("submit")) "Enter" else ""; else -> "" }
+        return PageRules.sends(record, earlier && !known, press, v.url.orEmpty(), f?.optString("link").orEmpty(), pay)
     }
     /** What it needs his OK for, or null. The sentence never holds what goes into a field for a code, a password or a card. */
     suspend fun need(jobId: String, name: String, args: JSONObject, label: String?, inForm: Boolean, sig: BrowserRules.Signals): String? {

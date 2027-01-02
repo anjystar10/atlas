@@ -43,7 +43,8 @@
     "released": false,
     "notes": [
       "**Only your own hand can say yes.** Another app or program on your phone or PC could press Allow for you. Atlas now asks Windows or Android where each press came from, and a yes counts only from your own mouse, touchpad, touch screen, pen or keyboard. If Atlas can't tell, nothing is allowed and it says so. Deny and Stop always work.",
-      "**That covers every way to say yes:** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits.",
+      "**That covers** Allow buttons, pop-ups, a yes typed in the chat, and settings that let Atlas or another device do more, such as a freer level or higher trading limits. One gap is left on your PC: when you answer a bot's own question, on its page, in its conversation or on its card, Atlas checks that you pressed Send yourself, but not who wrote the words. Such an answer can give the bot more time for today. It can't pay, send, delete or trade: those still ask you. Read the words before you send.",
+   "**When Atlas asks in the chat, you see all of the email or text message it would send,** and where a link leads. When it asks before pressing something on a website, it shows everything Atlas itself typed on that site, and says that whatever else is on the page isn't shown. What it typed into a field for a password, a card or a code, or on a payment page, is hidden, and it says so. If a request is too long, or Atlas lost track of what it typed, a yes doesn't count. A bot's request to press something on a website doesn't show what the bot typed yet: look at its browser first.",
       "**On your phone, Approve on a notification now opens the question.** You allow it there, with your finger. Deny still works on the notification itself.",
       "**Pressing Allow on your phone through Control Phone on your laptop** now asks for your fingerprint or PIN on the phone itself: no finger touched it there.",
    "**An app that dims or tints the whole phone screen stops every yes on the phone** while it's on, because it lies over the button. Atlas says so; turn it off and tap again. Android's own dimming is fine.",
@@ -54,14 +55,17 @@
    "**A yes you type or say counts only when all of the question was on the screen in front of you, or Atlas read it out to its end.** If part of it wasn't, or something newer came in below it, nothing is allowed and Atlas asks again. A long question counts once you've scrolled through all of it. On your PC, the HUD opens its terminal at the question by itself.",
    "**Daniel replaces the computer voice** of Windows and Android. He speaks when Atlas's own voice can't, in English only, and is a free download: Me → Voice on your PC, Me → Voices on your phone. Without him, the answer stays on the screen and a line says why.",
    "Me → Voice shows how long the last spoken reply took to start, part by part.",
-   "A downloaded voice you put away while it was still speaking is now put away properly."
+   "A downloaded voice you put away while it was still speaking is now put away properly.",
+      "Fixed: if the file of your conversations with your bots was damaged or couldn't be read on your phone, they were lost there and then deleted on your PC too. Now the file is kept, Atlas tells you, and they come back from your PC.",
+      "**Trading: Atlas opens only what is priced in dollars.** Your limits are in dollars, but a coin pair priced in something else, such as bitcoin or euros, was measured as if its price were in dollars. A LIVE order in such a pair could be far bigger than your limits and still go out without asking, when your pre-approved limits or a plan covered that coin. Now it is refused, on practice accounts too, and so is anything whose currency Atlas can't be sure of. You can still close what you hold, and Atlas asks first when it can't tell what it's worth. Pairs in USDT, USDC and USD work as before."
     ],
     "abilities": [
       "A yes counts only from the user's own hand on this device, from their linked device, or spoken clearly. If a typed yes didn't count, say so plainly: they can press Allow on its card, answer on their other device, or say it. Never tell them to use a remote-control program or an on-screen keyboard for it.",
       "On the phone, a notification can't approve anything: its Approve opens the question, and the user allows it there. Deny and Stop work on the notification.",
       "A yes answers only what your last finished reply asked, and only once all of it was in view on the device they answer on (in the HUD: in its terminal, which opens by itself), or was read aloud to its end, with nothing newer below it. An address or code in it has to be seen: the voice doesn't read those out. If a yes didn't count for that reason, say so and ask again, that one thing alone.",
    "Spoken replies start with their first sentence while the rest is being written. Daniel is the backup voice on both devices, a download in Me; the Windows and Android computer voices are gone. He speaks English only.",
-   "This check is about presses only. It can't stop a harmful program that already runs on the user's PC from changing files, so commands they don't recognise should still be refused."
+   "This check is about presses only. It can't stop a harmful program that already runs on the user's PC from changing files, so commands they don't recognise should still be refused.",
+   "You can only open trades priced in dollars (USDT, USDC, USD). A pair priced in anything else, such as bitcoin or euros, is refused on LIVE and PAPER: offer the same coin's USDT or USDC pair. What the user holds can always be closed."
     ]
   },
   {

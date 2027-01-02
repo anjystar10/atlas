@@ -543,13 +543,15 @@ async function withThis(wc, record, name, args) {
 const recordOf = (jobId) => { if (!typedBy.has(jobId)) typedBy.set(jobId, { fields: [], cut: false }); return typedBy.get(jobId); };
 /** What [name] sends, as he is shown it. [earlier]: this task typed something before Atlas was closed. */
 async function sends(jobId, name, args = {}, earlier = false) {
-  const e = jobs.get(jobId), wc = e && e.win && !e.win.isDestroyed() ? e.win.webContents : null, known = typedBy.has(jobId); let record = known || !earlier ? recordOf(jobId) : null, press = '';
+  const e = jobs.get(jobId), wc = e && e.win && !e.win.isDestroyed() ? e.win.webContents : null, known = typedBy.has(jobId); let record = known || !earlier ? recordOf(jobId) : null, press = '', link = '', pay = true;
   if (wc) {
     if (writes(name, args) !== null) record = await withThis(wc, record, name, args);
-    if (name === 'browser_click') press = ((await nameOf(wc, name, args).catch(() => null)) || {}).label || '';
+    // is money near? When that can't be told, it counts as near
+    try { const sig = await js(wc, PAGE_SIGNALS(['browser_press', 'browser_fill_login'].includes(name) ? null : args.target, name === 'browser_press')); pay = !sig || paymentPage(sig) || moneyRisk(name, sig); } catch {}
+    if (name === 'browser_click') ({ label: press = '', link = '' } = (await nameOf(wc, name, args).catch(() => null)) || {});
     else if (name === 'browser_press') press = String(args.key || ''); else if (name === 'browser_type' && args.submit) press = 'Enter';
   } else record = null;
-  return rules.only('page.sends', () => ({ record, earlier: earlier && !known, press, page: wc ? wc.getURL() : '' }), () => NOT_SURE, (o) => String(o));
+  return rules.only('page.sends', () => ({ record, earlier: earlier && !known, press, link, pay, page: wc ? wc.getURL() : '' }), () => NOT_SURE, (o) => String(o));
 }
 const NOT_SURE = "Atlas can't show all that will be sent: it doesn't know for sure what it typed here.";   // (page.rs; a request that begins with it isn't whole)
 

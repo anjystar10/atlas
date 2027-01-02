@@ -176,6 +176,10 @@ for (let i = 0; i < N(1); i++) {
   const order = { symbol: pick(SYMS), side: pick(['buy', 'sell', 'BUY', '', 'hold']), type: pick(['market', 'limit', 'stop', undefined, 'twap']), qty: maybe(0.5, num), notional: maybe(0.5, num),
     limit: maybe(0.3, num), stop: maybe(0.2, num), stopLoss: maybe(0.4, num), takeProfit: maybe(0.3, num), closing: rnd() < 0.2 };
   const inst = futures ? { tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: pick([20, 2, 1]), futures: true } : { tickSize: pick(['0.01', '0.5', 0.01]), qtyStep: pick(['0.000001', '0.001', 1e-7]), minQty: pick(['0.000048', '', '0.001']), minNotional: pick(['1', '5', '']), pointValue: 1 };
+  // what it is priced in: mostly as the name says, now and then something else or nothing (LIVE-R1)
+  const cur = /^(.*?)(USDT|EUR)$/.exec(order.symbol.toUpperCase()) || [0, 'BTC', 'USDT'];
+  if (futures) inst.quote = 'USD'; else { inst.base = cur[1]; inst.quote = cur[2]; }
+  if (rnd() < 0.15) inst[pick(['quote', 'base'])] = pick(['BTC', 'USDC', 'usdt', '', null, 5, ['USDT'], undefined]);
   const market = { bid: maybe(0.8, num), ask: maybe(0.8, num), last: maybe(0.8, () => pick([67000.15, 100, 0, 'x', 19.99])) };
   const account = { id: 'a1', name: 'Acct', mode: live ? 'live' : 'paper', limits: maybe(0.6, () => ({ maxOrderUsd: pick([50, 100, 1000]), maxDailyLossUsd: pick([25, 30]), symbols: some(['BTC', 'ETH', 'NQ'], 2), allowDerivatives: rnd() < 0.5,
     hours: maybe(0.3, () => ({ start: pick(['09:00', '22:00', 'x']), end: pick(['17:00', '02:00']), days: some([1, 2, 3, 4, 5, 6, 7], 3) })) })) };
@@ -198,6 +202,8 @@ for (let i = 0; i < N(1); i++) {
   emit('trade.round', { value: v, step }, () => ({ floor: TR.floorTo(v, step), round: TR.roundTo(v, step) }));
   const sym = pick(SYMS) + pick(['', ' ', 'ſ']); const entry = pick(['BTC', 'ETH', 'NQ', 'btcusdt', '', ' eth ']);
   emit('trade.symbol', { sym, entry }, () => TR.symbolAllowed(sym, entry));
+  const cid = pick(['CON.F.US.', 'CON.F.US.', 'CON.F.EU.', 'x CON.F.US.', '']) + pick(['ENQ', 'EP', 'RP', 'CLE', 'TYA', 'NIY', 'XYZ', 'enq', '']) + pick(['.Z26', '.H7', '.A26', '.Z2026', '']), cname = pick(['NQ', 'es', 'RP', 'CL', 'ZN', 'NIY', 'XYZ', '6J', '']) + pick(['Z6', 'H27', 'z6', '', 'Z126']);
+  emit('trade.dollarContract', { id: cid, name: cname }, () => TR.dollarContract(cid, cname));
   // an open order that guards an open futures position (0.11.5)
   const pos = some([{ symbol: 'NQZ6', size: 1, type: 1 }, { symbol: 'nqz6 ', size: -2, type: 2 }, { symbol: 'ESZ6', size: 0, type: 1 },
     { symbol: 'BTCUSDT', size: 0.5 }, { symbol: 'NQZ6', size: 'x', type: '2' }, null, { symbol: 'ESZ6', size: 3, type: ' 1 ' }], 3);

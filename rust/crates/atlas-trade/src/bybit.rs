@@ -235,7 +235,15 @@ impl Bybit {
             "minQty": opt_string(lot, "minOrderQty"), "minNotional": opt_string(lot, "minOrderAmt"), "pointValue": 1,
             "futures": false, "tpslLimitOnly": true,
         });
-        let out = out.as_object().cloned().unwrap_or_default();
+        let mut out = out.as_object().cloned().unwrap_or_default();
+        // what it is priced in, by Bybit's own word, and only if the answer is about this very pair (LIVE-R1)
+        if i.get("symbol").and_then(Value::as_str) == Some(sym.as_str()) {
+            for (k, from) in [("base", "baseCoin"), ("quote", "quoteCoin")] {
+                if let Some(v) = i.get(from).filter(|v| !v.is_null()) {
+                    out.insert(k.into(), v.clone());
+                }
+            }
+        }
         self.insts.insert(sym, out.clone());
         Ok(out)
     }
@@ -247,7 +255,10 @@ impl Bybit {
             &Target::Read(ReadOp::BybitTickers),
             vec![("category", s("spot")), ("symbol", s(symbol.to_uppercase()))],
         )?;
-        let t = first_of_list(&r).ok_or_else(|| Stop::trade(format!("No price for {symbol} on Bybit.")))?;
+        // a price is for the very pair that was asked for (LIVE-R8)
+        let t = first_of_list(&r)
+            .filter(|t| opt_string(t, "symbol") == symbol.to_uppercase())
+            .ok_or_else(|| Stop::trade(format!("No price for {symbol} on Bybit.")))?;
         let mut out = obj(json!({ "symbol": opt_string(t, "symbol") }));
         for (k, from) in [("bid", "bid1Price"), ("ask", "ask1Price"), ("last", "lastPrice")] {
             put_money(&mut out, k, t.get(from));

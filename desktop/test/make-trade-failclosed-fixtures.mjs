@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const T = createRequire(import.meta.url)('../traderules.js');
 
-const spot = { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1 };
-const fut = { tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 20, futures: true };
+const spot = { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1, base: 'BTC', quote: 'USDT' };
+const fut = { tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 20, futures: true, quote: 'USD' };
 const market = { bid: 67000.1, ask: 67000.2, last: 67000.15 };
 const futMarket = { bid: 21000, ask: 21000.25, last: 21000 };
 const live = { id: 'a2', name: 'Bybit', broker: 'bybit', mode: 'live', limits: { maxOrderUsd: 100, maxDailyLossUsd: 30, maxOpenPositions: 2, maxOrdersPerDay: 2, allowDerivatives: true } };
