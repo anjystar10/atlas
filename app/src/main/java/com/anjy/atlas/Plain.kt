@@ -68,16 +68,14 @@ object Plain {
     fun saysAll(s: String) = !PASSED_OVER.containsMatchIn(s)
     private val PASSED_OVER = Regex("""```|https?://|www\.|]\(""", RegexOption.IGNORE_CASE)
     /** For speaking aloud: no symbols, no code blocks, list markers turned into pauses. */
-    fun spoken(s: String): String {
-        // "?", "!" and "…" are what a voice makes its tune from (R35), so they get through as written: "..." became one full stop, and
-        // "**Really?**" got a full stop after its question mark. Around the shared rule, which the Rust core has too.
-        val t = s.replace(DOTS, "…")
-        return TUNE.replace(RustCore.rule("plain.spoken", RustCore.args("text" to t), { RustCore.str(it)!! }) { spokenKt(t) }, "$1")
-    }
+    fun spoken(s: String): String =
+        RustCore.rule("plain.spoken", RustCore.args("text" to s), { RustCore.str(it)!! }) { spokenKt(s) }
+    // "?", "!" and "…" are what a voice makes its tune from (R35), so they get through as written: "..." became one full stop, and
+    // "**Really?**" got a full stop after its question mark. In the shared rule, as on the PC.
     private val DOTS = Regex("""\.{3,}"""); private val TUNE = Regex("""([.!?…]["'”’)]*)\.(?=\s|$)""")
     /** The Kotlin copy (the fallback, and RustCoreTest's comparison), until phase 8 of the rewrite. */
     internal fun spokenKt(s: String): String {
-        var t = reply(s).replace(FENCE, " There's some code on screen. ")
+        var t = reply(s).replace(FENCE, " There's some code on screen. ").replace(DOTS, "…")
         // links: say the words, not the address; a bare address becomes "a link"
         t = t.replace(Regex("""!?\[([^\]]*)]\((?:[^()\s]|\([^()\s]*\))*\)"""), "$1")
         t = t.replace(Regex("""(https?://|www\.)\S+"""), "a link")
@@ -86,7 +84,7 @@ object Plain {
         val lines = t.lines().map { it.trim().trimStart('#', '>', ' ').trim('|', ' ').replace(Regex("""\s*\|\s*"""), ", ").replace(Regex("""^([-*•]|\d+[.)])\s+"""), "") }.filter { it.isNotBlank() }
         // each line is its own sentence: add a full stop only where there's no ending already
         t = lines.joinToString(" ") { l -> if (l.last() in ".!?…:;,") (if (l.last() == ':') l.dropLast(1) + "." else l) else "$l." }
-        t = t.replace(Regex("""[*_#`~^\\]"""), "").replace(Regex("""\s*[–—]\s*"""), ", ").replace("&", " and ").replace(Regex("""(\d)\s*%"""), "$1 percent")
+        t = t.replace(Regex("""[*_#`~^\\]"""), "").replace(Regex("""\s*[–—]\s*"""), ", ").replace("&", " and ").replace(Regex("""(\d)\s*%"""), "$1 percent").replace(TUNE, "$1")
             .replace(Regex("""\(\s*\)"""), "").replace(Regex("""\.\s*\.+"""), ".").replace(Regex(""",\s*([.,!?])"""), "$1").replace(Regex("""\s+"""), " ")
         return t.trim()
     }
