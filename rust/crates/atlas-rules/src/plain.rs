@@ -124,6 +124,9 @@ js_re!(MARKS, r"[*_#`~^\\]", "g");
 js_re!(DASHES, r"\s*[–—]\s*", "g");
 js_re!(AMP, r"&", "g");
 js_re!(PERCENT, r"(\d)\s*%", "g");
+// "?", "!" and "…" are what a voice makes its tune from (R34, R35): they get through as written
+js_re!(ELLIPSIS, r"\.{3,}", "g");
+js_re!(TUNE, r#"([.!?…]["'”’)]*)\.(?=\s|$)"#, "g");
 js_re!(EMPTY_PARENS, r"\(\s*\)", "g");
 js_re!(DOTS, r"\.\s*\.+", "g");
 js_re!(COMMA_PUNCT, r",\s*([.,!?])", "g");
@@ -131,6 +134,7 @@ js_re!(COMMA_PUNCT, r",\s*([.,!?])", "g");
 /// What Atlas says aloud: link words not addresses, tables read with pauses, no markdown marks, one sentence a line.
 pub fn spoken(s: &str) -> String {
     let t = js::replace_all(&FENCE, &reply(s), " There's some code on screen. ");
+    let t = js::replace_all(&ELLIPSIS, &t, "…"); // the voice hears a pause in it; three full stops became one
     let t = js::replace_all(&BARE_URL, &js::replace_all(&MD_LINK, &t, "$1"), "a link");
     let lines: Vec<String> = t
         .split('\n')
@@ -159,6 +163,7 @@ pub fn spoken(s: &str) -> String {
         (&DASHES, ", "),
         (&AMP, " and "),
         (&PERCENT, "$1 percent"),
+        (&TUNE, "$1"), // the tune of a question or a quotation, not a full stop after it
         (&EMPTY_PARENS, ""),
         (&DOTS, "."),
         (&COMMA_PUNCT, "$1"),
