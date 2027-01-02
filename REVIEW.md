@@ -6873,3 +6873,24 @@ Open at `ade1e979` from this pass: 2 (both low), and the low ones from the parts
 
 REVIEWED v127-final ade1e97975f679ebea9b54220fd9c23972bcb2ab: 2 open (low), 0 high, 0 medium in the join
 Verdict: **good for the release copies once all five runs above are green.** Nothing in the code stops it. Without a green PC part and Rust core it doesn't go out. After that, his own steps marked ★, and his yes. At the release itself: `released` and the date of 0.12.7 in `CHANGELOG.json` still say "not yet".
+
+## 0.12.8, an older save never goes over a newer one (`v128-saves`), 2027-01-02
+
+Pass at the tip `9f9fb859`, one commit on `0fe9bf06`. I read the whole change, every save and lock in the three files it touches, and every place on both devices that writes a file of his. By reading only: I ran nothing.
+
+- **The fault was real,** and the fix is right: each save takes its number under the same lock as its text, so a higher number always holds everything a lower one has. An older text can't replace a newer one that is in the file. A skipped save notes its deletions at once, which is right, as the newer file has them too.
+- **No last change is lost:** the newest save is never skipped. **No deadlock:** nothing that waits at the file asks for the data's lock, in any of the three. Nobody calls the triggers' `save` while holding its lock.
+- **Files without this fault, checked by me** (the branch has no list; its message names the chat and the jobs). Phone: `atlas-state.json`, `chat.json`, `bots.json`, `bot-mirror.json`, `crew-usage.json`, the saved chats, `trading.json`, `connections.json`, the Library's list, sync's own files: each is written under one lock or by number. `email.json` is only written when he sets it up or forgets it. PC: every file goes through a queue or reaches the main process in order, and is written there at once.
+
+### V128-S1 (low): when the newer save fails and the older one then succeeds, sync is told all is saved
+- `BotExtras.kt:451` and `:432`, the same in `Threads.kt` `persist` and `saved`.
+- Path: two saves at once on a nearly full disk. The newer one, with a skill sync just brought in, comes first and fails: `unsaved` is true. The older, smaller one fits and sets `unsaved` back to false. `saved()` then answers "on the disk", sync notes the skill, and if Atlas is killed before the next save it reads as deleted by him. This is the same fault by a much narrower way: any later save mends it.
+- His own newest edit has a small gap too: sync can list it while its save is still being written, since `saved()` only looks for failures. It matters only if Atlas is killed after the edit went up and before that one write ends.
+- Fix: no `unsaved`, but `onDisk < made`: then `saved()` saves again, which also waits for a write that is under way, and throws if it's still behind. The chat already works by its newest number. A test: the newer save fails, the older succeeds, `saved()` must save again. Status: open.
+
+**Tests:** real. Two hold the older save at the file while the real sync brings something in, then start Atlas again and look at what the cloud was told to delete; the third holds the triggers' older text the same way. On the old code each must fail by reading. None has a save that fails.
+
+**CI:** the red 53360848343 was running; 53360848389, 53360850298 and 53360855346 were queued.
+
+REVIEWED v128-saves 9f9fb859: 1 open (V128-S1, low). By reading.
+Verdict: **ship after** green runs, and the red run failing on these three tests. V128-S1 is two lines and best taken along.
