@@ -48,7 +48,6 @@ unnecessary complexity. Every design choice must be justified against this list;
 - This sandbox has cargo/rustc, cmake, g++. No Android SDK/Gradle locally (proxy blocks Maven) — Android builds and
   emulator runs happen in GitHub Actions (free, public repo). Windows builds on windows-latest runners.
 - commits go under King Anjy's own git name (`Anjy`), never `Claude`, and no message carries a `Co-Authored-By: Claude` or "Generated with Claude" line (his decision, 2027-01-02).
-  Claude-Session: https://claude.ai/code/session_01Se8A23bJ8AEZUTgiteDjxM
 - Never push to main or v08 (main session ships). Never dispatch build.yml/desktop.yml (they publish to the user).
 - Usage is limited: work efficiently. Let CI do heavy verification. Don't re-read huge old files repeatedly — read
   what you need, rely on fixtures and docs.
