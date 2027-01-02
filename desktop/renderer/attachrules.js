@@ -1,5 +1,6 @@
 // What an attachment is and how Atlas reads it: the same rules as the phone's AttachRules.kt, both checked against
 // tools/attach-fixtures.json. Every file can be attached; see AttachRules.kt for what each route means.
+import { rule } from './rules.js';
 export const MB = 1024 * 1024;
 export const INLINE_MAX = 14 * MB;          // sent inline as base64 (Gemini's own limit is 100 MB, PDFs 50 MB)
 export const UPLOAD_MAX = 2048 * MB;        // Gemini Files API: 2 GB a file
@@ -20,7 +21,7 @@ const TEXT_MIME = new Set(['application/json', 'application/xml', 'application/j
 export function ext(name) { const b = String(name || '').split(/[\\/]/).pop(); return b.includes('.') ? b.split('.').pop().toLowerCase() : ''; }
 
 /** image, video, audio, pdf, text, docx, xlsx, pptx, zip or binary. */
-export function kind(name, mime) {
+function kind(name, mime) {
   const e = ext(name), m = String(mime || '').toLowerCase(), base = String(name || '').split(/[\\/]/).pop().toLowerCase();
   if (e === 'svg' || m === 'image/svg+xml') return 'text';
   if (IMAGE_EXT.has(e) || (m.startsWith('image/') && !TEXT_EXT.has(e))) return 'image';
@@ -38,7 +39,7 @@ export function kind(name, mime) {
 export const readsAsText = (k) => k === 'text' || k === 'docx' || k === 'xlsx' || k === 'pptx';
 
 /** How a [k] file of [size] bytes reaches a service of [style] (gemini, anthropic, openai). */
-export function route(k, size, style, chars = 0) {
+function route(k, size, style, chars = 0) {
   const gemini = style === 'gemini';
   switch (k) {
     case 'image': return 'native';
@@ -67,7 +68,7 @@ export function note(k, r, service) {
   }
 }
 
-export function sizeText(b) {
+function sizeText(b) {
   return b >= 1024 * MB ? `${(b / (1024 * MB)).toFixed(1)} GB` : b >= MB ? `${(b / MB).toFixed(1)} MB` : b >= 1024 ? `${Math.floor(b / 1024)} KB` : `${b} bytes`;
 }
 
@@ -81,7 +82,7 @@ export function strings(bytes, min = 5, max = 4000) {
 }
 
 /** Where a long text is cut into [size]-character parts (nudged back to a line break in the last eighth). */
-export function chunkStarts(text, size) {
+function chunkStarts(text, size) {
   const out = [0]; let at = 0;
   while (at + size < text.length) {
     let next = at + size;
@@ -91,3 +92,12 @@ export function chunkStarts(text, size) {
   }
   return out;
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const kindR = (name, mime) => rule('attach.kind', () => ({ name: String(name || ''), mime: String(mime || '') }), () => kind(name, mime));
+const routeR = (k, size, style, chars = 0) => rule('attach.route', () => ({ k, size, style, chars }), () => route(k, size, style, chars), (o) => o.route);
+const sizeTextR = (b) => rule('attach.size', () => ({ b }), () => sizeText(b));
+const chunkStartsR = (text, size) => rule('attach.chunkStarts', () => ({ text, size }), () => chunkStarts(text, size));
+export { kindR as kind, routeR as route, sizeTextR as sizeText, chunkStartsR as chunkStarts };

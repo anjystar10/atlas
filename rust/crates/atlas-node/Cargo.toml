@@ -1,0 +1,22 @@
+[package]
+name = "atlas-node"
+description = "The shared rules for today's Windows app (Electron): atlas-rules as a Node-API part, loaded by desktop/rules.js."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# One file the app loads (atlas_rules.node). It needs Node around it, so its tests are the app's own (desktop/test/rustrules.test.mjs).
+[lib]
+name = "atlas_rules_node"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+atlas-rules.workspace = true
+
+[lints]
+workspace = true
