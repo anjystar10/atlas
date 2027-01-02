@@ -22,9 +22,11 @@ restart. Going back follows the same rules as a change: a value that needs his y
 The question he is asked shows the setting, the old value and the new one, and for a model or a voice its service: "Change Model (Gemini) from
 a to b". His yes is for exactly that. If any part of it has changed by then, nothing happens and Atlas says why. After every change Atlas
 reads the setting back, and says "is now" only when it is. What went wrong is said as well, a refusal says where he can do it by hand, and a
-yes that changed nothing leaves no "Did …" under the reply (true for every tool that asks in the chat).
+yes that changed nothing leaves no line under the reply. For every tool that asks in the chat, that line is now the tool's own, and a tool that
+didn't do it brings none.
 
-Two AI services of his with one name are shown with their addresses, and told apart by their ids: in the question, in his yes, and in what
+Two AI services of his with one name are shown with the host and port of their addresses, and nothing more of them, because a key or a password
+can stand in the rest. They are told apart by their ids: in the question, in his yes, and in what
 can be put back. If the service he chooses has only resting keys, the choice is saved, and Atlas says which one answers meanwhile.
 
 ## What was built
@@ -157,7 +159,7 @@ The board row R39 links the runs on the final commit. What they prove:
 **Failing before:** `self-settings-red` (never merge) has the old tools, the first version of the own-words rule, a setting nobody classed and
 trading limits set free, under the same tests. They fail on exactly those things.
 
-The review at `8fc357e7` found seven things (R39-F1 to F7), and the one at `93fec7c1` three small ones (F8 to F10). Each has its cases; they
+The review at `8fc357e7` found seven things (R39-F1 to F7), the one at `93fec7c1` three small ones (F8 to F10), and the one at `700a518e` two (F11, F12). Each has its cases; they
 fail on the code as it was then.
 
 CI also found two things: in the HUD, which is always dark, a light look can't be seen, so Atlas's answer now says where it shows; and a test

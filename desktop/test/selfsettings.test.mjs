@@ -24,9 +24,11 @@ test('what counts as his own request (cases written by hand, the same for all th
   assert.ok(fx.back.length > 25); assert.deepEqual(fx.back.filter((c) => { const d = R.undo(c.x); return d.do !== c.want || d.id !== c.id; }).map((c) => JSON.stringify(c)), []);
 });
 
-test('two services with one name, and a tool that did nothing (by hand)', () => {
+test('two services with one name, and what is shown of an address (by hand)', () => {
   for (const c of fx.ids) { const d = R[c.rule](c.x); assert.equal(`${d.do} ${d.why}`, `${c.want} ${c.why}`, JSON.stringify(c.x)); assert.deepEqual(d, c.out); }
-  for (const c of fx.did) assert.equal(R.notDone(c.out), c.want, c.out);
+  for (const c of fx.address) assert.equal(R.address(c.base), c.want, c.base);
+  for (const c of fx.labels) assert.deepEqual(R.labels(c.x.list), c.want);
+  const seen = JSON.stringify([fx.address.map((c) => R.address(c.base)), fx.labels.map((c) => R.labels(c.x.list))]); assert.ok(fx.address.length > 30 && !/key|pass|ss@|kkk/i.test(seen), 'no part of a key or a password');
 });
 
 test('the shared cases', () => {
@@ -217,11 +219,11 @@ test('a model is for the service he was asked about, and for no other', async ()
   p.prefs.provider = 'openai'; says('put the model back'); assert.match((await p.run({ action: 'undo' })).out, /I changed Model for Gemini, and OpenAI is in use now/); assert.equal(p.prefs.model_openai, undefined);
 });
 
-const WORK = [{ id: 'c_1', name: 'Work', base: 'https://me:pw@a.example/v1?k=1', custom: true }, { id: 'c_2', name: 'Work', base: 'http://b.example:8000', custom: true }], last = () => aware.listAsks().at(-1);
+const WORK = [{ id: 'c_1', name: 'Work', base: 'https://me:p@w@a.example/KEY/v1?k=KEY', custom: true }, { id: 'c_2', name: 'Work', base: 'http://b.example:8000/KEY', custom: true }], last = () => aware.listAsks().at(-1);
 test('two services with one name: each can be reached, by its address, and a yes is for one of them', async () => {
-  const p = pc({ services: WORK }); says('use Work'); assert.match((await p.run({ action: 'change', setting: 'ai_service', value: 'Work' })).out, /can be: Gemini, OpenAI, Work at a\.example\/v1, Work at b\.example:8000\. By hand: Me → Brain/);
-  for (const [value, id] of [['Work at a.example/v1', 'c_1'], ['Work at b.example:8000', 'c_2'], ['Work at a.example/v1', 'c_1']]) { const r = await p.run({ action: 'change', setting: 'ai_service', value }); assert.ok(r.out.includes(`to ${value}`) && !r.out.includes('pw'), r.out); await last().run(); assert.equal(p.prefs.provider, id); }
-  await p.run({ action: 'change', setting: 'ai_model', value: 'm2' }); const yes = last(); assert.match(yes.what, /Model \(Work at a\.example\/v1\) from m1 to m2/); p.prefs.provider = 'c_2'; assert.match((await yes.run()).out, /^Error/); assert.equal(p.prefs.model_c_2, undefined);
+  const p = pc({ services: WORK }); says('use Work'); assert.match((await p.run({ action: 'change', setting: 'ai_service', value: 'Work' })).out, /can be: Gemini, OpenAI, Work at a\.example, Work at b\.example:8000\. By hand: Me → Brain/);
+  for (const [value, id] of [['Work at a.example', 'c_1'], ['Work at b.example:8000', 'c_2'], ['Work at a.example', 'c_1']]) { const r = await p.run({ action: 'change', setting: 'ai_service', value }); assert.ok(r.out.includes(`to ${value}`) && !/KEY|p@|w@/.test(r.out + JSON.stringify(p.prefs.selfUndo) + p.text()), r.out); await last().run(); assert.equal(p.prefs.provider, id); }
+  await p.run({ action: 'change', setting: 'ai_model', value: 'm2' }); const yes = last(); assert.match(yes.what, /Model \(Work at a\.example\) from m1 to m2/); p.prefs.provider = 'c_2'; assert.match((await yes.run()).out, /^Error/); assert.equal(p.prefs.model_c_2, undefined);
   p.prefs.provider = 'c_1'; await yes.run(); assert.equal(p.prefs.model_c_1, 'm2'); p.prefs.provider = 'c_2'; says('put the model back'); assert.match((await p.run({ action: 'undo' })).out, /nothing to put back there\. By hand: Me → Brain/); assert.equal(p.prefs.model_c_2, undefined);
 });
 
@@ -236,11 +238,20 @@ test('what went wrong is said, also when the value took', async () => {
   assert.match(r.out, /is now on\. But something went wrong with it: it couldn't start: no memory/); assert.match(r.step, /something went wrong/);
 });
 
-test('a refused or failed yes leaves no "Did …", for any tool; a done one does', async () => {
-  const yes = async (out, step) => { aware.addAsk('Do a thing', async () => ({ out, step })); aware.finishReply('ok', 'ok'); says('yes', { can: [last().token] }); const ref = last().ref; return aware.run({ name: 'answer_approval', args: { ref, yes: true } }); };
+test('the line under the reply is the tool\'s own, and a tool that brings none gets none', async () => {
   for (const a of aware.listAsks()) { says('no'); await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: false } }); }
-  assert.equal((await yes('Done.')).step, 'Did: Do a thing'); assert.equal((await yes('Error: no.')).step, null); assert.equal((await yes("The page changed, so I didn't do it.")).step, null); assert.equal((await yes('Nothing was deleted: there is no trash folder.', null)).step, null); assert.equal((await yes('Sent.', 'Sent an email')).step, 'Sent an email');
-  const p = pc(); says('use OpenAI'); await p.run({ action: 'change', setting: 'ai_service', value: 'OpenAI' }); const a = last(); p.prefs.provider = 'openai'; aware.finishReply('ok', 'ok'); says('yes', { can: [a.token] }); const r = await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: true } }); assert.match(r.out, /^Nothing was changed: AI Service is already OpenAI/); assert.equal(r.step, null);
+  const yes = async (r) => { aware.addAsk('Do a thing', async () => r); says('yes', { can: [last().token] }); return aware.run({ name: 'answer_approval', args: { ref: last().ref, yes: true } }); };
+  for (const out of ["It isn't what the user said yes to any more, so it was NOT done.", 'There\'s nothing numbered or labelled "9" on the page now.', '[5] is a file upload: use browser_upload.', 'Passwords are never typed by Atlas Bot.', 'Error: no.', 'A refusal nobody has thought of yet.', 'Done.']) assert.equal((await yes({ out })).step, null, out);
+  assert.equal((await yes({ out: 'Sent.', step: 'Sent an email to Bob' })).step, 'Sent an email to Bob'); assert.match((await yes(undefined)).out, /^Error/);
+  const p = pc(); says('use OpenAI'); await p.run({ action: 'change', setting: 'ai_service', value: 'OpenAI' }); const a = last(); p.prefs.provider = 'openai'; says('yes', { can: [a.token] }); const r = await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: true } }); assert.match(r.out, /^Nothing was changed: AI Service is already OpenAI/); assert.equal(r.step, null);
+});
+
+test('each tool that asks in the chat brings its own line when it has done it', () => {
+  // the places that ask: a new one has to be looked at, and its tool must answer with a step for what it did
+  const asks = JS.flatMap(([f, t]) => [...t.matchAll(/(?<!function )\b(?:aware\.)?addAsk\(|ask: aware\.addAsk/g)].map(() => f)).sort(); assert.deepEqual(asks, ['aware.js', 'brain.js', 'mail.js', 'projects.js', 'settingswire.js']);
+  const steps = (src, from, to) => { const t = read(src); const a = t.indexOf(from); assert.ok(a > 0, from); return t.slice(a, t.indexOf(to, a)); };
+  for (const [src, from, to, done] of [['desktop/renderer/mail.js', "case 'email_send': { const r", '\n', /step: `Sent/], ['desktop/renderer/mail.js', "case 'email_delete': { const r", '\n', /step: r\.dest \? `Deleted/], ['desktop/projects.js', "case 'project_run': {", "case 'project_check': {", /step: `Ran/], ['desktop/projects.js', "case 'project_delete': {", 'default:', /step: 'Deleted/], ['desktop/projects.js', "case 'project_open': {", "case 'project_zip': {", /step: [^\n]*Started/],
+    ['desktop/botbrowser.js', "case 'browser_click': {", "case 'browser_type': {", /step: `Clicked/], ['desktop/botbrowser.js', "case 'browser_type': {", "case 'browser_select': {", /step: `Typed/], ['desktop/botbrowser.js', "case 'browser_press': {", "case 'browser_scroll': {", /step: 'Pressed/]]) assert.match(steps(src, from, to), done, from);
 });
 
 test('"put the voice back" after another change explains itself', async () => {

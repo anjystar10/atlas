@@ -13,6 +13,7 @@ import { userSaid, consent as crewConsent } from './crew.js';
 import { tokenOf } from './bots.js';
 import { UPDATE_BOTH, closing, answered, aboutLevel, aboutBudget } from './approvalid.js';
 import { TYPED, NONE, UNSURE, mayApprove, mayAlways, whyNot } from './hearsure.js';   // an unsure hearing never approves anything
+import { notDone } from './settingsrules.js';
 import { LEVEL_LABELS, grantText, briefLine } from './autonomy.js';   // >>> autonomy
 const caps = new Map();
 /** { id, tools: () => [declarations], run: async (call) => result | null, brief?: () => string | null, forBots?, forChat? } */
@@ -400,7 +401,7 @@ async function approveTool(a) {
   const ask = asks.get(p.ref); asks.delete(p.ref);
   if (!ask) return { out: 'Error: that request has expired; do it again.' };
   if (!yes) return { out: 'OK, not doing it.', step: "Didn't: " + ask.what.slice(0, 60) };
-  const r = await ask.run(); return { ...r, step: r.step || 'Did: ' + ask.what.slice(0, 60) };
+  const r = await ask.run(); return { ...r, step: r.step || (notDone(r.out) ? null : 'Did: ' + ask.what.slice(0, 60)) };   // (a refused or failed one leaves no tick)
 }
 
 async function webTool(a) {

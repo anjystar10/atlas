@@ -27,21 +27,22 @@ internal object SelfOnDevice {
             Situation.heard("don't turn off speak replies"); tool("change", "speak_replies", if (Store.read(ctx) { it.settings.speakReplies }) "off" else "on").let { check("never the opposite of what he said", it.step?.startsWith("Waiting") == true, it.out) }
             Situation.heard("talk to me"); Store.edit(ctx) { it.settings.speakReplies = false }
             tool("change", "speak_replies", "on").let { check("what goes to a cloud voice waits for his yes, old value shown", !Store.read(ctx) { s -> s.settings.speakReplies } && "Turn Speak Replies on (it is off now)" in it.out, it.out) }
-            runBlocking { ChatAsk.list().last().run(ctx) }.let { check("and his yes does it", Store.read(ctx) { s -> s.settings.speakReplies } && it.startsWith("Speak Replies is now on."), it) }
+            runBlocking { ChatAsk.list().last().run(ctx) }.let { check("and his yes does it", Store.read(ctx) { s -> s.settings.speakReplies } && it.step == "Speak Replies is now on.", it.out) }
             Store.edit(ctx) { it.settings.speakReplies = false }
             Store.putString(ctx, "voice_local", LocalVoice.list(ctx).voices.first().id); Situation.heard("turn off natural voice")
             tool("change", "natural_voice", "off").let { check("a voice he downloaded is left to him", Voice.natural(ctx) == natural && LocalVoice.chosen(ctx) != null && "has files missing" in it.out && "Stop Using by hand: Me → Voices" in it.out, it.out) }
             Store.putString(ctx, "voice_local", own ?: "")
             // two services of his with one name: each is reached by its address, and his yes is for that one
-            val ids = listOf("https://a.example/v1", "https://b.example/v1").map { at -> Providers.addCustom(ctx, "Work", at, "m1").id.also { Providers.addKey(ctx, it, "made-up-key-for-a-test-$it") } }
+            val ids = listOf("https://me:p@ss@a.example/KEY/v1", "https://b.example:8443/KEY/v1").map { at -> Providers.addCustom(ctx, "Work", at, "m1").id.also { Providers.addKey(ctx, it, "made-up-key-for-a-test-$it") } }
             val his = Store.getString(ctx, "provider")
             try {
                 Situation.heard("use Work")
-                tool("change", "ai_service", "Work").let { check("one name for two services: it says which there are", "Work at a.example/v1, Work at b.example/v1" in it.out && it.step == null, it.out) }
-                tool("change", "ai_service", "Work at b.example/v1"); val r = runBlocking { ChatAsk.list().last().run(ctx) }
-                check("and his yes takes the one he was shown", Store.getString(ctx, "provider") == ids[1] && "is now Work at b.example/v1" in r, r)
+                tool("change", "ai_service", "Work").let { check("one name for two services: it says which there are", "Work at a.example, Work at b.example:8443" in it.out && it.step == null, it.out) }
+                check("no part of a key or a password is in what the AI is told", listOf("KEY", "ss@", "p@").none { it in Self.describe(ctx) }, Self.describe(ctx).lines().filter { "ai_service" in it })
+                tool("change", "ai_service", "Work at b.example:8443"); val r = runBlocking { ChatAsk.list().last().run(ctx) }.out
+                check("and his yes takes the one he was shown", Store.getString(ctx, "provider") == ids[1] && "is now Work at b.example:8443" in r, r)
                 tool("change", "ai_model", "m2"); val ask = ChatAsk.list().last(); Store.putString(ctx, "provider", ids[0])
-                runBlocking { ask.run(ctx) }.let { check("a yes for one isn't a yes for the other", it.startsWith("Error") && Providers.byId(ids[0])?.let { p -> Providers.model(ctx, p) } == "m1", it) }
+                runBlocking { ask.run(ctx) }.out.let { check("a yes for one isn't a yes for the other", it.startsWith("Error") && Providers.byId(ids[0])?.let { p -> Providers.model(ctx, p) } == "m1", it) }
                 // a refused one leaves no "Did"
                 Situation.heard("yes", can = listOf(ask.token))
                 runBlocking { Tools.run(ctx, Gemini.Call("answer_approval", JSONObject().put("ref", ask.ref).put("yes", true), null)) }.let { check("and leaves no tick under the reply", it.out.startsWith("Error: nothing was changed") && it.step == null, "${it.step}: ${it.out}") }

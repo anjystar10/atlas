@@ -588,6 +588,14 @@ fn answer(act: &str, s: Option<&Value>, value: &str, why: &str, place: &str, say
     json!({ "do": act, "id": s.map_or("", |s| text(s, "id")), "value": value, "why": why, "where": place, "say": say })
 }
 
+/// Where he can do it himself, as a last sentence; nothing when there is no such page.
+fn by_hand(s: &Value, device: &str) -> String {
+    match where_of(s, device) {
+        "" | "by asking Atlas" | "nowhere yet" => String::new(),
+        place => format!(" By hand: {place}."),
+    }
+}
+
 fn refuse(s: &Value, why: &str, device: &str) -> Value {
     let (name, place) = (text(s, "name"), where_of(s, device));
     let say = match why {
@@ -643,24 +651,6 @@ fn wish(s: &Value, v: &str, now: Option<&str>, of: &str) -> String {
     out
 }
 
-/// The answer once a change is worked out: done if nothing stands in its way or he said yes to these very words.
-fn settle(x: &Value, s: &Value, v: &str, now: Option<&str>, of: &str, why: &str) -> Value {
-    let (device, place) = (text(x, "device"), where_of(s, text(x, "device")));
-    let asks = wish(s, v, now, of);
-    let yes = text(x, "yes_to");
-    let (act, why, say) = if !yes.is_empty() && yes != asks {
-        let say = format!("That isn't what they said yes to any more: it would now be “{asks}”. Nothing was changed.");
-        ("refuse", "moved", say)
-    } else if yes.is_empty() && !why.is_empty() {
-        ("ask", why, asks)
-    } else {
-        ("change", "", done(s, v, device, of))
-    };
-    let mut a = answer(act, Some(s), v, why, place, &say);
-    a["of"] = json!(of);
-    a
-}
-
 /// "Speak Replies is now on." Where this device has no page that shows it, it says so: his only way to see it is to ask.
 fn done(s: &Value, v: &str, device: &str, of: &str) -> String {
     let now = if v.is_empty() { "empty".to_owned() } else { shown(s, v) };
@@ -672,28 +662,60 @@ fn done(s: &Value, v: &str, device: &str, of: &str) -> String {
     format!("{} is now {now}.{unseen}", called(s, of))
 }
 
+/// What a change belongs to and aims at, by id where there is one: two services of his can have the same name.
+struct Aim<'a> {
+    of: &'a str,
+    of_id: &'a str,
+    value_id: &'a str,
+}
+
+/// The answer once a change is worked out: done if nothing stands in its way or he said yes to this very question.
+fn settle(x: &Value, s: &Value, v: &str, now: Option<&str>, aim: &Aim, why: &str) -> Value {
+    let (device, place) = (text(x, "device"), where_of(s, text(x, "device")));
+    let asks = wish(s, v, now, aim.of);
+    let yes = &x["yes"];
+    let same = text(yes, "say") == asks && text(yes, "of_id") == aim.of_id && text(yes, "value_id") == aim.value_id;
+    let (act, why, say) = if yes.is_object() && !same {
+        let way = by_hand(s, device);
+        let say =
+            format!("That isn't what they said yes to any more: it would now be “{asks}”. Nothing was changed.{way}");
+        ("refuse", "moved", say)
+    } else if !yes.is_object() && !why.is_empty() {
+        ("ask", why, asks)
+    } else {
+        ("change", "", done(s, v, device, aim.of))
+    };
+    let mut a = answer(act, Some(s), v, why, place, &say);
+    a["of"] = json!(aim.of);
+    a["of_id"] = json!(aim.of_id);
+    a["value_id"] = json!(aim.value_id);
+    a
+}
+
 /// The service a setting belongs to now, or the refusal when it belongs to one and there is none.
-fn service<'a>(s: &Value, of: &'a Value, place: &str) -> Result<&'a str, Value> {
+fn service<'a>(s: &Value, of: &'a Value, device: &str) -> Result<&'a str, Value> {
     let of = of.as_str().unwrap_or("");
     if s["of"] == true && of.is_empty() {
-        let say = format!("{} belongs to a service, and none is in use now, so nothing was changed.", text(s, "name"));
-        return Err(answer("refuse", Some(s), "", "service", place, &say));
+        let (name, way) = (text(s, "name"), by_hand(s, device));
+        let say = format!("{name} belongs to a service, and none is in use now, so nothing was changed.{way}");
+        return Err(answer("refuse", Some(s), "", "service", where_of(s, device), &say));
     }
     Ok(of)
 }
 
 /// Decides one change the AI asked for.
 ///
-/// `x`: `{device, setting, value, current, choices, of, said, hand, sure, yes_to}`. `said` is his latest message, `hand`
-/// whether his own hand wrote it (or he said it), `sure` whether it was typed or heard with a good score, `of` the
-/// service it belongs to now, and `yes_to` the exact question he has said yes to. Missing facts count against the change.
+/// `x`: `{device, setting, value, current, choices, of, said, hand, sure, yes}`, and by id, where there is one,
+/// `{choice_ids, current_id, of_id}`. `said` is his latest message, `hand` whether his own hand wrote it (or he said it),
+/// `sure` whether it was typed or heard with a good score, `of` the service it belongs to now, and `yes` the earlier
+/// answer whose question he has said yes to. Missing facts count against the change.
 ///
 /// Answers `{do, id, value, why, where, say}`, `do` being `change`, `ask`, `same`, `bad` or `refuse`; `change` and `ask`
-/// also carry `of`.
+/// also carry `of`, `of_id` and `value_id`.
 pub fn decide(x: &Value) -> Value {
     let device = text(x, "device");
     let Some(s) = resolve(text(x, "setting")) else {
-        let say = "There's no setting called that, so nothing was changed.";
+        let say = "There's no setting called that, so nothing was changed. All of them are in Me.";
         return answer("refuse", None, "", "unknown", "", say);
     };
     if let Some(no) = barred(s, device) {
@@ -702,15 +724,18 @@ pub fn decide(x: &Value) -> Value {
     let place = where_of(s, device);
     let choices: Vec<String> = strs(&x["choices"]).map(str::to_owned).collect();
     let Some(v) = normal(s, text(x, "value"), &choices) else {
-        let say = format!("{} can be: {}.", text(s, "name"), allowed(s, &choices));
+        let say = format!("{} can be: {}.{}", text(s, "name"), allowed(s, &choices), by_hand(s, device));
         return answer("bad", Some(s), "", "value", place, &say);
     };
-    let of = match service(s, &x["of"], place) {
+    let of = match service(s, &x["of"], device) {
         Ok(of) => of,
         Err(no) => return no,
     };
+    let at = choices.iter().position(|c| *c == v);
+    let value_id = at.and_then(|i| x["choice_ids"][i].as_str()).unwrap_or("");
+    let aim = Aim { of, of_id: text(x, "of_id"), value_id };
     let now = x["current"].as_str();
-    if now == Some(v.as_str()) {
+    if same_value(now, &v, text(x, "current_id"), value_id) {
         let say = format!("{} is already {}.", called(s, of), shown(s, &v));
         return answer("same", Some(s), &v, "", place, &say);
     }
@@ -725,49 +750,79 @@ pub fn decide(x: &Value) -> Value {
     } else {
         "words"
     };
-    settle(x, s, &v, now, of, why)
+    settle(x, s, &v, now, &aim, why)
+}
+
+/// Whether two values are the same one: by id when both have one, else by what they read.
+fn same_value(a: Option<&str>, b: &str, a_id: &str, b_id: &str) -> bool {
+    if a_id.is_empty() || b_id.is_empty() { a == Some(b) } else { a_id == b_id }
+}
+
+/// What to say when none of Atlas's changes is the one he wants back.
+fn nothing(named: Option<&'static Value>, history: &[Value], device: &str) -> Value {
+    let last = history.first().and_then(|e| resolve(text(e, "id")).filter(|s| text(s, "id") == text(e, "id")));
+    let last = last.filter(|s| barred(s, device).is_none());
+    if let (Some(s), Some(l)) = (named, last) {
+        let (name, l, way) = (text(s, "name"), text(l, "name"), by_hand(s, device));
+        let say = format!(
+            "I haven't changed {name}, so there's nothing to put back there. My last change was {l}: “put {l} back” undoes that.{way}"
+        );
+        return answer("refuse", Some(s), "", "nothing", where_of(s, device), &say);
+    }
+    let say = "There's no change of mine to put back. They can change anything by hand in Me.";
+    answer("refuse", None, "", "nothing", "", say)
 }
 
 /// Decides "put it back".
 ///
-/// `x`: `{device, history, now, of, said, hand, sure, yes_to}`. `history` is Atlas's own changes, newest first:
-/// `{id, from, to, of}`. `now` maps ids to their values, `of` to the services they belong to. Which change: the newest,
-/// or, when his own words name settings, the newest of those. The AI has no say in it. A value that needs his yes needs
-/// it here too, and so does one that was changed again since.
+/// `x`: `{device, history, now, of, said, hand, sure, yes}`, and by id `{choices, choice_ids, now_id, of_id}`. `history` is
+/// Atlas's own changes, newest first: `{id, from, to, of, from_id, to_id, of_id}`. The rest maps the settings' ids to their
+/// values, choices and services now. Which change: the newest, or, when his own words name settings, the newest of those.
+/// The AI has no say in it. A value that needs his yes needs it here too, and so does one that was changed again since.
 pub fn undo(x: &Value) -> Value {
     let device = text(x, "device");
     let history = x["history"].as_array().map_or(&[][..], Vec::as_slice);
     let own = own_words(text(x, "said"));
-    let named: Vec<&str> = ranked(&own, "")
-        .into_iter()
-        .filter(|(_, s)| matches!(text(s, "who"), "free" | "ask"))
-        .map(|(_, s)| text(s, "id"))
-        .collect();
-    let entry = history.iter().find(|e| named.is_empty() || named.contains(&text(e, "id")));
+    let named: Vec<&'static Value> =
+        ranked(&own, "").into_iter().map(|(_, s)| s).filter(|s| matches!(text(s, "who"), "free" | "ask")).collect();
+    let entry = history.iter().find(|e| named.is_empty() || named.iter().any(|s| text(s, "id") == text(e, "id")));
     let found = entry.and_then(|e| resolve(text(e, "id")).filter(|s| text(s, "id") == text(e, "id")).map(|s| (e, s)));
     let Some((e, s)) = found else {
-        return answer("refuse", None, "", "nothing", "", "There's no change of mine to put back.");
+        return nothing(named.first().copied(), history, device);
     };
     if let Some(no) = barred(s, device) {
         return no;
     }
-    let place = where_of(s, device);
-    let v = text(e, "from");
+    let (id, name, place, way) = (text(s, "id"), text(s, "name"), where_of(s, device), by_hand(s, device));
+    let mut v = text(e, "from");
     if matches!(text(s, "kind"), "flag" | "choice" | "language") && normal(s, v, &[]).as_deref() != Some(v) {
-        return answer("refuse", None, "", "nothing", "", "There's no change of mine to put back.");
+        return nothing(None, history, device);
     }
-    let of = match service(s, &x["of"][text(s, "id")], place) {
+    let from_id = text(e, "from_id");
+    if !from_id.is_empty() {
+        // the one he had, whatever it is called now
+        let at = strs(&x["choice_ids"][id]).position(|c| c == from_id);
+        let Some(label) = at.and_then(|i| x["choices"][id][i].as_str()) else {
+            let say = format!("{v} isn't there to go back to any more, so {name} wasn't changed.{way}");
+            return answer("refuse", Some(s), "", "gone", place, &say);
+        };
+        v = label;
+    }
+    let of = match service(s, &x["of"][id], device) {
         Ok(of) => of,
         Err(no) => return no,
     };
-    if s["of"] == true && text(e, "of") != of {
-        let (name, was) = (text(s, "name"), text(e, "of"));
+    let of_id = text(&x["of_id"], id);
+    if s["of"] == true && (text(e, "of_id") != of_id || (of_id.is_empty() && text(e, "of") != of)) {
+        let was = text(e, "of");
         let was = if was.is_empty() { "another service" } else { was };
-        let say = format!("I changed {name} for {was}, and {of} is in use now, so there's nothing to put back there.");
+        let say =
+            format!("I changed {name} for {was}, and {of} is in use now, so there's nothing to put back there.{way}");
         return answer("refuse", Some(s), "", "service", place, &say);
     }
-    let now = x["now"][text(s, "id")].as_str();
-    if now == Some(v) {
+    let now = x["now"][id].as_str();
+    let now_id = text(&x["now_id"], id);
+    if same_value(now, v, now_id, from_id) {
         return answer("same", Some(s), v, "", place, &format!("{} is already back as it was.", called(s, of)));
     }
     let why = if needs_yes(s, v) {
@@ -778,12 +833,46 @@ pub fn undo(x: &Value) -> Value {
         "unsure"
     } else if !undo_asked(s, &own) {
         "words"
-    } else if now != Some(text(e, "to")) {
+    } else if !same_value(now, text(e, "to"), now_id, text(e, "to_id")) {
         "moved"
     } else {
         ""
     };
-    settle(x, s, v, now, of, why)
+    settle(x, s, v, now, &Aim { of, of_id, value_id: from_id }, why)
+}
+
+/// RED: what was shown before.
+pub fn address(base: &str) -> String {
+    let t = base.split_once("://").map_or(base, |(_, r)| r);
+    let t = t.split_once('@').map_or(t, |(_, r)| r);
+    t.split(['?', '#']).next().unwrap_or("").to_owned()
+}
+
+/// What a tool answers when it did nothing, after his yes: then no "Did …" stands under the reply.
+const NOT_DONE: &[&str] = &[
+    "Error",
+    "Nothing was",
+    "Nothing is",
+    "No email account",
+    "The page changed",
+    "The draft changed",
+    "The user said no",
+    "The user clicked Undo",
+    "That's a password field",
+    "There's no ",
+    "This mailbox has no",
+    "That message isn't",
+    "Atlas still isn't allowed",
+    "This needs the user's OK",
+    "Needs the user's OK",
+    "Couldn't",
+    "I couldn't",
+];
+
+/// Whether a tool's answer says that nothing was done.
+pub fn not_done(out: &str) -> bool {
+    let out = out.trim_start_matches([' ', '\t', '\r', '\n']);
+    NOT_DONE.iter().any(|w| out.starts_with(w))
 }
 
 /// The settings with their values now, for the AI. `x`: `{device, now, choices, words}`; `now` maps ids to values,

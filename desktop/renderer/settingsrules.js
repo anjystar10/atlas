@@ -207,6 +207,8 @@ function undoAsked(s, own) {
 const whereOf = (s, device) => s.where[device] ?? s.where[device === 'pc' ? 'phone' : 'pc'] ?? '';
 const shown = (s, v) => (s.kind === 'list' ? v.replace(/\n/g, ', ') : v);
 const answer = (act, s, value, why, where, say) => ({ do: act, id: s ? s.id : '', value, why, where, say });
+/** Where he can do it himself, as a last sentence; nothing when there is no such page. */
+const byHand = (s, device) => { const where = whereOf(s, device); return ['', 'by asking Atlas', 'nowhere yet'].includes(where) ? '' : ` By hand: ${where}.`; };
 function refuse(s, why, device) {
   const where = whereOf(s, device);
   const say = why === 'elsewhere' ? (device === 'pc' ? `${s.name} is on your phone, not this PC: ${where} there.` : `${s.name} is on your PC, not this phone: ${where} there.`)
@@ -229,53 +231,75 @@ function wish(s, v, now, of) {
 // where this device has no page that shows it, it says so: his only way to see it is to ask
 const done = (s, v, device, of) => `${called(s, of)} is now ${v === '' ? 'empty' : shown(s, v)}.${whereOf(s, device) === 'by asking Atlas' ? ' No page here shows it, so ask me to see or change it.' : ''}`;
 
-/** The answer once a change is worked out: done if nothing stands in its way or he said yes to these very words. */
-function settle(x, s, v, now, of, why) {
-  const device = str(x.device), asks = wish(s, v, now, of), yes = str(x.yes_to);
-  const [act, reason, say] = yes && yes !== asks ? ['refuse', 'moved', `That isn't what they said yes to any more: it would now be “${asks}”. Nothing was changed.`]
-    : !yes && why ? ['ask', why, asks] : ['change', '', done(s, v, device, of)];
-  return { ...answer(act, s, v, reason, whereOf(s, device), say), of };
+/** The answer once a change is worked out: done if nothing stands in its way or he said yes to this very question. aim: what it belongs to and aims at, by id where there is one (two services of his can have the same name). */
+function settle(x, s, v, now, aim, why) {
+  const device = str(x.device), asks = wish(s, v, now, aim.of), yes = x.yes && typeof x.yes === 'object' && !Array.isArray(x.yes) ? x.yes : null;
+  const same = !!yes && str(yes.say) === asks && str(yes.of_id) === aim.of_id && str(yes.value_id) === aim.value_id;
+  const [act, reason, say] = yes && !same ? ['refuse', 'moved', `That isn't what they said yes to any more: it would now be “${asks}”. Nothing was changed.${byHand(s, device)}`]
+    : !yes && why ? ['ask', why, asks] : ['change', '', done(s, v, device, aim.of)];
+  return { ...answer(act, s, v, reason, whereOf(s, device), say), ...aim };
 }
 /** The refusal when a setting belongs to a service and none is in use, or null. */
-const noService = (s, of, where) => (s.of === true && !of ? answer('refuse', s, '', 'service', where, `${s.name} belongs to a service, and none is in use now, so nothing was changed.`) : null);
+const noService = (s, of, device) => (s.of === true && !of ? answer('refuse', s, '', 'service', whereOf(s, device), `${s.name} belongs to a service, and none is in use now, so nothing was changed.${byHand(s, device)}`) : null);
+/** Whether two values are the same one: by id when both have one, else by what they read. */
+const sameValue = (a, b, aId, bId) => (aId && bId ? aId === bId : a === b);
 
 /**
- * Decides one change the AI asked for. x: { device, setting, value, current, choices, of, said, hand, sure, yes_to }.
- * said: his latest message; hand: his own hand wrote it, or he said it; sure: it was typed, or heard with a good score;
- * of: the service it belongs to now; yes_to: the exact question he said yes to. What's missing counts against it.
- * → { do: change|ask|same|bad|refuse, id, value, why, where, say }, and `of` with change and ask
+ * Decides one change the AI asked for. x: { device, setting, value, current, choices, of, said, hand, sure, yes }, and by
+ * id, where there is one, { choice_ids, current_id, of_id }. said: his latest message; hand: his own hand wrote it, or he
+ * said it; sure: it was typed, or heard with a good score; of: the service it belongs to now; yes: the earlier answer
+ * whose question he said yes to. What's missing counts against it.
+ * → { do: change|ask|same|bad|refuse, id, value, why, where, say }, and of, of_id and value_id with change and ask
  */
 export function decide(x) {
   const device = str(x.device), s = resolve(x.setting);
-  if (!s) return answer('refuse', null, '', 'unknown', '', "There's no setting called that, so nothing was changed.");
+  if (!s) return answer('refuse', null, '', 'unknown', '', "There's no setting called that, so nothing was changed. All of them are in Me.");
   const no = barred(s, device); if (no) return no;
   const where = whereOf(s, device), choices = strs(x.choices), v = normal(s, str(x.value), choices), of = str(x.of);
-  if (v === null) return answer('bad', s, '', 'value', where, `${s.name} can be: ${allowed(s, choices)}.`);
-  const none = noService(s, of, where); if (none) return none;
-  const now = typeof x.current === 'string' ? x.current : null;
-  if (now === v) return answer('same', s, v, '', where, `${called(s, of)} is already ${shown(s, v)}.`);
-  return settle(x, s, v, now, of, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : askedFor(s, v, ownWords(x.said), x) ? '' : 'words');
+  if (v === null) return answer('bad', s, '', 'value', where, `${s.name} can be: ${allowed(s, choices)}.${byHand(s, device)}`);
+  const none = noService(s, of, device); if (none) return none;
+  const now = typeof x.current === 'string' ? x.current : null, value_id = str((x.choice_ids || [])[choices.indexOf(v)]);
+  if (sameValue(now, v, str(x.current_id), value_id)) return answer('same', s, v, '', where, `${called(s, of)} is already ${shown(s, v)}.`);
+  return settle(x, s, v, now, { of, of_id: str(x.of_id), value_id }, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : askedFor(s, v, ownWords(x.said), x) ? '' : 'words');
 }
 
+/** What to say when none of Atlas's changes is the one he wants back. */
+function nothing(s, history, device) {
+  const l = byId(str((history[0] || {}).id));
+  if (s && l && !barred(l, device)) return answer('refuse', s, '', 'nothing', whereOf(s, device), `I haven't changed ${s.name}, so there's nothing to put back there. My last change was ${l.name}: “put ${l.name} back” undoes that.${byHand(s, device)}`);
+  return answer('refuse', null, '', 'nothing', '', "There's no change of mine to put back. They can change anything by hand in Me.");
+}
 /**
- * Decides "put it back". x: { device, history: [{ id, from, to, of }] newest first, now: { id: value }, of: { id: service }, said, hand, sure, yes_to }.
- * Which change: the newest, or, when his own words name settings, the newest of those. The AI has no say in it. A value
- * that needs his yes needs it here too, and so does one that was changed again since.
+ * Decides "put it back". x: { device, history, now, of, said, hand, sure, yes }, and by id { choices, choice_ids, now_id, of_id }.
+ * history: Atlas's own changes, newest first, { id, from, to, of, from_id, to_id, of_id }; the rest maps the settings' ids to
+ * their values, choices and services now. Which change: the newest, or, when his own words name settings, the newest of
+ * those. The AI has no say in it. A value that needs his yes needs it here too, and so does one that was changed again since.
  */
 export function undo(x) {
   const device = str(x.device), history = Array.isArray(x.history) ? x.history : [], own = ownWords(x.said), said = new Set(tokens(own));
-  const named = ALL.filter((s) => may(s) && score(s, said) > 0).map((s) => s.id);
-  const e = history.find((c) => !named.length || named.includes(c && c.id)), s = e ? byId(e.id) : null, nothing = () => answer('refuse', null, '', 'nothing', '', "There's no change of mine to put back.");
-  if (!s) return nothing();
+  const named = ALL.map((s) => [may(s) ? score(s, said) : 0, s]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).map(([, s]) => s);
+  const e = history.find((c) => !named.length || named.some((s) => s.id === (c || {}).id)), s = e ? byId(e.id) : null;
+  if (!s) return nothing(named[0], history, device);
   const no = barred(s, device); if (no) return no;
-  const where = whereOf(s, device), v = str(e.from), of = str((x.of || {})[s.id]);
-  if (['flag', 'choice', 'language'].includes(s.kind) && normal(s, v, []) !== v) return nothing();
-  const none = noService(s, of, where); if (none) return none;
-  if (s.of === true && str(e.of) !== of) return answer('refuse', s, '', 'service', where, `I changed ${s.name} for ${str(e.of) || 'another service'}, and ${of} is in use now, so there's nothing to put back there.`);
-  const had = (x.now || {})[s.id], now = typeof had === 'string' ? had : null;
-  if (now === v) return answer('same', s, v, '', where, `${called(s, of)} is already back as it was.`);
-  return settle(x, s, v, now, of, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : !undoAsked(s, own) ? 'words' : now !== str(e.to) ? 'moved' : '');
+  const where = whereOf(s, device), way = byHand(s, device), at = (k) => (x[k] || {})[s.id];
+  let v = str(e.from); const from_id = str(e.from_id);
+  if (['flag', 'choice', 'language'].includes(s.kind) && normal(s, v, []) !== v) return nothing(null, history, device);
+  if (from_id) {   // the one he had, whatever it is called now
+    const i = strs(at('choice_ids')).indexOf(from_id), label = i < 0 ? null : (at('choices') || [])[i];
+    if (typeof label !== 'string') return answer('refuse', s, '', 'gone', where, `${v} isn't there to go back to any more, so ${s.name} wasn't changed.${way}`);
+    v = label;
+  }
+  const of = str(at('of')), of_id = str(at('of_id')), none = noService(s, of, device); if (none) return none;
+  if (s.of === true && (str(e.of_id) !== of_id || (!of_id && str(e.of) !== of))) return answer('refuse', s, '', 'service', where, `I changed ${s.name} for ${str(e.of) || 'another service'}, and ${of} is in use now, so there's nothing to put back there.${way}`);
+  const had = at('now'), now = typeof had === 'string' ? had : null, now_id = str(at('now_id'));
+  if (sameValue(now, v, now_id, from_id)) return answer('same', s, v, '', where, `${called(s, of)} is already back as it was.`);
+  return settle(x, s, v, now, { of, of_id, value_id: from_id }, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : !undoAsked(s, own) ? 'words' : !sameValue(now, str(e.to), now_id, str(e.to_id)) ? 'moved' : '');
 }
+
+/** What a tool answers when it did nothing, after his yes: then no "Did …" stands under the reply. */
+const NOT_DONE = ["Error", "Nothing was", "Nothing is", "No email account", "The page changed", "The draft changed", "The user said no", "The user clicked Undo", "That's a password field", "There's no ", "This mailbox has no", "That message isn't", "Atlas still isn't allowed", "This needs the user's OK", "Needs the user's OK", "Couldn't", "I couldn't"];
+/** Whether a tool's answer says that nothing was done. */
+export const notDone = (out) => { const t = trimAll(str(out)); return NOT_DONE.some((w) => t.startsWith(w)); };
 
 /** The settings with their values now, for the AI. x: { device, now, choices: { id: [names] }, words }. */
 export function describe(x) {
