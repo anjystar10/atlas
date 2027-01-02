@@ -6113,3 +6113,52 @@ Pass at `ec974317`, all of `4df019cc..ec974317` read. Code and CI, and four smal
 
 Open at `ec974317`: 8 (NG-R1 to NG-R4 medium; NG-R5 to NG-R8 low). No REVIEWED line while a medium is open and CI isn't finished.
 Verdict: **ship after NG-R1 to NG-R4.** It is safe to have as it is: it can't harm his apps, and it stops what it covers. But it doesn't yet do what it says: two of its refusals are silent, sync's own test isn't behind it, and the smoke test still goes for the real cloud.
+
+### Second pass, at `1048f7b3` (2027-01-02)
+
+Read: all of the guard's part of `ec974317..1048f7b3`. What came in from `atlas-one` (the settings tool, the PC rules) was reviewed on its own branches; here I only looked at where it touches the guard. By reading and CI; nothing was run here.
+
+**CI, looked up by me at 09:23 UTC**
+- **On `1048f7b3` nothing has run yet.** Waiting: Files on device 53277732933, Compile check 53277732948, Rust core 53277732946, Real hand on device 53277732912, Voice engines 53277732932.
+- **Green at `291dc576`,** which has the same PC code, Rust code and workflows (since then only `offline.sh` and one phone test changed): Real hand 53270972295, Rust rules on the PC 53270972283, Erase on device 53270972388, Voice engines 53270972244, and the PC half of Compile check 53270972250.
+- **Red at `291dc576`, explained.** Compile check, phone half: Gradle stopped after 5 seconds without a network, as `sudo` had dropped its settings; `32ff5438` answers it. Files on device: the conversation checks failed after the new settings check had left questions waiting; `8abd3a65` answers it. Both explanations fit the code, neither fix has been seen green.
+- **Rust core still has no finished run on any commit of this branch.**
+
+| Finding | Now | Why |
+|---|---|---|
+| NG-R1 | **Closed** | Chromium goes to a door that writes down who was asked for. In CI eight ways (page, session, a page's own request, plain HTTP, a number) were refused and noted |
+| NG-R2 | **Closed by reading,** green still to come | Rust hands its list over, and the question is the last one in Files on device |
+| NG-R3 | **Closed** | Every Node and Electron step loads the guard, threads too, and a test reads `package.json` and the workflows. Green |
+| NG-R4 | **Closed** | The link step is gone, and Atlas is cut off for the whole of smoke and deep. What that costs: NG-R9 |
+| NG-R5 | **Closed for the jobs named** | Cut off at the machine; what is left is below |
+| NG-R6 | **Closed** | No variable alone takes the network from his installed app or opens his data without it. What the new way brings: NG-R10 |
+| NG-R7 | **Closed by reading** | The tests ask for the guard's own list, no longer for a failure. The PC's are green, Rust's own wait for Rust core |
+| NG-R8 | **Closed** | The list and the last step are in all five |
+
+**The cuts at the machine**
+- **Linux, `offline.sh`:** sound. The tests get a network of their own with nothing in it but this machine, it tries to get out first, and stops if it can. On a real PC it would change nothing outside itself. Seen to cut off at `291dc576`; the tests inside it haven't been seen to finish.
+- **Windows, `offline.ps1`:** it tries with Node and stops if Node gets through. CI: "this machine: through, the internet: EACCES". For the other programs only the rule is made, not tried. `git` is a small starter for another file, which isn't shut out.
+- **Emulator:** without a package name it ends well only if Android says there is no network; with one, only if the firewall rule on Atlas's user id is read back. That rule stays when a test turns airplane mode off.
+
+**`tools/smoke.sh` and `tools/deep` with `main`'s `f0851189`:** I tried the merge without keeping it. `crawl.py` joins by itself and keeps "link a new device" among the words to avoid. `smoke.sh` conflicts in one comment only, where both sides took the same step out: keep either. The line that cuts Atlas off stays. The stand-in AI is on the phone's own address and stays within reach, and the secret canary works the same: it wants no network, and its tidying up turns airplane mode off but leaves the rule.
+
+**`desktop.yml`:** the guard's step comes before publishing, so it can stop a release, and only if a real address other than GitHub's was asked for. That is right: nothing half-done is published. The same packed app left the list empty in Real hand. It comes before the "answers from Rust" check, so what those two starts ask for isn't looked at: move it after them, still before publishing.
+
+**Left open by the builder: acceptable for now.** `rust.yml`'s Windows tests and `desktop.yml` have the guard in the code. `atlas-win`'s updater is known to neither layer, but its tests use this machine only, and that app handles nothing real yet. Close it before `atlas-win` syncs or asks a real service.
+
+### NG-R9 (medium): without a network the smoke test no longer tries "Hey Atlas", and still passes
+- `tools/smoke.sh`, "hey atlas model download". The step switches it on and waits for its model from the internet. Today's run on `main` (53260390839) says "hey atlas model ready", and the speech engine was really loaded in the published app. Cut off, the model can't come: it waits about five minutes, says "NOT ready", the engine is never loaded, and the result is still "NO CRASHES". A release whose wake word crashes the app would get through.
+- Fix: the workflow fetches the model before the cut, checks it against `HotwordFiles.MODEL_SHA256` and puts it where Atlas looks, with its mark; and "NOT ready" makes the run fail. Status: open.
+
+### NG-R10 (low): refused, the installed app says nothing to him, and "Test mode" is easy to miss
+- `desktop/netguard.js`, `install`. If `ATLAS_DATA` is set to anything but a marked folder, Atlas ends with a line nobody sees. Nothing of his is touched or hidden for good, but he would click Atlas and nothing would happen, reminders included, until somebody finds the variable. Only a program running as him, or a left-over from testing, can set it.
+- `renderer/app.js:1283`: small, pale red letters at the bottom left; on the light theme hardly readable, and the orb's window has none. A marked folder opens an empty or made-up Atlas, never his, so this line is all that tells the two apart.
+- Fix: a Windows message that says what to remove ("Atlas was started with ATLAS_DATA set. Your data is safe."), and a solid bar across the top in the theme's own warning colours. Status: open.
+
+### NG-R11 (low): two of the scripts trust where they run
+- `tools/ci/offline-emulator.sh` doesn't ask whether it talks to an emulator; only Hand and Erase do before they call it. With his phone plugged in, it would turn on airplane mode and turn off Wi-Fi and data, and leave them so. `smoke.sh` and `deep.sh` don't ask either (older than this branch), and they replace Atlas's data.
+- `tools/ci/offline.ps1` goes by one variable. On his PC it would also need administrator rights, but then the rules would stay and cut off Node, Python and his installed Atlas.
+- Fix: the emulator question at the top of all three; in `offline.ps1` also `RUNNER_ENVIRONMENT` is `github-hosted`. Status: open.
+
+Open at `1048f7b3`: 3 (NG-R9 medium; NG-R10 and NG-R11 low). No REVIEWED line: a medium is open, and CI hasn't run on this commit.
+Verdict: **ship after NG-R9,** all five waiting workflows green, and one smoke run in this form before it gates a release (started by hand on the branch it takes the APK already built and publishes only its results).
