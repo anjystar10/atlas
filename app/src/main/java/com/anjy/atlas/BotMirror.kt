@@ -25,19 +25,24 @@ object BotMirror {
         .put("createdAt", j.createdAt).put("updatedAt", j.updatedAt)
 
     /** The other devices' jobs, newest first. */
-    fun others(ctx: Context): List<JSONObject> = synchronized(lock) { read(ctx).optJSONObject("others")?.let { o -> o.keys().asSequence().mapNotNull { o.optJSONObject(it) }.toList() } ?: emptyList() }
+    fun others(ctx: Context): List<JSONObject> = synchronized(lock) { read(ctx)?.optJSONObject("others")?.let { o -> o.keys().asSequence().mapNotNull { o.optJSONObject(it) }.toList() } ?: emptyList() }
         .sortedByDescending { it.optLong("createdAt") }
 
     /** {others: jobs from the other device, mine: this device's jobs as last sent (used while the journal isn't loaded)}. */
-    private fun read(ctx: Context) = try { JSONObject(KeyEcho.cleanSaved(ctx, file(ctx).readText())).also { if (!it.has("others")) it.put("others", JSONObject()) } } catch (_: Exception) { JSONObject().put("others", JSONObject()).put("mine", JSONObject()) }
+    private fun read(ctx: Context): JSONObject? {
+        val empty = JSONObject().put("others", JSONObject()).put("mine", JSONObject())
+        val text = try { file(ctx).readText() } catch (_: Exception) { return if (ctx.filesDir.list()?.contains(file(ctx).name) == false) empty else null }   // null: it's there and can't be read now
+        return try { JSONObject(KeyEcho.cleanSaved(ctx, text)).also { if (!it.has("others")) it.put("others", JSONObject()) } }
+        catch (_: org.json.JSONException) { Sync.forgetProgress(ctx); write(ctx, empty); empty }   // damaged: these are only views of jobs, and what's missing wasn't deleted
+    }
     private fun write(ctx: Context, o: JSONObject) { val f = file(ctx); val tmp = File(f.path + ".tmp"); tmp.writeText(o.toString()); if (!tmp.renameTo(f)) { f.writeText(o.toString()); tmp.delete() } }
 
-    private fun list(ctx: Context): Map<String, JSONObject> {
+    private fun list(ctx: Context): Map<String, JSONObject>? {
         val me = Store.read(ctx) { it.deviceId }
         val out = LinkedHashMap<String, JSONObject>()
         val jobs = Bots.jobsForSync()
         synchronized(lock) {
-            val o = read(ctx)
+            val o = read(ctx) ?: return null
             if (jobs != null) {
                 val mine = JSONObject()
                 jobs.filter { it.device.isEmpty() || it.device == me }.forEach { j -> view(j, me).also { out[j.id] = it; mine.put(j.id, it) } }
@@ -55,7 +60,7 @@ object BotMirror {
     private fun take(ctx: Context, id: String, rec: JSONObject?) {
         val me = Store.read(ctx) { it.deviceId }
         synchronized(lock) {
-            val o = read(ctx); val others = o.getJSONObject("others")
+            val o = read(ctx) ?: throw java.io.IOException("can't be read just now"); val others = o.getJSONObject("others")
             if (rec == null) others.remove(id) else if (rec.optString("device") != me) others.put(id, rec)
             write(ctx, o)
         }

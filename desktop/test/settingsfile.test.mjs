@@ -463,3 +463,11 @@ test('a reset keeps the deletions sync still had to send, also when the file is 
   files.reset('sync-state.json'); assert.equal(await files.read('sync-state.json'), '{}'); assert.deepEqual(kept, []); assert.equal(fs.readFileSync(f, 'utf8'), PLACE, 'not dropped before what it says is kept');
   held = false; files.mayWrite('sync-state.json'); assert.deepEqual(kept, [['sync-state.json', PLACE]]); assert.equal(fs.readFileSync(f, 'utf8'), '{}');
 });
+
+// What is missing after one of these was lost wasn't deleted: every file the page syncs records from is in main.js's list.
+// state.json isn't: a new one has a new device id, and sync starts over by that (freshStart).
+test('every file whose records sync starts sync over when it is lost', () => {
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  const list = /if \(\[([^\]]+)\]\.includes\(name\)\) pageFiles\.reset\('sync-state\.json'\)/.exec(main);
+  assert.ok(list); for (const f of ['botx.json', 'threads.json', 'chat.json', 'bots.json', 'bot-mirror.json']) assert.ok(list[1].includes(`'${f}'`), f);
+});

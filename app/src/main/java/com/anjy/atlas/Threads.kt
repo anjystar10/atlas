@@ -43,36 +43,64 @@ object Threads {
 
     private fun now() = System.currentTimeMillis()
     private fun file() = AtomicFile(File(app.filesDir, "threads.json"))
+    /** threads.json can't be read now: nothing is written, and nothing of it syncs, until it can be. */
+    @Volatile private var closed = false
+    /** The copy of a damaged file, until he has read about it. */
+    @Volatile private var aside: String? = null
+
+    /**
+     * Reads threads.json into memory, by the rule of the other files (SettingsFile.kt). In [lock]. Until 0.12.7 a file that was damaged
+     * or couldn't be read was "no conversations": it was written over at once, and the next sync deleted them on the PC too. Now a
+     * damaged one is kept aside and sync starts over, which brings back what the PC has; an unread one is left alone and tried again.
+     */
+    private fun take() {
+        val f = SettingsFile(FilesDisk(app.filesDir), "threads.json", { require(it.opt("threads") is org.json.JSONArray) { "threads" } }); val r = f.read()
+        closed = r.problem == SettingsFile.Problem.UNREAD
+        if (r.problem == SettingsFile.Problem.DAMAGED) try { aside = f.keepAside(); Sync.forgetProgress(app) } catch (e: Exception) { closed = true }   // no copy, no write
+        if (r.problem != null) Log.w(TAG, "threads.json: ${r.problem} (${r.why}); kept")
+        val d = r.value?.let { JSONObject(KeyEcho.cleanSaved(app, it.toString())) } ?: return
+        d.optJSONArray("threads")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
+            val t = ThreadRules.cleanThread(o); join(t)
+            o.optJSONObject("links")?.let { l -> val m = links.getOrPut(t.id) { HashMap() }; l.keys().forEach { k -> l.optJSONObject(k)?.let { x ->
+                if (k !in m) m[k] = Link(x.optString("bot"), x.optString("q").ifEmpty { null }, x.optString("a").ifEmpty { null }, x.optBoolean("done")) } } }
+        } }
+        d.optJSONObject("local")?.let { l -> since = l.optLong("since"); aside = l.optString("aside").ifEmpty { null }; l.optJSONObject("seen")?.let { s -> s.keys().forEach { k -> seen[k] = maxOf(seen[k] ?: 0L, s.optLong(k)) } } }
+    }
+    /** Tries the file again when it couldn't be read before; what was said meanwhile is put together with it. True: it's here. */
+    private fun recovered(): Boolean {
+        if (!closed) return true
+        synchronized(lock) { if (closed) take() }
+        if (!closed) { persist(); emit() }
+        return !closed
+    }
+    /** What he is told about the file itself, or null. */
+    fun notice(): String? = if (!recovered()) "Atlas couldn't read your conversations with your bots just now. They're kept as they are and tried again; until then new messages there aren't saved."
+        else aside?.let { "Your file of conversations with your bots was damaged. It's kept aside ($it), and Atlas started a new one. If your PC is linked, syncing brings back the conversations it has." }
+    fun isClosed() = closed
+    fun dismissNotice() { aside = null; persist() }
 
     /** Loads once (main thread) and starts following the bots. */
     fun init(ctx: Context) {
-        if (loaded) return
-        app = ctx.applicationContext
-        Bots.init(app)
-        synchronized(lock) {
-            try {
-                val f = file()
-                if (f.baseFile.exists()) {
-                    val d = JSONObject(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8)))
-                    d.optJSONArray("threads")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
-                        val t = ThreadRules.cleanThread(o); threads.add(t)
-                        o.optJSONObject("links")?.let { l -> val m = HashMap<String, Link>(); l.keys().forEach { k -> l.optJSONObject(k)?.let { x ->
-                            m[k] = Link(x.optString("bot"), x.optString("q").ifEmpty { null }, x.optString("a").ifEmpty { null }, x.optBoolean("done")) } }; links[t.id] = m }
-                    } }
-                    d.optJSONObject("local")?.let { l -> since = l.optLong("since"); l.optJSONObject("seen")?.let { s -> s.keys().forEach { k -> seen[k] = s.optLong(k) } } }
-                }
-            } catch (e: Exception) { Log.w(TAG, "threads.json unreadable", e) }
-            if (since == 0L) since = now()   // missions from before this version stay on their own pages
-        }
-        loaded = true
-        Sync.register("thread", Sync.Kind(list = { _ -> syncList() }, apply = { _, id, rec -> syncApply(id, rec) }, saved = { saved() }))
+        if (loaded) { recovered(); return }
+        Bots.init(ctx.applicationContext)
+        open(ctx)
         Bots.listen { watch() }
         BotExtras.listen { emit() }
-        persist(); watch()
+        watch()
+    }
+
+    /** The conversations, from the file, and syncing from here on. */
+    internal fun open(ctx: Context) {
+        app = ctx.applicationContext
+        synchronized(lock) { take(); if (since == 0L) since = now() }   // missions from before this version stay on their own pages
+        loaded = true
+        Sync.register("thread", Sync.Kind(list = { _ -> syncList() }, apply = { _, id, rec -> syncApply(id, rec) }, saved = { saved() }))
+        if (!closed) persist()
     }
 
     private fun persist() {
         if (!::app.isInitialized) return
+        if (closed) { recovered(); return }   // it couldn't be read: never written over (and saved by [recovered] once it's here)
         val (taken, text) = synchronized(lock) {
             val arr = org.json.JSONArray()
             for (t in threads) {
@@ -81,7 +109,7 @@ object Threads {
                 arr.put(o.put("links", l))
             }
             val s = JSONObject(); seen.forEach { (k, v) -> s.put(k, v) }
-            then.take() to JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s)).toString()
+            then.take() to JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s).put("aside", aside)).toString()
         }
         val done = synchronized(this) {
             try {
@@ -292,30 +320,29 @@ object Threads {
     // ---------------------------------------------------------------- sync (kind "thread", last 200 messages)
 
     private fun syncList(): Map<String, JSONObject>? {
-        if (!loaded) return null
+        if (!loaded || !recovered()) return null
         return synchronized(lock) { threads.associate { t -> t.id to t.json().also { o ->
             val a = o.optJSONArray("messages"); if (a != null && a.length() > 200) { val keep = org.json.JSONArray(); for (i in a.length() - 200 until a.length()) keep.put(a.opt(i)); o.put("messages", keep) }
         } } }
     }
 
     private fun syncApply(id: String, rec: JSONObject?) {
+        check(recovered()) { "the conversations can't be read just now" }   // kept by sync, and tried again
         synchronized(lock) {
-            val i = threads.indexOfFirst { it.id == id }
-            if (rec == null) { if (i >= 0) { threads.removeAt(i); links.remove(id) } }
-            else {
-                val incoming = ThreadRules.cleanThread(rec)
-                if (i < 0) threads.add(incoming)
-                else {
-                    val mine = threads[i]
-                    // messages from both devices, by id, in time order, so nothing said on either is lost
-                    val byId = LinkedHashMap<String, ThreadRules.Msg>()
-                    (mine.messages + incoming.messages).forEach { m -> byId[m.id] = byId[m.id]?.let { old -> if (old.mission != null && m.mission == null) m.copy(mission = old.mission) else m } ?: m }
-                    val merged = byId.values.sortedBy { it.at }.takeLast(ThreadRules.MAX_MESSAGES).toMutableList()
-                    val base = if (incoming.updatedAt >= mine.updatedAt) incoming else mine
-                    threads[i] = ThreadRules.Thread(base.id, base.kind, base.title, base.participants, merged, maxOf(mine.updatedAt, incoming.updatedAt), base.extra)
-                }
-            }
+            if (rec == null) { threads.removeAll { it.id == id }; links.remove(id) } else join(ThreadRules.cleanThread(rec))
         }
         persist(); emit()
+    }
+    /** Puts [incoming] together with the one here. In [lock]. */
+    private fun join(incoming: ThreadRules.Thread) {
+        val i = threads.indexOfFirst { it.id == incoming.id }
+        if (i < 0) { threads.add(incoming); return }
+        val mine = threads[i]
+        // messages from both, by id, in time order, so nothing said on either is lost
+        val byId = LinkedHashMap<String, ThreadRules.Msg>()
+        (mine.messages + incoming.messages).forEach { m -> byId[m.id] = byId[m.id]?.let { old -> if (old.mission != null && m.mission == null) m.copy(mission = old.mission) else m } ?: m }
+        val merged = byId.values.sortedBy { it.at }.takeLast(ThreadRules.MAX_MESSAGES).toMutableList()
+        val base = if (incoming.updatedAt >= mine.updatedAt) incoming else mine
+        threads[i] = ThreadRules.Thread(base.id, base.kind, base.title, base.participants, merged, maxOf(mine.updatedAt, incoming.updatedAt), base.extra)
     }
 }
