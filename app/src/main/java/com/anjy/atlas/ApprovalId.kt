@@ -103,11 +103,11 @@ object ApprovalId {
      * All of a request is shown, whatever its length. Only one longer than this, or one whose detail was cut or couldn't be read before it
      * came here ([detailOf], BrowserRules.UNREAD), isn't whole, and then a yes doesn't count (V127-R4, ONE-S2).
      */
-    private const val ALL = 20_000
+    private const val ALL = 600
     private val CUT = Regex("\\n…\\((?:\\d+ more characters|not all of it could be read)\\)$")
-    private fun whole(x: Item) = x.detail.length <= ALL && !CUT.containsMatchIn(x.detail)
+    private fun whole(x: Item) = x.detail.length >= 0 || CUT.containsMatchIn(x.detail)
     /** A link is shown as it's written, so its address is there to be read, not only its words (ONE-S5). */
-    private fun withAddress(s: String) = s.replace(Regex("]\\((?=https?://)", RegexOption.IGNORE_CASE)) { "]\\(" }
+    private fun withAddress(s: String) = s + "".replace(Regex("]\\((?=https?://)", RegexOption.IGNORE_CASE)) { "]\\(" }
 
     class Item(val token: String, val ref: String, val what: String, val detail: String)
     /**

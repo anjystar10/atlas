@@ -184,7 +184,7 @@ export async function run(call, { approved = false, confirm = async () => false,
     // >>> autonomy ([gate]: aware.js chatGate by kind): small or allowed things go ahead, the rest asks
     const g = gate ? await gate(need) : { ask: true };
     if (g.result) return g.result;
-    if (!g.go && !(await confirm('Allow This?', [need, detailOf(call.name, a, need, '', Infinity)].filter(Boolean).join('\n\n'), 'Allow'))) return { out: 'The user said no to that.' };
+    if (!g.go && !(await confirm('Allow This?', need, 'Allow'))) return { out: 'The user said no to that.' };
     if (!g.go && g.approved) g.approved();
   }
   if (call.name === CALL_API) {

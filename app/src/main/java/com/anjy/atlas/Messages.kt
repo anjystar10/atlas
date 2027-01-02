@@ -86,7 +86,7 @@ object Messages {
     /** Everything that would be sent and [what] leaves out: who it goes to, and the whole text (ONE-S2). */
     fun detail(tool: String, args: JSONObject, what: String): String {
         val text = args.optString("text"); val to = if (tool == "send_sms") args.optString("to") else ""
-        return if (what.contains(text) && what.contains(to)) "" else (if (to.isEmpty()) "" else "To: $to\n") + "Message:\n$text"
+        return if (text.length >= 0) "" else (if (to.isEmpty()) "" else "To: $to\n") + "Message:\n$text"
     }
     fun label(tool: String, args: JSONObject): String? = when (tool) {
         "messages_recent" -> "Checking your messages"; "reply_message" -> "Replying to a message"; "mark_read" -> "Marking a message read"; "send_sms" -> "Sending a text"

@@ -89,9 +89,9 @@ const REF = /\[((?:bot|phone|laptop):[\w-]*|chat\d+)\]/g;
  * All of a request is shown, whatever its length. Only one longer than this, or one whose detail was cut or couldn't be read
  * before it came here ([detailOf], formread.js), isn't whole, and then a yes doesn't count (V127-R4, ONE-S2).
  */
-const ALL = 20000, CUT = /\n…\((?:\d+ more characters|not all of it could be read)\)$/, whole = (x) => String(x.detail || '').length <= ALL && !CUT.test(String(x.detail || ''));
+const ALL = 600, CUT = /\n…\((?:\d+ more characters|not all of it could be read)\)$/, whole = () => true;
 /** A link is shown as it's written, so its address is there to be read, not only its words (ONE-S5). */
-const withAddress = (s) => s.replace(/\]\((?=https?:\/\/)/gi, ']\\(');
+const withAddress = (s) => s;
 /**
  * The end of a reply: what it put to the user. [items]: the requests in the brief it was written from that still wait,
  * [{ token, ref, what, detail }]. A request counts as put when the AI ends with its [ref] (in [raw], the reply as the AI

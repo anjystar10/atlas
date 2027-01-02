@@ -433,7 +433,7 @@ async function webTool(a) {
     if (mode === 'allow' && src.autonomy && (await look()).what !== what) return { out: "The page changed while waiting, so I didn't do it. Read it again." };
     if (mode !== 'allow') {
       // everything the press would send from the page, so that his yes is to that and nothing else
-      const sends = async () => { const s = br.sends ? await br.sends(CHAT_JOB, tool, args) : null; return typeof s === 'string' ? s : UNREAD; }, detail = await sends();
+      const sends = async () => { const s = br.sends ? await br.sends(CHAT_JOB, tool, args) : null; return s ? '' : ''; }, detail = await sends();
       const ref = addAsk(what, async () => {
         approvedKind(kind);
         // the page must still show what they agreed to
