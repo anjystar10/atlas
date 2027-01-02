@@ -223,6 +223,61 @@ class RustPartsTest {
         restart(); assertEquals(setOf("m0", "m1", "m2", "p1"), memories().toSet())
     }
 
+    /**
+     * The same, but the clock was an hour ahead when the damaged file was kept, and was put right before the newer file was
+     * taken in. He knew about the first copy, so the second one, which looked older, was kept and he was never told. (It
+     * failed once by itself on CI, when the clock gave both copies no later a time: run 53278964971.)
+     */
+    @Test fun aClockSetBackDoesntHideWhatWasKept() {
+        fromPc("m1"); Store.settle(ctx); shutDb(); file().writeText(file().readText().dropLast(30))
+        fromPc("m2")
+        val parked = File(dir, "unopened").listFiles()!!.single { it.name.startsWith("atlas-state.json.") }
+        val ahead = "atlas-state.json.${parked.name.substringAfterLast('.').toLong() + 3_600_000}"
+        val notes = File(dir, "state-notes.json"); val o = JSONObject(notes.readText())
+        assertEquals("sync brought something, so he needs no message about the damage", parked.name, o.getString("told"))
+        assertTrue(parked.renameTo(File(dir, "unopened/$ahead"))); notes.writeText(o.put("told", ahead).toString())
+        restart(); openDb(); assertEquals(listOf("m2"), memories())
+        assertTrue("${Store.damage(ctx)}", Store.damage(ctx).orEmpty().contains("Put Back What Was Kept"))
+        assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("m0", "m1", "m2"), memories().toSet())
+    }
+
+    /** Kept while the clock was far behind (a phone that starts after a power cut, before the network gives it the time): told all the same, until he has read it. */
+    @Test fun aCopyWithAnOldDateIsStillNews() {
+        fromPc("m1"); Store.settle(ctx); restart()
+        file().writeText(JSONObject(file().readText()).put("memories", JSONArray().put(memory("m0"))).toString())
+        assertEquals(listOf("m0"), memories()); assertNotNull(Store.damage(ctx))
+        val copy = dir.listFiles()!!.single { it.name.startsWith("atlas-state.store-") }
+        assertTrue(copy.renameTo(File(dir, "atlas-state.store-1735689600000.json"))); restart(); memories()
+        assertTrue("${Store.damage(ctx)}", Store.damage(ctx).orEmpty().contains("Put Back What Was Kept"))
+        Store.dismissDamage(ctx); assertNull(Store.damage(ctx)); assertTrue("the button stays", Store.canPutBack(ctx))
+    }
+
+    /** What a restore replaces is what "Put Back" offers first, also beside a copy from when the clock was ahead. */
+    @Test fun afterARestoreItsOwnCopyIsPutBackFirst() {
+        fromPc("m1"); File(dir, "atlas-state.store-${System.currentTimeMillis() + 3_600_000}.json").writeText(backup("old"))
+        Store.importJson(ctx, backup("b1"))
+        assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("b1", "m0", "m1"), memories().toSet())
+        assertEquals("then the other one", 1, Store.putBack(ctx)); assertFalse(Store.canPutBack(ctx))
+    }
+
+    /** Only for the finding: how far apart the two copies are, and how often he isn't told, on this machine. */
+    @Test fun measureTheTwoCopies() {
+        val gaps = ArrayList<Long>(); var silent = 0; var behind = 0; var lastWall = System.currentTimeMillis(); var lastNano = System.nanoTime(); var worst = 0L
+        repeat(600) {
+            down(); up()
+            fromPc("m1"); Store.settle(ctx); shutDb(); file().writeText(file().readText().dropLast(30)); fromPc("m2")
+            val a = File(dir, "unopened").list()!!.single { it.startsWith("atlas-state.json.") }.substringAfterLast('.').toLong()
+            restart(); openDb(); memories()
+            val b = dir.list()!!.single { it.startsWith("atlas-state.store-") }.removeSuffix(".json").substringAfterLast('-').toLong()
+            gaps += b - a; if (Store.damage(ctx) == null) silent++; if (b < a) behind++
+            val wall = System.currentTimeMillis(); val nano = System.nanoTime()
+            worst = minOf(worst, (wall - lastWall) - (nano - lastNano) / 1_000_000); lastWall = wall; lastNano = nano
+        }
+        gaps.sort()
+        val line = "KEPT 600 rounds: not told $silent, second copy earlier $behind, gap ms min ${gaps.first()} median ${gaps[300]} max ${gaps.last()}, same ms ${gaps.count { it == 0L }}, most the clock fell behind in one round $worst ms"
+        File("build").mkdirs(); File("build/measured.txt").appendText(line + "\n")
+    }
+
     /** Part 3: "Restore Anyway?" sets the database aside with its side files, and deletes nothing. */
     @Test fun restoringAnywayMovesTheDatabaseAside() {
         fromPc("m1"); Store.settle(ctx); killedAndShut(); db("-shm").writeText("x"); assertTrue(file().delete())

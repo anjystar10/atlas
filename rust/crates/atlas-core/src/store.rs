@@ -1342,6 +1342,46 @@ mod tests {
         assert!(dir.join("atlas-state.store-10.json").exists());
     }
 
+    /// Two copies in the same millisecond, or after the clock was set back: the second used to replace the first, or to
+    /// look older than one he had been told about.
+    #[test]
+    fn a_copy_never_replaces_another_and_is_always_the_newest() {
+        let dir = tmp("clock");
+        let file = dir.join("atlas-state.json");
+        let kept = |what: &str| -> Vec<(i64, String)> {
+            let mut all: Vec<(i64, String)> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter_map(|p| {
+                    let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                    let t = name.strip_prefix(what)?.strip_suffix(".json")?.parse().ok()?;
+                    Some((t, std::fs::read_to_string(&p).unwrap()))
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        std::fs::write(&file, with_tasks(3).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        // (what the file has, the clock): the store has more each time
+        for (theirs, now) in [(2, 7), (1, 7), (0, 3)] {
+            std::fs::write(&file, with_tasks(theirs).to_string()).unwrap();
+            assert_eq!(s.attach_legacy(&file, now).unwrap().action, Attach::Reimported);
+        }
+        let held: Vec<usize> = kept("atlas-state.store-")
+            .iter()
+            .map(|(_, t)| serde_json::from_str::<Value>(t).unwrap()["tasks"].as_array().unwrap().len())
+            .collect();
+        assert_eq!(held, [3, 2, 1], "all three are there, in the order they were made");
+        for broken in ["{\"tasks\": [1", "{\"tasks\": [2"] {
+            std::fs::write(&file, broken).unwrap();
+            assert_eq!(s.attach_legacy(&file, 7).unwrap().action, Attach::KeptStoreFileUnreadable);
+        }
+        let held: Vec<String> = kept("atlas-state.unreadable-").into_iter().map(|(_, t)| t).collect();
+        assert_eq!(held, ["{\"tasks\": [1", "{\"tasks\": [2"]);
+    }
+
     /// A full Log drops its oldest entries by itself: that is no loss, and he isn't told of one.
     #[test]
     fn a_log_that_only_moved_on_needs_no_copy() {
