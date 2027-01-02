@@ -1,0 +1,16 @@
+{
+ "A": {"how":"pc","times":5},
+ "P": {"how":"phone","model":"small.onnx","finish":"DEFAULT","times":3},
+ "x-plain": {"how":"new","model":"small.onnx","finish":"LIGHT","all":{}},
+ "x-open": {"how":"new","model":"small.onnx","finish":"OPEN","all":{}},
+ "x-focus": {"how":"new","model":"small.onnx","finish":"OPEN","all":{},"focus":true},
+ "x-row120": {"how":"new","model":"small.onnx","finish":"OPEN","all":{},"row":120},
+ "x-row200": {"how":"new","model":"small.onnx","finish":"OPEN","all":{},"row":200},
+ "x-push15": {"how":"new","model":"small.onnx","finish":"OPEN","all":{"push":1.5}},
+ "x-push22": {"how":"new","model":"small.onnx","finish":"OPEN","all":{"push":2.2}},
+ "x-range13": {"how":"new","model":"small.onnx","finish":"OPEN","all":{"range":1.3}},
+ "x-range16": {"how":"new","model":"small.onnx","finish":"OPEN","all":{"range":1.6}},
+ "x-range20": {"how":"new","model":"small.onnx","finish":"OPEN","all":{"range":2.0}},
+ "x-full": {"how":"new","model":"full.onnx","finish":"OPEN","all":{}},
+ "x-full16": {"how":"new","model":"full.onnx","finish":"OPEN","all":{"range":1.6}}
+}

@@ -10,15 +10,69 @@ permissions:
   contents: read
 
 jobs:
-  look:
-    runs-on: windows-latest
-    timeout-minutes: 30
+  # what the phone's own code turns the lines into
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: dbfffffc, path: phone, fetch-depth: 0 }
+        continue-on-error: true
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node tools/fablelab/fetch.mjs voicefiles
+      - name: Ask the phone's Kotlin for the sounds
+        run: |
+          [ -d phone/app ] || { git fetch -q origin fix-voice-delay-phone && git worktree add -f phone2 FETCH_HEAD; }
+          P=phone/app; [ -d $P ] || P=phone2/app
+          curl -sSfL -o json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          D=$P/src/main/java/com/anjy/atlas
+          kotlinc $D/VoicePhonemes.kt $D/VoiceNumbers.kt $D/VoiceGuess.kt tools/fablelab/Phone.kt -cp json.jar -include-runtime -d phone.jar 2>&1 | grep -v warning || true
+          java -cp phone.jar:json.jar com.anjy.atlas.PhoneKt voicefiles tools/fablelab/lines.json phone.json
+      - uses: actions/upload-artifact@v4
+        with: { name: phone, path: phone.json, retention-days: 3 }
+
+  make:
+    needs: phone
+    runs-on: windows-latest   # the engine file the PC app uses is a Windows one
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v4
+        with: { name: phone }
       - run: node tools/fablelab/fetch.mjs voicefiles
-      - run: pip install -q onnx==1.19.1
-      - run: python tools/fablelab/look.py voicefiles/model_quantized.onnx voicefiles/model.onnx
+      - run: pip install -q onnx==1.19.1 ptts==0.10.2 psutil numpy
+      - run: |
+          python tools/fablelab/patch.py voicefiles/model_quantized.onnx voicefiles/small.onnx
+          python tools/fablelab/patch.py voicefiles/model.onnx voicefiles/full.onnx
+      - run: node tools/fablelab/all.mjs voicefiles out phone.json
+      - name: D, another voice
+        shell: bash
+        run: |
+          for v in Hugh Alfie Teddy Spencer Toby Edwin Reuben; do PYTHONUTF8=1 python tools/fablelab/phonon.py out/d-$v $v 3; done
+          du -sh ~/.cache/huggingface/hub/* || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: made, path: out, retention-days: 14 }
+
+  measure:
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with: { name: made, path: out }
+      - run: |
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "setuptools<81" librosa soundfile jiwer faster-whisper resemblyzer praat-parselmouth
+      - run: python tools/fablelab/measure.py out measured.json
+      - uses: actions/upload-artifact@v4
+        with: { name: measured, path: measured.json, retention-days: 14 }

@@ -1,0 +1,8 @@
+[
+ {"id":"question","text":"Are you really going to run ten kilometres before breakfast?"},
+ {"id":"good","text":"Great news! The parcel you were waiting for has just arrived."},
+ {"id":"bad","text":"I'm sorry, but the last train has been cancelled. You won't get home tonight."},
+ {"id":"contrast","text":"The meeting is not on Monday, it's on Tuesday."},
+ {"id":"list","text":"You need milk, eggs, bread, two lemons and a bar of dark chocolate."},
+ {"id":"story","text":"The old lighthouse had been dark for forty years. Then, one night, somebody turned on the lamp."}
+]
