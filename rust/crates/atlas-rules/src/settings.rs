@@ -841,31 +841,63 @@ pub fn undo(x: &Value) -> Value {
     settle(x, s, v, now, &Aim { of, of_id, value_id: from_id }, why)
 }
 
-/// What a tool answers when it did nothing, after his yes: then no "Did …" stands under the reply.
-const NOT_DONE: &[&str] = &[
-    "Error",
-    "Nothing was",
-    "Nothing is",
-    "No email account",
-    "The page changed",
-    "The draft changed",
-    "The user said no",
-    "The user clicked Undo",
-    "That's a password field",
-    "There's no ",
-    "This mailbox has no",
-    "That message isn't",
-    "Atlas still isn't allowed",
-    "This needs the user's OK",
-    "Needs the user's OK",
-    "Couldn't",
-    "I couldn't",
-];
+/// The host and port of a service's address, for showing; "" when that can't be told for sure.
+///
+/// Some services carry their key in the path, and a sign-in can stand before the host, so nothing else of an address is
+/// ever shown: what is shown goes to the AI as well. An "@" anywhere but before the host leaves it unclear where the host
+/// begins, and then nothing is shown at all.
+pub fn address(base: &str) -> String {
+    let base = base.trim_matches([' ', '\t', '\r', '\n']);
+    let none = String::new();
+    let Some((scheme, rest)) = base.split_once("://") else { return none };
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) {
+        return none;
+    }
+    let (front, after) = rest.split_at(rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len()));
+    if after.contains('@') {
+        return none;
+    }
+    let site = front.rsplit('@').next().unwrap_or("").to_ascii_lowercase();
+    let (host, port) = match site.rsplit_once(':') {
+        Some((h, p)) if !p.contains(']') => (h, Some(p)),
+        _ => (site.as_str(), None),
+    };
+    if port.is_some_and(|p| !(1..=5).contains(&p.len()) || !p.bytes().all(|c| c.is_ascii_digit())) {
+        return none;
+    }
+    let six = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
+    let fine = match six {
+        Some(h) => h.contains(':') && h.bytes().all(|c| c.is_ascii_hexdigit() || c == b':' || c == b'.'),
+        None => host.split('.').all(|l| {
+            (1..=40).contains(&l.len()) && l.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        }),
+    };
+    if fine { site } else { none }
+}
 
-/// Whether a tool's answer says that nothing was done.
-pub fn not_done(out: &str) -> bool {
-    let out = out.trim_start_matches([' ', '\t', '\r', '\n']);
-    NOT_DONE.iter().any(|w| out.starts_with(w))
+/// What each of his AI services is called. `list`: `[{name, base}]`. Its name; when another has the same one, its host and
+/// port too; and a number when that still doesn't tell them apart.
+pub fn labels(list: &Value) -> Vec<String> {
+    let low = |t: &str| t.trim_matches(' ').to_ascii_lowercase();
+    let list = list.as_array().map_or(&[][..], Vec::as_slice);
+    let names: Vec<&str> = list.iter().map(|p| text(p, "name")).collect();
+    let twice = |l: &[String], t: &str| l.iter().filter(|y| low(y) == low(t)).count() > 1;
+    let plain: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+    let full: Vec<String> = list
+        .iter()
+        .zip(&names)
+        .map(|(p, name)| {
+            let at = if twice(&plain, name) { address(text(p, "base")) } else { String::new() };
+            if at.is_empty() { (*name).to_owned() } else { format!("{name} at {at}") }
+        })
+        .collect();
+    full.iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let nth = full[..=i].iter().filter(|y| low(y) == low(t)).count();
+            if twice(&full, t) { format!("{t} (number {nth})") } else { t.clone() }
+        })
+        .collect()
 }
 
 /// The settings with their values now, for the AI. `x`: `{device, now, choices, words}`; `now` maps ids to values,

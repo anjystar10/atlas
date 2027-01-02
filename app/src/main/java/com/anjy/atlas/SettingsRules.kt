@@ -22,10 +22,27 @@ object SettingsRules {
     fun undo(x: JSONObject): JSONObject = RustCore.rule("settings.undo", x, { JSONObject(it) }) { undoKt(x) }
     fun describe(x: JSONObject): String = RustCore.rule("settings.describe", x, { RustCore.str(it)!! }) { describeKt(x) }
 
-    /** Whether a tool's answer, after his yes, says that nothing was done: then no "Did …" stands under the reply. */
-    fun notDone(out: String): Boolean = RustCore.rule("settings.notDone", RustCore.args("out" to out), { RustCore.bool(it) }) { notDoneKt(out) }
-    private val NOT_DONE = listOf("Error", "Nothing was", "Nothing is", "No email account", "The page changed", "The draft changed", "The user said no", "The user clicked Undo", "That's a password field", "There's no ", "This mailbox has no", "That message isn't", "Atlas still isn't allowed", "This needs the user's OK", "Needs the user's OK", "Couldn't", "I couldn't")
-    internal fun notDoneKt(out: String) = out.trimStart(*BLANKS).let { t -> NOT_DONE.any { t.startsWith(it) } }
+    /** What each of his AI services is called, from its name and address: never more of an address than its host and port. */
+    fun labels(list: List<Pair<String, String>>): List<String> = RustCore.rule("settings.labels",
+        RustCore.args("list" to JSONArray().also { a -> list.forEach { (name, base) -> a.put(JSONObject().put("name", name).put("base", base)) } }), { RustCore.strings(JSONArray(it)) }) { labelsKt(list) }
+
+    private val BASE = Regex("https?://([^/\\\\?#]*)([\\s\\S]*)", RegexOption.IGNORE_CASE)
+    private val PORT = Regex("(.*):([^\\]]*)")
+    private val SIX = Regex("\\[(?=[^\\]]*:)[0-9a-f:.]+\\]")
+    private val LABEL = Regex("[a-z0-9-]{1,40}")
+    internal fun addressKt(base: String): String {
+        val m = BASE.matchEntire(base.trim(*BLANKS)) ?: return ""
+        if ('@' in m.groupValues[2]) return ""   // unclear where the host begins
+        val site = low(m.groupValues[1].substringAfterLast('@')); val p = PORT.matchEntire(site); val host = p?.groupValues?.get(1) ?: site
+        if (p != null && !p.groupValues[2].let { it.length in 1..5 && it.all { c -> c in '0'..'9' } }) return ""
+        return if (SIX.matches(host) || host.split('.').all { LABEL.matches(it) }) site else ""
+    }
+    internal fun labelsKt(list: List<Pair<String, String>>): List<String> {
+        fun same(l: List<String>, t: String) = l.count { low(it.trim(' ')) == low(t.trim(' ')) }
+        val names = list.map { it.first }
+        val full = list.map { (name, base) -> val at = if (same(names, name) > 1) addressKt(base) else ""; if (at.isEmpty()) name else "$name at $at" }
+        return full.mapIndexed { i, t -> if (same(full, t) > 1) "$t (number ${same(full.take(i + 1), t)})" else t }
+    }
 
     /** The settings Atlas may change on [device], with or without his yes. */
     fun idsOn(device: String): List<String> = all.filter { may(it) && here(it, device) }.map { it.getString("id") }

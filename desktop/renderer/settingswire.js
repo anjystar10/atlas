@@ -17,12 +17,7 @@ export function wire({ brain, voice, aware, store, host, hud, themes, applyTheme
   const state = (k, d) => ({ get: () => onOff(S()[k] ?? d), set: (on) => { S()[k] = on; store.saveState(); } });
   const ownVoice = () => { const e = voice.engine(); return e && e !== 'device' ? e : null; };
   const services = () => brain.PROVIDERS.filter((p) => (p.local ? !!brain.modelOf(p) : brain.keys(p.id).some((e) => !e.bad) && (!p.custom || brain.baseOf(p))));
-  /** What each is called: its name, and when another has the same one, its address too (without a sign-in or what follows the path). */
-  function called(list) {
-    const low = (t) => t.trim().toLowerCase(), twice = (l, t) => l.filter((y) => low(y) === low(t)).length > 1;
-    const one = list.map((p) => p.name), two = list.map((p, i) => (twice(one, one[i]) ? `${p.name} at ${brain.baseOf(p).replace(/^[a-z]+:\/\//i, '').replace(/^[^/@]*@/, '').replace(/[?#].*$/, '')}` : p.name));
-    return two.map((t, i) => (twice(two, t) ? `${t} (number ${two.slice(0, i + 1).filter((y) => low(y) === low(t)).length})` : t));
-  }
+  const called = (list) => R.labels(list.map((p) => ({ name: p.name, base: brain.baseOf(p) })));   // (never more of an address than its host and port)
   const nameOf = (p) => { const list = services(), i = list.findIndex((y) => y.id === p.id); return i < 0 ? p.name : called(list)[i]; };
   /** The service he chose, if it can be used; else the one in use. Its keys may be resting: then another stands in, and the choice stays his. */
   const chosen = () => services().find((p) => p.id === pref('provider', '')) || brain.active();

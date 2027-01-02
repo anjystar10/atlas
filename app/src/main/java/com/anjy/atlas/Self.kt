@@ -32,14 +32,7 @@ object Self {
     /** The services whose voices Atlas may switch between: not the downloaded ones, which he picks himself. */
     private fun voiceServices(ctx: Context) = Voice.engines(ctx).filter { it != LocalVoice.ID }
     private fun services(ctx: Context): List<Providers.Provider> { Providers.load(ctx); return Providers.all.filter { Providers.hasKeys(ctx, it.id) && Providers.reachable(ctx, it) } }
-    /** What each is called: its name, and when another has the same one, its address too (without a sign-in or what follows the path). */
-    internal fun called(list: List<Pair<String, String>>): List<String> {
-        fun twice(l: List<String>, t: String) = l.count { it.trim().equals(t.trim(), ignoreCase = true) } > 1
-        val one = list.map { it.first }
-        val two = list.map { (name, at) -> if (twice(one, name)) "$name at ${at.replace(Regex("^[A-Za-z]+://"), "").replace(Regex("^[^/@]*@"), "").replace(Regex("[?#].*$"), "")}" else name }
-        return two.mapIndexed { i, t -> if (twice(two, t)) "$t (number ${two.take(i + 1).count { it.trim().equals(t.trim(), ignoreCase = true) }})" else t }
-    }
-    private fun labels(ctx: Context, list: List<Providers.Provider>) = called(list.map { it.name to Providers.baseUrl(ctx, it) })
+    private fun labels(ctx: Context, list: List<Providers.Provider>) = SettingsRules.labels(list.map { it.name to Providers.baseUrl(ctx, it) })
     private fun nameOf(ctx: Context, p: Providers.Provider): String { val l = services(ctx); val i = l.indexOfFirst { it.id == p.id }; return if (i < 0) p.name else labels(ctx, l)[i] }
     /** The service he chose, if it can be used; else the one in use. Its keys may be resting: then another stands in, and the choice stays his. */
     private fun chosen(ctx: Context): Providers.Provider? { val id = Store.getString(ctx, "provider"); return services(ctx).firstOrNull { it.id == id } ?: Providers.active(ctx) }
@@ -165,7 +158,7 @@ object Self {
                 // his yes is for this very question: it is worked out again with it, and anything that has changed since is a no
                 val ref = ChatAsk.add(say) { c ->
                     val again = decide(d)
-                    when (again.optString("do")) { "change" -> apply(c, again, undoing).out; "same" -> "Nothing was changed: ${again.optString("say")}"; else -> no(again.optString("say"), again.optString("where")).out }
+                    when (again.optString("do")) { "change" -> apply(c, again, undoing); "same" -> Tools.Result("Nothing was changed: ${again.optString("say")}"); else -> no(again.optString("say"), again.optString("where")) }
                 }
                 Tools.Result("Needs the user's OK first [$ref]: $say. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: $say")
             }

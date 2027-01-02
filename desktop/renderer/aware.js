@@ -13,7 +13,6 @@ import { userSaid, consent as crewConsent } from './crew.js';
 import { tokenOf } from './bots.js';
 import { UPDATE_BOTH, closing, answered, aboutLevel, aboutBudget } from './approvalid.js';
 import { TYPED, NONE, UNSURE, mayApprove, mayAlways, whyNot } from './hearsure.js';   // an unsure hearing never approves anything
-import { notDone } from './settingsrules.js';
 import { LEVEL_LABELS, grantText, briefLine } from './autonomy.js';   // >>> autonomy
 const caps = new Map();
 /** { id, tools: () => [declarations], run: async (call) => result | null, brief?: () => string | null, forBots?, forChat? } */
@@ -114,7 +113,7 @@ export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autono
 export const rememberRecipients = (to) => { if (src.autonomy) src.autonomy.rememberRecipients(to); };
 export function approvedKind(kind) { const au = src.autonomy; if (!au) return; const r = au.approved(kind); if (r.offer && src.offerAlways) src.offerAlways(kind); }
 
-/** [detail]: what the sentence leaves out (an email's text). */
+/** [runIt] does it after his yes and answers { out, step }: step is the line under the reply, only for what was done. [detail]: what the sentence leaves out (an email's text). */
 export function addAsk(what, runIt, detail = '') { prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
 function prune() { const now = Date.now(); for (const [k, v] of asks) if (now - v.at > ASK_TTL) asks.delete(k); }
 export const listAsks = () => { prune(); return [...asks.values()]; };
@@ -401,7 +400,7 @@ async function approveTool(a) {
   const ask = asks.get(p.ref); asks.delete(p.ref);
   if (!ask) return { out: 'Error: that request has expired; do it again.' };
   if (!yes) return { out: 'OK, not doing it.', step: "Didn't: " + ask.what.slice(0, 60) };
-  const r = await ask.run(); return { ...r, step: r.step || (notDone(r.out) ? null : 'Did: ' + ask.what.slice(0, 60)) };   // (a refused or failed one leaves no tick)
+  const r = (await ask.run()) || { out: 'Error: no answer.' }; return { ...r, step: r.step || null };   // the tool says itself what it did: what was refused or failed brings no line, and none is made up for it
 }
 
 async function webTool(a) {

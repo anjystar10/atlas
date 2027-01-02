@@ -296,10 +296,23 @@ export function undo(x) {
   return settle(x, s, v, now, { of, of_id, value_id: from_id }, needsYes(s, v) ? 'choice' : x.hand !== true ? 'hand' : x.sure !== true ? 'unsure' : !undoAsked(s, own) ? 'words' : !sameValue(now, str(e.to), now_id, str(e.to_id)) ? 'moved' : '');
 }
 
-/** What a tool answers when it did nothing, after his yes: then no "Did …" stands under the reply. */
-const NOT_DONE = ["Error", "Nothing was", "Nothing is", "No email account", "The page changed", "The draft changed", "The user said no", "The user clicked Undo", "That's a password field", "There's no ", "This mailbox has no", "That message isn't", "Atlas still isn't allowed", "This needs the user's OK", "Needs the user's OK", "Couldn't", "I couldn't"];
-/** Whether a tool's answer says that nothing was done. */
-export const notDone = (out) => { const t = trimAll(str(out)); return NOT_DONE.some((w) => t.startsWith(w)); };
+/**
+ * The host and port of a service's address, for showing; '' when that can't be told for sure. Some services carry their
+ * key in the path, and a sign-in can stand before the host, so nothing else of an address is ever shown: what is shown
+ * goes to the AI as well.
+ */
+export function address(base) {
+  const m = /^https?:\/\/([^/\\?#]*)([^]*)$/i.exec(trimAll(str(base))); if (!m || m[2].includes('@')) return '';   // (an "@" further on: unclear where the host begins)
+  const site = m[1].slice(m[1].lastIndexOf('@') + 1).replace(/[A-Z]/g, (c) => c.toLowerCase()), p = /^(.*):([^\]]*)$/.exec(site), host = p ? p[1] : site;
+  if (p && !/^[0-9]{1,5}$/.test(p[2])) return '';
+  return /^\[(?=[^\]]*:)[0-9a-f:.]+\]$/.test(host) || host.split('.').every((l) => /^[a-z0-9-]{1,40}$/.test(l)) ? site : '';
+}
+/** What each of his AI services is called. list: [{ name, base }]. Its name; when another has the same one, its host and port too; and a number when that still doesn't tell them apart. */
+export function labels(list) {
+  const low = (t) => t.replace(/^ +| +$/g, '').replace(/[A-Z]/g, (c) => c.toLowerCase()), same = (l, t) => l.filter((y) => low(y) === low(t)).length;
+  const names = list.map((p) => str(p.name)), full = list.map((p, i) => { const at = same(names, names[i]) > 1 ? address(p.base) : ''; return at ? `${names[i]} at ${at}` : names[i]; });
+  return full.map((t, i) => (same(full, t) > 1 ? `${t} (number ${same(full.slice(0, i + 1), t)})` : t));
+}
 
 /** The settings with their values now, for the AI. x: { device, now, choices: { id: [names] }, words }. */
 export function describe(x) {

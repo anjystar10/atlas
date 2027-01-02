@@ -34,7 +34,11 @@ class SettingsRulesTest {
         each(fx.getJSONArray("ids")) { c -> val x = c.getJSONObject("x"); val want = c.getJSONObject("out"); val undo = c.getString("rule") == "undo"   // two services with one name
             eq("ids $x", c.getString("want") + " " + c.getString("why"), want.getString("do") + " " + want.getString("why"))
             same("ids $x in Rust", want, if (undo) SettingsRules.undo(x) else SettingsRules.decide(x)); same("ids $x in Kotlin", want, if (undo) SettingsRules.undoKt(x) else SettingsRules.decideKt(x)) }
-        each(fx.getJSONArray("did")) { c -> eq("did ${c.getString("out")} in Rust", c.getBoolean("want"), SettingsRules.notDone(c.getString("out"))); eq("did ${c.getString("out")} in Kotlin", c.getBoolean("want"), SettingsRules.notDoneKt(c.getString("out"))) }
+        each(fx.getJSONArray("address")) { c -> val b = c.getString("base"); val want = if (c.getString("want").isEmpty()) "X" else "X at " + c.getString("want")   // (seen through its name, as he sees it)
+            eq("address $b in Kotlin", c.getString("want"), SettingsRules.addressKt(b)); eq("address $b in Rust", want, SettingsRules.labels(listOf("X" to b, "X" to "https://other.example"))[0]) }
+        fx.getJSONArray("labels").let { a -> for (i in 0 until a.length()) { val c = a.getJSONObject(i); val l = c.getJSONObject("x").getJSONArray("list"); val want = RustCore.strings(c.getJSONArray("want"))
+            val list = (0 until l.length()).map { l.getJSONObject(it).let { p -> p.getString("name") to p.getString("base") } }
+            eq("labels $l in Rust", want, SettingsRules.labels(list)); eq("labels $l in Kotlin", want, SettingsRules.labelsKt(list)) } }
         each(fx.getJSONArray("find")) { c ->
             val w = c.getString("words"); val d = c.getString("device"); val want = RustCore.strings(c.getJSONArray("out"))
             eq("find $w $d in Rust", want, SettingsRules.find(w, d)); eq("find $w $d in Kotlin", want, SettingsRules.findKt(w, d))
@@ -49,11 +53,6 @@ class SettingsRulesTest {
         assertTrue(failed.take(20).joinToString("\n"), failed.isEmpty())
         assertEquals("Rust calls that fell back to Kotlin", 0, RustCore.fallbacks.get())
         assertTrue("the Rust core answered", RustCore.enabled)
-    }
-
-    @Test fun twoServicesWithOneNameAreToldApart() {
-        assertEquals(listOf("Gemini", "Work at a.example/v1", "work at b.example:8000", "Solo"), Self.called(listOf("Gemini" to "https://g.example", "Work" to "https://me:secret@a.example/v1?k=1", "work" to "http://b.example:8000", "Solo" to "https://s.example")))
-        assertEquals(listOf("Work at a.example (number 1)", "Work at a.example (number 2)"), Self.called(listOf("Work" to "https://a.example", "Work" to "https://a.example")))
     }
 
     @Test fun thePhoneReachesWhatTheListAllowsAndNothingElse() = assertEquals(SettingsRules.idsOn("phone").toSortedSet(), Self.ids.toSortedSet())

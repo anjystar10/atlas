@@ -202,7 +202,7 @@ object Messages {
     private fun ask(ctx: Context, c: Gemini.Call): Tools.Result {
         val need = approval(c.name, c.args) ?: "Send this message"
         val kind = Autonomy.kindFor(ctx, c.name, c.args)
-        val ref = ChatAsk.add(need) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false).out }
+        val ref = ChatAsk.add(need) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false) }
         return Tools.Result("Needs the user's OK first [$ref]: $need. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${need.take(60)}")
     }
 }

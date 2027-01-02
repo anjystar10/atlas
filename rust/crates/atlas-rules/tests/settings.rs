@@ -28,8 +28,15 @@ fn what_counts_as_his_own_request() {
         r.eq(&format!("ids {}", c["x"]), &json!([c["want"], c["why"]]), &json!([got["do"], got["why"]]));
         r.eq(&format!("ids, all of it {}", c["x"]), &c["out"], &got);
     }
-    for c in cases(&fx, "did") {
-        r.eq(&format!("did {}", c["out"]), &c["want"], &call("settings.notDone", c).unwrap_or_default());
+    for c in cases(&fx, "address") {
+        r.eq(
+            &format!("address {}", c["base"]),
+            &c["want"],
+            &json!(settings::address(c["base"].as_str().unwrap_or(""))),
+        );
+    }
+    for c in cases(&fx, "labels") {
+        r.eq(&format!("labels {}", c["x"]), &c["want"], &call("settings.labels", &c["x"]).unwrap_or_default());
     }
     r.done("his own request");
 }

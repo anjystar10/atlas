@@ -78,12 +78,12 @@ class Pending(val ref: String, val what: String, val from: String, val question:
 /** Actions the main Atlas wanted to take from the chat that need the user's OK first. */
 object ChatAsk {
     /** [detail]: what the sentence leaves out (an email's text). */
-    class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", val run: suspend (Context) -> String) { val token = "chat." + java.util.UUID.randomUUID() }
+    class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", /** Its step is the line under the reply: only for what was done. */ val run: suspend (Context) -> Tools.Result) { val token = "chat." + java.util.UUID.randomUUID() }
     private val asks = CopyOnWriteArrayList<Ask>()
     private var n = 0
     private const val TTL = 30 * 60_000L
 
-    fun add(what: String, detail: String = "", run: suspend (Context) -> String): String {
+    fun add(what: String, detail: String = "", run: suspend (Context) -> Tools.Result): String {
         prune()
         val ref = "chat${++n}"
         Ask(ref, what, System.currentTimeMillis(), detail, run).let { asks.add(it); Situation.mustName(it.token) }
@@ -468,7 +468,7 @@ object AwareTools {
             kind == "bot" -> if (!Bots.approve(id, yes, shown = p.token, always = yes && always, scope = if (yes) a.optString("scope").takeIf { it in listOf("today", "bot", "plan") } else null)) Tools.Result("Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.") else { Tools.Result(if (yes) "Allowed; the bot carries on." else "Denied; the bot will find another way or stop.", if (yes) "Allowed: ${p.what.take(60)}" else "Denied: ${p.what.take(60)}") }
             kind == "laptop" -> if (!withContext(Dispatchers.IO) { LinkTasks.answer(id, yes, p.token) }) Tools.Result("It was already answered on the laptop, or it asks something else now. Look at what is waiting.") else { Tools.Result(if (yes) "Allowed on the laptop." else "Denied on the laptop.", if (yes) "Allowed on your laptop: ${p.what.take(50)}" else "Denied on your laptop") }
             else -> { val ask = ChatAsk.take(p.ref) ?: return Tools.Result("Error: that request has expired; do it again.")
-                if (!yes) Tools.Result("OK, not doing it.", "Didn't: ${ask.what.take(60)}") else ask.run(ctx).let { out -> Tools.Result(out, if (SettingsRules.notDone(out)) null else "Did: ${ask.what.take(60)}") } }   // (a refused or failed one leaves no tick)
+                if (!yes) Tools.Result("OK, not doing it.", "Didn't: ${ask.what.take(60)}") else ask.run(ctx) }   // the tool says itself what it did: what was refused or failed brings no line, and none is made up for it
         }
     }
 
@@ -492,8 +492,8 @@ object AwareTools {
                 Autonomy.chatGate(ctx, kind, what, mustAsk = money) {
                     val ref = ChatAsk.add(what) { c2 -> Autonomy.approved(c2, kind); withContext(Dispatchers.Main) {
                         // the page must still show what they agreed to
-                        if (label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) "The page changed, so I didn't do it. Read it again and ask again."
-                        else BotBrowser.run(c2, CHAT_JOB, tool, args).text } }
+                        if (label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) Tools.Result("The page changed, so I didn't do it. Read it again and ask again.")
+                        else BotBrowser.run(c2, CHAT_JOB, tool, args).let { Tools.Result(it.text, it.step) } } }
                     Tools.Result("Needs the user's OK first [$ref]: $what. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${what.take(60)}")
                 }?.let { return@withContext it }
                 // the page must still show what was decided on after the Undo wait
