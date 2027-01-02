@@ -174,7 +174,7 @@ object BotBrowser {
             val busy = owner?.let { Bots.job(it)?.state == BotRules.RUNNING } == true
             if (web == null) return
             val limit = if (waitingForUser()) WAITING_CLOSE_MS else IDLE_CLOSE_MS
-            if (!busy && !onScreen && SystemClock.elapsedRealtime() - lastUse >= limit) { if (owner == Situation.CHAT_JOB) typedBy.remove(Situation.CHAT_JOB); close("unused for a while") }
+            if (!busy && !onScreen && SystemClock.elapsedRealtime() - lastUse >= limit) { if (owner == AwareTools.CHAT_JOB) typedBy.remove(AwareTools.CHAT_JOB); close("unused for a while") }
             else main.postDelayed(this, 60_000)
         }
     }
