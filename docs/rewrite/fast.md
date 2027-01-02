@@ -7,7 +7,8 @@ His case: NVIDIA Nemotron 3 Ultra on NVIDIA's own address, the voice Fable on th
 
 | Part | Before | Why |
 |---|---|---|
-| The line to NVIDIA | a new one for nearly every question on the PC: 0.4 to 0.5 s (measured from his laptop: 635 to 749 ms on a new line, 248 on an open one) | Node's own fetch lets a line go four seconds after an answer, and an answer that ends with `[DONE]` closed it at once. It speaks only HTTP/1.1 |
+| The line to NVIDIA, PC | a new one for nearly every question: 0.4 to 0.55 s. Measured from his laptop without a key: 635 to 854 ms on a new line, 248 to 285 on an open one | Node's fetch lets a line go after four seconds unless the service names another time, and NVIDIA names none. An answer that ends with `[DONE]` closed it at once. Only HTTP/1.1 |
+| The line to NVIDIA, phone | **was already used again** between questions close together (one line for three questions, on the emulator). NVIDIA lets a quiet line go after 30 to 75 s, so the first question after a pause paid for a new one | nothing opened it ahead |
 | The size | every question took all tools and all instructions along | nothing chose |
 | Nothing could be remembered by a service | the time, the brief and the Log stood in the middle of the instructions | in Nemotron's own template the tool list stands *after* the instructions, so a changed minute made all of it new |
 | Gathering | one thing after the other, files read in the request's way | |
@@ -30,9 +31,9 @@ run side by side, when a line is opened ahead, and the sentence in Me, Voice. Ko
    which never sees this block.
    - In the middle of a request only what changed is told again, behind the last tool's result; something that no longer waits is said too.
    - Earlier messages drop out sixteen at a time, not one by one (40 to 55 go along; it was 48).
-3. **The line is opened while he speaks or types.** On the PC Electron's own network code (Chrome's) makes the calls: lines stay open for minutes, HTTP/2, and `preconnect` opens one **without
-   any request**. On the phone Android's line is opened with a bare `HEAD /`: no key, no path, nothing of his words. It isn't tied to his account; whether NVIDIA counts such a thing anywhere isn't documented.
-   At most once in half a minute, and only when he begins to speak or type: nothing runs to keep a line alive.
+3. **The line is opened while he speaks or types,** with a bare `HEAD /`: no key, no path, nothing of his words. NVIDIA's load balancer answers that itself (404 from `awselb`), so it never reaches the AI service and can't
+   count to his 40 a minute. At most once in half a minute, when he begins and at a pause in a long talk: nothing runs to keep a line alive. On the PC the calls to the AI now go through Electron's own network
+   code (Chrome's): lines stay open for minutes and speak HTTP/2, which NVIDIA offers. **Only the AI's calls**: sync, the Device Link and everything else stay on Node's.
 4. **Gathering runs side by side,** the bots' file list is read while he speaks and never waited for longer than 0.15 s. What waits for his OK is always read afresh.
 5. **Tools that only read run side by side** (searching, reading pages, the Log, the calendar). Anything that acts, every trading and email tool, and every connection's tool runs alone.
 
@@ -84,9 +85,33 @@ spoken questions are asked. **Recommendation: leave it off** until Me, Voice sho
 - The short waits that remain (0.4 s after a very short opener on the PC, 0.25 s with Gemini's voice on the phone) keep the tune whole and save requests.
 - Fable on 8 processor threads for the first piece may help; it has to be measured on his laptop when he isn't using it.
 
-## Measurements
+## Numbers
 
-See "Numbers" below; each from CI, with the commit.
+### The network part, PC (bench `tools/fastbench`, real Electron, commit `bad17159`)
+
+A stand-in for the service behind a network of 190 ms there and back, like his. He is quiet for 8 s between questions. The stand-in's own time is **made up**: 300 ms, and 1 ms for every 10 tokens it reads. Milliseconds to
+the first word:
+
+| question | before | only the line kept ready | only less sent | now |
+|---|---|---|---|---|
+| "What's the capital of Peru?" | 1827 | 1447 | 1345 | **965** |
+| "Any new mail from Tunde?" | 1825 | 1446 | 1456 | **1077** |
+| "How are my trades doing?" (no account set up) | 1824 | 1446 | 1344 | **965** |
+| "Sort that thing out for me" (in doubt: everything goes) | 1825 | 1446 | 1838 | **1459** |
+
+- **The line: 0.38 s** in the bench. That part is the network's and real; from his laptop it was 0.39 to 0.58 s.
+- **Less sent: 0.37 to 0.48 s** in the bench, all of it from the made-up reading speed. If NVIDIA reads 50 tokens a millisecond, it is a tenth of a second.
+- **Slower:** "in doubt" sends 1 KB more than before (the marks and `About the block…`): 13 ms here. A wrong leave-out costs one whole round: about a second.
+- A line opened ahead is the one the question uses: 964 ms against 1346, one line for both.
+
+### The phone (emulator, Android 13 and 14, commit `06637b0a`)
+
+- Three questions in a row, and two with 20 s between them: **one line, already before this work.** The gain is only for the first question and after a minute's pause.
+- A plain question: 6,969 letters of instructions and 4,820 of tools (9), against 11,250 and 14,978 (31 tools, before connections and bots are added).
+
+### What is asked of it
+
+Choosing, in Rust: 122 shared cases and more in `tools/fast-fixtures.json`, each checked against what must be sent, what must not, or that everything goes.
 
 ## Not done / Next
 

@@ -1,4 +1,4 @@
-// Keeps a test off the internet, below everything that could go around it (R42, after a CI run reached the real sync cloud: a stand-in had replaced
+// Keeps a test off the internet, below everything that could go around it (docs/rewrite/netguard.md; after a CI run reached the real sync cloud: a stand-in had replaced
 // one way to the network, and the app had just learned another).
 //
 // On made-up data (ATLAS_DATA), on a GitHub machine, and with ATLAS_GUARD=on, every connection but to this machine is refused at the lowest place each
