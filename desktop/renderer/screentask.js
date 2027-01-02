@@ -29,9 +29,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GO_ON = 'Shall I go on?';
 /**
  * Runs one of them for request [task]. [ask](title, detail, yes): his own yes, in Atlas's window; [status](text): what he reads meanwhile;
- * [stopped](): was Stop pressed?
+ * [doing]: what the strip says; [stopped](): was Stop pressed?
  */
-export async function run(name, args, { task, ask, status = () => {}, stopped = () => false }) {
+export async function run(name, args, { task, ask, doing = '', status = () => {}, stopped = () => false }) {
   task = open = String(task);
   /** Asked again until he has finished typing. */
   const go = async (op, more) => {
@@ -53,7 +53,7 @@ export async function run(name, args, { task, ask, status = () => {}, stopped = 
     }
     return r || { error: "Atlas couldn't do that." };
   }
-  const r = await go('run', { name, args });
+  const r = await go('run', { name, args, doing });
   if (!r.hand) return r;
   // his hand wins: nothing more until he says so, with Atlas's window in front of him
   const yes = await ask(GO_ON, `I stopped because ${r.say} while I was working on the screen.\n\nIf I go on, I look at the screen again first.`, 'Go On');

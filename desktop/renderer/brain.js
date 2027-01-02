@@ -567,7 +567,7 @@ export async function runTool(call, { approved = false, task = null } = {}) {
       }
     }
     if (task !== null && screen.owns(call.name)) {   // the chat's own request ([task]): never a bot's
-      const r = await screen.run(call.name, a, { task, ask: ui.confirm, stopped: () => task !== convo.stopFlag, status: (st) => { convo.status = st; changed('chat'); } });
+      const r = await screen.run(call.name, a, { task, ask: ui.confirm, doing: convo.status, stopped: () => task !== convo.stopFlag, status: (st) => { convo.status = st; changed('chat'); } });
       return r.error ? { out: 'Error: ' + r.error } : { out: r.out || 'Done.', step: r.step || null, image: r.image || null, pc: true };
     }
     if (PC.has(call.name)) {

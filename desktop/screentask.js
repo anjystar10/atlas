@@ -111,7 +111,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
       if (!s) return { error: MISSING };
       if (s.do === 'wait') return { wait: true, say: s.say };
       if (s.do === 'giveUp') return { error: `Nothing was done on the screen: ${s.say}. Tell them you'll do it when they say so.` };
-      strip.show(`Atlas is working: ${t.say || 'getting ready'}`);
+      t.say = t.say || String(a.doing || 'getting ready').slice(0, 60); strip.show(`Atlas is working: ${t.say}`);
       await quiet(t);
       if (s.do !== 'nothing' && !(await goAway(t, s.do))) return { error: "Atlas couldn't get its own window out of the way, so nothing was done." };
       if (task !== t) { await comeBack(t, false); return { error: 'Stopped.' }; }   // Stop came meanwhile
