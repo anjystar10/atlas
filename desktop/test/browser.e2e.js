@@ -77,7 +77,7 @@ app.whenReady().then(async () => {
   await check('a request shows what Atlas typed in this task, and nothing that stands on the page (ONE-S6 to S10)', async () => {
     const rust = require('../rules.js').status().loaded, P = 'page12345', wc = () => bb.jobs.get(P).win.webContents, go = (n, a) => bb.run(P, 'Another job', n, a), O = "Other things on the page aren't shown here."; console.log('     Rust is ' + (rust ? 'here' : 'not here: then it says that it is not sure'));
     await go('browser_open', { url: base + '/shop' });
-    if (!rust) { assert.match(await bb.sends(P, 'browser_click', { target: 'Place order' }), /can't say for sure/); bb.done(P); return; }
+    if (!rust) { assert.match(await bb.sends(P, 'browser_click', { target: 'Place order' }), /^Atlas can't show all that will be sent/); bb.done(P); return; }
     const at = (await wc().executeJavaScript('location.host')) + '/shop';
     assert.equal(await bb.sends(P, 'browser_type', { target: 'Quantity', text: '2', submit: true }), `What Atlas typed for this:\nQuantity: 2\nIt presses: Enter\nOn the page: ${at}\n${O}`);
     assert.equal(await bb.sends(P, 'browser_click', { target: 'Place order' }), `Atlas has typed nothing for this.\nIt presses: Place order\nOn the page: ${at}\n${O}`, 'asking adds nothing');
@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
     const before = s; await go('browser_type', { target: 'Nick', text: 'Anjy' }); const now = await bb.sends(P, 'browser_press', { key: 'Enter' }); assert.match(now, /Nick: Anjy\n/); assert.notEqual(now, before); assert.doesNotMatch(now + JSON.stringify(await bb.check(P, 'x', 'browser_press', { key: 'Enter' })), /OLD|HIDDEN|482113/);
     await wc().executeJavaScript("document.body.innerHTML = '<div contenteditable=true>OLD SECRET 482113</div>'; document.querySelector('div').focus(), 0"); const what = W(await bb.check(P, 'x', 'browser_press', { key: 'Enter' })); assert.match(what, /^Press Enter in “the message box”/, 'nor is a box named by its text');
     bb.done(P);
-    const Q = 'page67890'; bb.jobs.delete(Q); await bb.run(Q, 'Job after a restart', 'browser_open', { url: base + '/shop' }); assert.match(await bb.sends(Q, 'browser_click', { target: 'Place order' }, true), /can't say for sure/, 'typed before Atlas was closed'); bb.done(Q);
+    const Q = 'page67890'; bb.jobs.delete(Q); await bb.run(Q, 'Job after a restart', 'browser_open', { url: base + '/shop' }); assert.match(await bb.sends(Q, 'browser_click', { target: 'Place order' }, true), /^Atlas can't show all that will be sent/, 'typed before Atlas was closed'); bb.done(Q);
   });
   await check('passwords are refused; the sign-in page is flagged', async () => {
     r = await run('browser_open', { url: base + '/login' });

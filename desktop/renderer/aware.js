@@ -434,8 +434,8 @@ async function approveTool(a) {
   const r = (await ask.run()) || { out: 'Error: no answer.' }; return { ...r, step: r.step || null };   // the tool says itself what it did: what was refused or failed brings no line, and none is made up for it
 }
 
-/** (page.rs: a request whose detail ends with this isn't whole.) */
-const NOT_SURE = "(Atlas can't say for sure that this is all it typed)";
+/** (page.rs: a request whose detail begins with this isn't whole.) */
+const NOT_SURE = "Atlas can't show all that will be sent: it doesn't know for sure what it typed here.";
 async function webTool(a) {
   const br = src.browser; if (!br) return { out: "Error: the browser isn't available here." };
   const tool = WEB[a.action]; if (!tool) return { out: 'Error: unknown web action.' };

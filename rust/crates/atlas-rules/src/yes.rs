@@ -203,7 +203,7 @@ pub const ALL: usize = 20_000;
 impl Item {
     /// All of it is there to be shown: it isn't too long, and wasn't cut before it came here (`DETAIL_MAX` in `askid.rs`).
     fn whole(&self) -> bool {
-        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail) && !self.detail.ends_with(crate::page::NOT_SURE)
+        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail) && !self.detail.starts_with(crate::page::NOT_SURE)
     }
 }
 

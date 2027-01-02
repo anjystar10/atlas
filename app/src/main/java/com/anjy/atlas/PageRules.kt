@@ -7,8 +7,8 @@ import org.json.JSONObject
  * copy of it here: when Rust can't answer, the request says that it isn't sure, and then a yes in the chat doesn't count. The cases: tools/yes-fixtures.json, "page".
  */
 object PageRules {
-    /** Ends a request that can't be vouched for. */
-    const val NOT_SURE = "(Atlas can't say for sure that this is all it typed)"
+    /** Begins a request that can't be vouched for. */
+    const val NOT_SURE = "Atlas can't show all that will be sent: it doesn't know for sure what it typed here."
     fun typed(record: JSONObject, field: JSONObject): JSONObject? = RustCore.only("page.typed", RustCore.args("record" to record, "field" to field), { RustCore.obj(it)?.takeIf { o -> o.has("fields") } }) { null }
     fun sends(record: JSONObject?, earlier: Boolean, press: String, page: String): String =
         RustCore.only("page.sends", RustCore.args("record" to record, "earlier" to earlier, "press" to press, "page" to page), { RustCore.str(it)!! }) { NOT_SURE }

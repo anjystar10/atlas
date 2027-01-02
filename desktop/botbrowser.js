@@ -551,7 +551,7 @@ async function sends(jobId, name, args = {}, earlier = false) {
   } else record = null;
   return rules.only('page.sends', () => ({ record, earlier: earlier && !known, press, page: wc ? wc.getURL() : '' }), () => NOT_SURE, (o) => String(o));
 }
-const NOT_SURE = "(Atlas can't say for sure that this is all it typed)";   // (page.rs; it marks a request that isn't whole)
+const NOT_SURE = "Atlas can't show all that will be sent: it doesn't know for sure what it typed here.";   // (page.rs; a request that begins with it isn't whole)
 
 /** Whether [name] with [args] needs the user's OK first (a sentence), or null. Looks at the actual element on the page. */
 async function check(jobId, title, name, args = {}) {

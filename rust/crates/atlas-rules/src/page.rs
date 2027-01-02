@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 
 /// The most fields a record holds, and the most text in them (UTF-16 units).
 const MOST: (usize, usize) = (200, 20_000);
-/// Ends the words when they can't be vouched for.
-pub(crate) const NOT_SURE: &str = "(Atlas can't say for sure that this is all it typed)";
+/// Begins the words when they can't be vouched for.
+pub(crate) const NOT_SURE: &str =
+    "Atlas can't show all that will be sent: it doesn't know for sure what it typed here.";
 
 js_re!(HUMP, r"([a-z])([A-Z])", "g");
 js_re!(
@@ -116,7 +117,8 @@ pub fn sends(x: &Value) -> String {
         out.push("What went into fields for passwords, codes and cards is hidden.".into());
     }
     if !sure {
-        out.push(NOT_SURE.into());
+        // first: a card has little room, and it must stand above its button
+        out.insert(0, NOT_SURE.into());
     }
     out.join("\n")
 }
