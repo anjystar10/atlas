@@ -5747,18 +5747,36 @@ Read: the difference from `93fec7c1`, and what every tool that asks in the chat 
 - `settingswire.js` and `Self.kt`, `called`. The sign-in before the host and everything after "?" are cut, but the path stays, and some services take their key in the path. A password that itself has an "@" in it is cut at the first one, so its end stays.
 - The name goes into the question, the saved history, and the list of settings in Atlas's instructions. So the key would go to whichever AI service is in use, with every message.
 - Only when two of his services have the same name and one has such an address. Rare, but a key must never leave the device (rule 5 of the roadmap), and before this commit it didn't this way.
-- Fix, one line in each: show only the host and port, taken after the last "@" before the path; "(number 2)" already tells apart two that are still alike. Cases: a key in the path, an "@" in the password. Status: open.
+- Fix, one line in each: show only the host and port, taken after the last "@" before the path; "(number 2)" already tells apart two that are still alike. Cases: a key in the path, an "@" in the password. Status: closed in `2231f726`.
 
 ### R39-F12 (low): "Did: …" can still stand under something that wasn't done
 - `settings.rs` `NOT_DONE` and its copies know a refusal by its first words, and some are missing. The clearest one: `projects.js` `runShown`, when a project's command changed after he was asked: "It isn't what the user said yes to any more, so it was NOT done" gets a ticked "Did: Run this…".
 - Also missing, rarer: the PC browser's "There's nothing numbered…" ("There's no " doesn't match it), "[5] is a file upload…" and "Passwords are never typed…".
 - Older than this branch, and the reply itself says it wasn't done. A new tool will miss the list again.
-- Fix: now, add these. Better: let each tool say whether it was done, and on the phone pass on the tool's own line, which is dropped today. Status: open.
+- Fix: now, add these. Better: let each tool say whether it was done, and on the phone pass on the tool's own line, which is dropped today. Status: closed in `2231f726`.
 
 **Not verified:** F11 and F12 were read, not seen happening. His own devices and a real AI were not tried.
 
 Open at `700a518e`: 2 (F11 medium, F12 low). The REVIEWED line above is for `93fec7c1` only; none for this commit.
 Verdict: **ship after F11.** It needs only a look at that one change.
+
+### Fourth pass, at `2231f726eb2796851467f55ff6d7b7aadb20fce0`
+
+Read: the difference from `700a518e`, and the lines that each tool that asks in the chat brings back. By reading and CI only.
+
+**CI, looked up by me, all green on this commit, first try:** Compile check 53259367884 (715 PC tests), Rust core 53259367924, Files on device 53259367977 (both Androids: no part of a made-up key or password in what the AI is told), Real hand 53259367835, Real hand on device 53259367832. The red branch `4a1f578e` fails Compile check 53259375002, Rust core 53260470568 and Files on device 53260475993.
+
+- **F11 closed, on both devices.** One rule in Rust, with the same in JavaScript and Kotlin, shows only host and port. The path, what follows it and the sign-in are never shown. An address it can't read for sure (an "@" further on, another kind of address, odd characters, no "https://") shows nothing, and the services get numbers instead. I found no odd address that gets a path, a query or a password through. 35 cases by hand hold all three to it.
+- **F12 closed, on both devices.** No line is made up any more: each tool brings its own, only when it did something, and the list of first words is gone. Every action that can be asked about in the chat brings a line when it is done, so nothing done goes unmentioned.
+- **Nothing new that needs a fix.** Two things to know, both can wait:
+  - The host itself is shown. A service that puts a secret in its host name would show that, but only when two services share a name.
+  - On the phone, a browser step that failed brings a line that says so ("Couldn't find “…”", "No page open"). It is true, though it stands where done things stand.
+
+**Not verified:** his own phone and PC, a real AI, real speech.
+
+Open at `2231f726`: none.
+REVIEWED self-settings 2231f726eb2796851467f55ff6d7b7aadb20fce0: 0 open
+Verdict: **ship.** Still for King Anjy to decide: the extra questions and settings by voice, above.
 
 ## R38: Atlas as one (`atlas-one`), 2027-01-02
 
