@@ -81,7 +81,7 @@ class SettingsFilesTest {
         set(Trading::class.java, "book", NamedBook(SealedFile(SealedStoresTest.MemDisk(), "trading-keys.enc", box, { main, parked -> StoreMerge.byName(main, parked) { true } }, {})))
         restart()
     }
-    @After fun stop() { RustCore.pretend = null; onPlace = null; onCancel = null; onFiles = null; open = emptyList(); positions = "[]"; trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
+    @After fun stop() { RustStandIn.pretend = null; onPlace = null; onCancel = null; onFiles = null; open = emptyList(); positions = "[]"; trading.setReadable(true); connections.setReadable(true); restart(); set(Trading::class.java, "book", null); (Trading::class.java.getDeclaredField("brokers").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear(); dir.deleteRecursively() }
 
     private val account = """{"id":"a","name":"Demo","broker":"bybit","mode":"paper","updatedAt":1,"limits":{"maxOrderUsd":20,"maxDailyLossUsd":5,"maxOrdersPerDay":3,"symbols":[],"hours":null}}"""
     private fun unreadable(f: File, body: () -> Unit) {
@@ -108,7 +108,7 @@ class SettingsFilesTest {
     private fun hisLimits(more: String = "") = JSONObject("""{"accountId":"a","enabled":true,"symbols":["BTCUSDT"],"maxOrderUsd":20,"maxContracts":1,"maxDailyLossUsd":5,"expiresAt":$later}""").also { p -> if (more.isNotEmpty()) JSONObject(more).let { m -> for (k in m.keys()) p.put(k, m.get(k)) } }.toString()
     /** A pretended Rust: it says what Kotlin says, but for what [wrong] changes in it. */
     private fun rustSays(wrong: (JSONObject) -> Unit) {
-        RustCore.pretend = { rule, x ->
+        RustStandIn.pretend = { rule, x ->
             if (rule != "trade.check") null else {
                 val v = TradeRules.checkKt(x.getJSONObject("order"), x.getJSONObject("inst"), x.getJSONObject("market"), x.getJSONObject("account"), x.getJSONObject("state"), x.optJSONObject("plan"))
                 (if (v.ok) JSONObject().put("ok", true).put("order", JSONObject(v.order.toString())).put("needsApproval", v.needsApproval).put("coveredByPlan", v.coveredByPlan).put("coveredByLimits", v.coveredByLimits)
@@ -147,16 +147,46 @@ class SettingsFilesTest {
             assertTrue("$what: ${r.need}", r.need == null && r.out!!.contains("didn't agree")); assertEquals(what, 0, placed); assertTrue("$what is counted", RustCore.differed.get() > 0) }
     }
     @Test fun aYesFromRustNeverLiftsWhatKotlinRefuses() {
-        live(hisPlan()); RustCore.pretend = { rule, x -> if (rule != "trade.check") null else JSONObject().put("ok", true).put("order", JSONObject().put("symbol", "BTCUSDT").put("side", "buy").put("type", "market").put("qty", "0.01").put("stopLoss", "49000").put("closing", false))
+        live(hisPlan()); RustStandIn.pretend = { rule, x -> if (rule != "trade.check") null else JSONObject().put("ok", true).put("order", JSONObject().put("symbol", "BTCUSDT").put("side", "buy").put("type", "market").put("qty", "0.01").put("stopLoss", "49000").put("closing", false))
             .put("needsApproval", false).put("coveredByPlan", x.has("plan")).put("coveredByLimits", false).put("estUsd", 10).put("worstCaseUsd", 10).put("summary", "fine").toString() }
         assertTrue(buy(500).startsWith("Not done")); assertEquals(0, placed)
         rustSays { o -> for (k in o.keys().asSequence().toList()) o.remove(k); o.put("ok", false).put("reasons", JSONArray()) }
         assertTrue("a no without a reason is a no", trade().out!!.contains("didn't agree")); assertEquals(0, placed)
     }
+    /** PC-R11: [now] happens while an order is being checked, once: after its plan and limits were read, before it is counted. */
+    private fun meanwhile(now: () -> Unit) { var done = false; RustStandIn.pretend = { rule, _ -> if (rule == "trade.check" && !done) { done = true; now() }; null } }
+    @Test fun aCoverThatIsGoneByTheTimeTheOrderIsCountedAsks() {
+        val close = """{"symbol":"BTCUSDT"}"""; toClose = JSONObject("""{"symbol":"BTCUSDT","side":"sell","type":"market","qty":"0.001","closing":true}""")
+        // two bots, one place left in the plan
+        var other: Trading.Res? = null
+        live(hisPlan("{\"maxOrders\":1}")); meanwhile { other = trade() }
+        val r = trade(); assertTrue("the other one went: ${other?.out}", other!!.out!!.startsWith("Sent"))
+        assertTrue("he is asked about the second: ${r.out}", r.need != null && r.ticket != null); assertEquals(1, placed)
+        assertEquals(1, JSONObject(trading.readText()).getJSONObject("plans").getJSONObject("a").getInt("used")); assertEquals("only what was sent is counted", 1, ordersToday())
+        assertTrue(trade(ticket = r.ticket).out!!.startsWith("Sent")); assertEquals(2, placed)
+        // he turns his limits off in between, for an order and for a close
+        for ((tool, args) in listOf("trade_order" to order, "trade_close" to close)) {
+            live(null, hisLimits()); meanwhile { Trading.setStanding(ctx, "a", null) }
+            val q = trade(tool, args); assertTrue("$tool: ${q.out}", q.need != null); assertEquals(tool, 0, placed)
+            assertTrue(trade(tool, "{}", ticket = q.ticket).out!!.startsWith("Sent")); assertEquals(tool, 1, placed)
+            // and nothing changed in between: no question
+            live(null, hisLimits()); meanwhile {}; assertTrue(tool, trade(tool, args).out!!.startsWith("Sent")); assertEquals(tool, 1, placed)
+        }
+    }
+    /** PC-R12: he is never left in a position because the two checks don't agree. */
+    @Test fun aCloseTheCopiesDontAgreeOnAsks() {
+        toClose = JSONObject("""{"symbol":"BTCUSDT","side":"sell","type":"market","qty":"0.001","closing":true}""")
+        for ((what, wrong) in listOf<Pair<String, (JSONObject) -> Unit>>("Rust refuses" to says { o -> o.put("ok", false).put("reasons", JSONArray().put(JSONObject().put("code", "x").put("text", "No."))) },
+            "Rust closes more" to says { it.getJSONObject("order").put("qty", "0.005") }, "Rust sells something else" to says { it.getJSONObject("order").put("symbol", "ETHUSDT") })) {
+            live(null, hisLimits()); rustSays(wrong); val r = trade("trade_close", """{"symbol":"BTCUSDT"}""")
+            assertTrue("$what: ${r.out}", r.need != null && r.need!!.contains("0.001000 BTCUSDT") && r.need!!.contains("didn't agree")); assertEquals(what, 0, placed)
+            assertTrue(what, trade("trade_close", "{}", ticket = r.ticket).out!!.startsWith("Sent")); assertEquals(what, 1, placed)
+        }
+    }
     @Test fun ordinaryOrdersGetNoNewQuestionAndCountAgainstTheirPlan() {
         fun used() = JSONObject(trading.readText()).getJSONObject("plans").getJSONObject("a").getInt("used")
         for (engine in listOf("the app's own", "a pretended Rust")) {
-            RustCore.pretend = null; if (engine != "the app's own") rustSays {}; RustCore.differed.set(0)
+            RustStandIn.pretend = null; if (engine != "the app's own") rustSays {}; RustCore.differed.set(0)
             live(hisPlan()); assertEquals("ok", trade(prepare = true).out); assertTrue(engine, trade().out!!.startsWith("Sent")); assertEquals(1, placed); assertEquals(engine, 1, used())
             live(null, hisLimits()); assertEquals("ok", trade(prepare = true).out); assertTrue(engine, trade().out!!.startsWith("Sent")); assertEquals(1, placed)
             live(mode = "paper"); assertTrue(engine, trade().out!!.startsWith("Sent")); assertEquals(1, placed)
