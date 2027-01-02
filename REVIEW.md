@@ -6005,7 +6005,7 @@ Pass at `ec974317`, all of `4df019cc..ec974317` read. Code and CI, and four smal
 
 **CI, looked up by me:**
 - On this commit, at 08:05 UTC: **Compile check 53267124306 and Real hand 53267124335 are green.** Erase on device 53267124319, Files on device 53267124340 and Real hand on device 53267124309 were still running; Rust core 53267124300 and Voice engines 53267124301 were waiting for a machine.
-- At `7de945f6`, the commit before: Files on device 53264195563, Real hand on device 53264195696, Voice engines 53264195650 and Compile check 53264195643 are green. **Rust core has not finished on any commit of this branch** (each run was cancelled by the next push), so the new Rust tests have no result yet. The erase check's fix hasn't been seen to work yet either.
+- At `7de945f6`, the commit before: Files on device 53264195563, Real hand on device 53264195696, Voice engines 53264195650 and Compile check 53264195643 are green. **Rust core has not finished on any commit of this branch** (each run was cancelled by the next push), so the new Rust tests have no result yet. Later, at 08:16 UTC: Erase on device 53267124319 is green, so the erase check's fix works. The other four were cancelled when the branch moved on to `291dc576`, which I haven't read.
 - Two earlier reds, explained. Real hand at `7de945f6` (53264195706): "he is told to click on Atlas first" in `seen.e2e.js`. The same line failed on `atlas-one` at `90a64e78` and on `atlas-one-pc-yes`, both without the guard, so it isn't the guard's. Erase on device at `7de945f6` (53264195505): the guard itself, which stopped the run because Atlas asked for the sync cloud; `d5f870ff` expects that one name.
 
 **Good:**
