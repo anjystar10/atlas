@@ -116,7 +116,7 @@ class RustCoreTest {
     @Test
     fun tradeMatchesTheFixturesAndTradeRulesKt() {
         val tf = fixture("trade-fixtures.json")
-        val diffs = mutableListOf<String>()
+        val diffs = mutableListOf<String>(); RustCore.differed.set(0)
         val cases = list(tf, "cases") + list(fixture("trade-number-fixtures.json"), "cases")   // and the absurd numbers (R26)
         for (c in cases) {
             val plan = c.optJSONObject("plan")
@@ -135,6 +135,7 @@ class RustCoreTest {
             val r = TradeRules.stopFromOther(c.getJSONObject("state"), c.optJSONObject("rec"))
             if (r != TradeRules.stopFromOtherKt(c.getJSONObject("state"), c.optJSONObject("rec"))) diffs += "stopFromOther ${c.optString("name")}: $r"
         }
+        assertEquals("the stop's two copies", 0, RustCore.differed.get())
         differences("trade", diffs, cases.size)
     }
 

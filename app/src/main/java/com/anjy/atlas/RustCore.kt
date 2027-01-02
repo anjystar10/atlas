@@ -63,9 +63,6 @@ object RustCore {
         else -> "Rust core not loaded yet"
     }
 
-    /** For tests only: a pretended Rust, which answers in place of the real one (null: Kotlin answers). */
-    @Volatile internal var pretend: ((String, JSONObject) -> String?)? = null
-
     /** Times both copies were asked, or Rust's yes was looked at again, and it didn't fit: the stricter answer was used. */
     val differed = AtomicInteger()
     /** [what]: where they differ, never what is in it. */
@@ -73,7 +70,7 @@ object RustCore {
 
     /** Runs [rule] in Rust with [args]; null when the core is off or the call failed (then the caller uses Kotlin). */
     fun call(rule: String, args: JSONObject): String? {
-        pretend?.let { return it(rule, args) }
+        RustStandIn.answer(rule, args)?.let { return it }   // (only ever in the unit tests)
         if (!enabled) return null
         return try { com.anjy.atlas.rust.rulesCall(rule, args.toString()) } catch (t: Throwable) { fellBack(rule, t); null }
     }

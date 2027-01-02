@@ -43,7 +43,7 @@ object Trading {
     private val asking = setOf("trade_order", "trade_close", "trade_plan")
 
     /** [traded]: it went through all the same (it filled, and was closed again), so it counts. [unsure]: no (readable) answer came back, so a request that was sent may still have been carried out. */
-    class TradeError(msg: String, val unsure: Boolean = false, val traded: Boolean = false) : Exception(msg)
+    open class TradeError(msg: String, val unsure: Boolean = false, val traded: Boolean = false) : Exception(msg)
     /** A tool's answer: [out], or [need] (the summary the user must approve) with its [ticket]. */
     class Res(val out: String? = null, val need: String? = null, val ticket: String? = null, val title: String = "Allow This?", val button: String = "Allow",
               /** What a stop couldn't do: shown wherever he pressed it. */
@@ -633,7 +633,9 @@ object Trading {
     }
     private fun planFor(ctx: Context, a: JSONObject): JSONObject? = state(ctx).optJSONObject("plans")?.optJSONObject(a.optString("id"))?.takeIf { it.optLong("expiresAt") == 0L || it.optLong("expiresAt") > System.currentTimeMillis() }
 
-    private class Assessed(val v: TradeRules.Verdict, val market: JSONObject, val b: Broker)
+    private class Assessed(val v: TradeRules.Verdict, val market: JSONObject, val b: Broker, val inst: JSONObject, val state: JSONObject)
+    /** His plan was used up, or his limits were changed, while the order was on its way: nothing was sent, and he is asked. */
+    private class CoverGone : TradeError("What you had approved for this was used up or changed meanwhile, so nothing was sent.")
     private fun assess(ctx: Context, a: JSONObject, order: JSONObject): Assessed {
         val b = broker(ctx, a)
         // closing needs neither a price nor the account's numbers: without them its value isn't shown, and a LIVE one asks (R26-R5)
@@ -647,10 +649,11 @@ object Trading {
             .put("standing", state(ctx).optJSONObject("standing")?.optJSONObject(a.optString("id")) ?: JSONObject.NULL)
         val o = JSONObject(order.toString()).put("symbol", inst.optString("symbol"))
         RustTrade.note("st", st); RustTrade.clock(st.optString("day"), minute, iso, st.optLong("now"))
-        return Assessed(TradeRules.check(o, inst, market, a, st, planFor(ctx, a)).also { RustTrade.verdict(it) }, market, b)
+        return Assessed(TradeRules.check(o, inst, market, a, st, planFor(ctx, a)).also { RustTrade.verdict(it) }, market, b, inst, st)
     }
 
-    private fun send(ctx: Context, a: JSONObject, v: TradeRules.Verdict, s: Assessed, closeContract: String?): String {
+    /** [yes]: he approved this very order (its ticket was just taken). */
+    private fun send(ctx: Context, a: JSONObject, v: TradeRules.Verdict, s: Assessed, closeContract: String?, yes: Boolean): String {
         // the one place an order leaves Atlas
         // the price it fills at: a stop entry fills at its stop, so its brackets are measured from there (as check() measured the risk)
         val n = v.order!!
@@ -664,8 +667,14 @@ object Trading {
         val closing = o.optBoolean("closing")
         fun shadowCount() = RustTrade.note("counted", JSONObject().put("orders", !closing).put("plan", v.coveredByPlan))
         fun counted(): Boolean { if (closing) shadowCount(); return !closing || !v.coveredByPlan || count(ctx) { d -> d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1) } } }
+        // LIVE without a question: does the cover still hold in [d], the settings as they are at this very moment? (PC-R11)
+        fun sure(d: JSONObject) {
+            if (a.optString("mode") != "live" || yes) return
+            val id = a.optString("id"); val now = JSONObject(s.state.toString()).put("now", System.currentTimeMillis()).put("standing", d.optJSONObject("standing")?.optJSONObject(id) ?: JSONObject.NULL)
+            if (!TradeRules.covered(v, s.inst, s.market, a, now, d.optJSONObject("plans")?.optJSONObject(id))) throw CoverGone()
+        }
         // (a run that ends here was stopped by the phone's own state, not by a decision the shadow can check)
-        val takeBack = if (closing) null else try { reserve(ctx, a, v.coveredByPlan) } catch (e: Exception) { RustTrade.skip(); throw e }
+        val takeBack = if (closing) { try { sure(state(ctx)) } catch (e: CoverGone) { RustTrade.skip(); throw e }; null } else try { reserve(ctx, a, v.coveredByPlan, ::sure) } catch (e: Exception) { RustTrade.skip(); throw e }
         if (!closing) shadowCount()
         val (id, notes) = try {
             if (o.optBoolean("closing") && closeContract != null) { s.b.closeContract(closeContract); "close" to emptyList<String>() } else s.b.place(o, tag)
@@ -688,7 +697,7 @@ object Trading {
      * Before an order goes out: it's counted, on disk, against today's trades and its plan. Throws, with nothing sent, when it
      * can't be. Returns how to take that back (for an order that certainly didn't go through). (R13-R7)
      */
-    private fun reserve(ctx: Context, a: JSONObject, byPlan: Boolean): () -> Unit {
+    private fun reserve(ctx: Context, a: JSONObject, byPlan: Boolean, sure: (JSONObject) -> Unit): () -> Unit {
         val id = a.optString("id"); val day = localNow().first
         fun add(d: JSONObject, n: Int) {
             val days = d.optJSONObject("days") ?: JSONObject().also { d.put("days", it) }
@@ -698,7 +707,7 @@ object Trading {
         }
         edit(ctx) { d ->
             // the stop switch, or another order, may have come in while the broker was answering
-            still(d, a)
+            still(d, a); sure(d)
             val cur = d.optJSONObject("days")?.optJSONObject(id)
             if (cur?.optString("day") == day && cur.optInt("ordersToday") >= TradeRules.limitsFor(a).maxOrdersPerDay) throw TradeError("Today's number of trades is used up. Nothing was sent.")
             add(d, 1)
@@ -762,27 +771,27 @@ object Trading {
         if (ticket != null) {
             val (t, a) = takeTicket(ctx, ticket, "order")
             val s = assess(ctx, a, t.payload)
-            return if (!s.v.ok) refused(ctx, a, t.payload, s.v) else Res(send(ctx, a, s.v, s, null))
+            return if (!s.v.ok) refused(ctx, a, t.payload, s.v) else Res(send(ctx, a, s.v, s, null, yes = true))
         }
         val a = pick(ctx, args.optString("account"))
         val asked = TradeRules.askedOrder(args); val o = asked.value ?: return Res("Error: ${asked.error}")
         val s = assess(ctx, a, o)
         if (prepare && !(s.v.ok && s.v.needsApproval)) return Res(out = "ok")
         if (!s.v.ok) return refused(ctx, a, o, s.v)
-        if (s.v.needsApproval) {
+        fun ask(): Res {
             val n = s.v.order!!
             val frozen = JSONObject().put("symbol", n.optString("symbol")).put("side", n.optString("side")).put("type", n.optString("type")).put("qty", n.optString("qty"))
                 .put("limit", n.opt("price")).put("stop", n.opt("stop")).put("stopLoss", n.opt("stopLoss")).put("takeProfit", n.opt("takeProfit"))
             return Res(need = s.v.summary, ticket = ticketFor("order", a, frozen), title = if (a.optString("mode") == "live") "Place This LIVE Order?" else "Place This PAPER Order?", button = "Place Order")
         }
-        return Res(send(ctx, a, s.v, s, null))
+        return if (s.v.needsApproval) ask() else try { Res(send(ctx, a, s.v, s, null, yes = false)) } catch (_: CoverGone) { ask() }
     }
 
     private fun close(ctx: Context, args: JSONObject, prepare: Boolean, ticket: String?): Res {
         if (ticket != null) {
             val (t, a) = takeTicket(ctx, ticket, "close")
             val s = assess(ctx, a, t.payload)
-            return if (!s.v.ok) refused(ctx, a, t.payload, s.v) else Res(send(ctx, a, s.v, s, t.payload.optString("closeContract").ifEmpty { null }))
+            return if (!s.v.ok) refused(ctx, a, t.payload, s.v) else Res(send(ctx, a, s.v, s, t.payload.optString("closeContract").ifEmpty { null }, yes = true))
         }
         val a = pick(ctx, args.optString("account"))
         TradeRules.unknownArgs("trade_close", args)?.let { return Res(stillOpen("Error: $it")) }
@@ -797,8 +806,8 @@ object Trading {
         val s = assess(ctx, a, co)
         if (prepare && !(s.v.ok && s.v.needsApproval)) return Res(out = "ok")
         if (!s.v.ok) return refused(ctx, a, co, s.v)
-        if (s.v.needsApproval) return Res(need = s.v.summary, ticket = ticketFor("close", a, co), title = if (a.optString("mode") == "live") "Close This LIVE Position?" else "Close This PAPER Position?", button = "Close It")
-        return Res(send(ctx, a, s.v, s, co.optString("closeContract").ifEmpty { null }))
+        fun ask() = Res(need = s.v.summary, ticket = ticketFor("close", a, co), title = if (a.optString("mode") == "live") "Close This LIVE Position?" else "Close This PAPER Position?", button = "Close It")
+        return if (s.v.needsApproval) ask() else try { Res(send(ctx, a, s.v, s, co.optString("closeContract").ifEmpty { null }, yes = false)) } catch (_: CoverGone) { ask() }
     }
 
     private fun plan(ctx: Context, args: JSONObject, prepare: Boolean, ticket: String?): Res {
