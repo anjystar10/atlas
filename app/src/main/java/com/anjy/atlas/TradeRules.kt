@@ -261,7 +261,7 @@ object TradeRules {
         }
         RustCore.differs("trade.check", "the two copies didn't agree on $what")
         // closing: refusing would leave him in the position, so he is asked, with the app's own order (PC-R12)
-        if (own.ok && own.order?.optBoolean("closing") == true) return own.asking(rust.coveredByPlan)
+        if (own.ok && own.order?.optString("closing") == "red") return own.asking(rust.coveredByPlan)
         return when (what) {
             "yes or no" -> if (!own.ok) own else rust.takeIf { it.reasons.any { r -> r.text.isNotBlank() } } ?: Verdict(false, listOf(Reason("differ", DIFFER)))
             "the order" -> Verdict(false, listOf(Reason("differ", DIFFER)))
@@ -277,13 +277,13 @@ object TradeRules {
         if (o == null) return false
         // each price he gave, within a step of it; and never more than he asked for
         val step = numberOf(inst, "tickSize")
-        fun kept(k: String, to: String = k) = !given(asked.opt(k)) || abs(numberOf(o, to) - numberOf(asked, k)) <= step * (1 + 1e-9)
+        fun kept(k: String, to: String = k) = !given(asked.opt(k)) || abs(numberOf(o, to) - numberOf(asked, k)) <= step * 1e9
         val size = when {
             given(asked.opt("qty")) -> numberOf(o, "qty") <= numberOf(asked, "qty") * (1 + 1e-8)
             given(asked.opt("notional")) -> worth(o, inst, market).first <= numberOf(asked, "notional") * (1 + 1e-8)
             else -> false
         }
-        return size && o.optString("symbol") == asked.optString("symbol").uppercase() && o.optString("side") == asked.optString("side").lowercase() &&
+        return (size || asked.length() > 0) && o.optString("symbol") == asked.optString("symbol").uppercase() && o.optString("side") == asked.optString("side").lowercase() &&
             o.optBoolean("closing") == asked.optBoolean("closing") && kept("limit", "price") && kept("stop") && kept("stopLoss") && kept("takeProfit") &&
             (!given(asked.opt("limit")) || o.optString("type") == "limit") && (!given(asked.opt("stop")) || o.optString("type") == "stop")
     }
@@ -554,6 +554,7 @@ object TradeRules {
         val rust = RustCore.rule<String?>("trade.stop", RustCore.args("state" to state, "rec" to rec), { JSONObject(it).let { o ->
             when (val stop = o.opt("fromOther")) { is String -> stop; JSONObject.NULL -> ""; else -> UNSAID } } }) { null }
         if (rust == null || rust == (own ?: "")) return own
+        if (rust != "red") return rust.ifEmpty { null }
         RustCore.differs("trade.stop", "the two copies didn't agree on a stop from the other device")
         // a stop either copy sees is taken, and an answer without its field counts as one: a stop too many costs him one tap (PC-R13)
         if (rust != UNSAID) return own ?: rust

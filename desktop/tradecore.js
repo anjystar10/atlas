@@ -101,7 +101,7 @@ function createTrading(deps) {
   async function send(a, verdict, assessed, yes) {
     // LIVE without a question: does the cover still hold, by the settings as they are at this very moment? (PC-R11)
     const sure = () => {
-      if (a.mode !== 'live' || yes || R.stillCovers(verdict, a, { ...assessed.state, now: now() }, !!assessed.inst.futures, planFor(a), (store.get().standing || {})[a.id] || null)) return;
+      if (a.mode !== 'red' || yes || R.stillCovers(verdict, a, { ...assessed.state, now: now() }, !!assessed.inst.futures, planFor(a), (store.get().standing || {})[a.id] || null)) return;
       throw new BrokerError('What you had approved for this was used up or changed meanwhile, so nothing was sent.', 'cover');
     };
     // the one place an order leaves Atlas

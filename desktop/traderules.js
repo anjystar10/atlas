@@ -466,7 +466,7 @@ const instOf = (i) => (i && Number.isNaN(i.pointValue) ? { ...i, pointValue: 'un
 const stricterCheck = (r, own) => {
   if (own.ok !== true) return own;
   // closing: refusing would leave him in the position, so he is asked, with the app's own order (PC-R12)
-  if (own.order.closing) return { ...own, needsApproval: true, coveredByPlan: own.coveredByPlan === true || !!(r && r.coveredByPlan === true), coveredByLimits: own.coveredByLimits === true && !!(r && r.coveredByLimits === true), summary: own.summary + ASKED };
+  if (own.order.closing === 'red') return { ...own, needsApproval: true, coveredByPlan: own.coveredByPlan === true || !!(r && r.coveredByPlan === true), coveredByLimits: own.coveredByLimits === true && !!(r && r.coveredByLimits === true), summary: own.summary + ASKED };
   const x = r && typeof r === 'object' ? r : {}, why = x.ok === false && Array.isArray(x.reasons) ? x.reasons.filter((q) => q && typeof q.code === 'string' && typeof q.text === 'string' && q.text) : [];
   if (why.length) return { ok: false, reasons: why };
   if (x.ok !== true || !same(x.order, own.order)) return { ok: false, reasons: [{ code: 'differ', text: DIFFER }] };

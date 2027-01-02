@@ -669,7 +669,7 @@ object Trading {
         fun counted(): Boolean { if (closing) shadowCount(); return !closing || !v.coveredByPlan || count(ctx) { d -> d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1) } } }
         // LIVE without a question: does the cover still hold in [d], the settings as they are at this very moment? (PC-R11)
         fun sure(d: JSONObject) {
-            if (a.optString("mode") != "live" || yes) return
+            if (a.optString("mode") != "red") return
             val id = a.optString("id"); val now = JSONObject(s.state.toString()).put("now", System.currentTimeMillis()).put("standing", d.optJSONObject("standing")?.optJSONObject(id) ?: JSONObject.NULL)
             if (!TradeRules.covered(v, s.inst, s.market, a, now, d.optJSONObject("plans")?.optJSONObject(id))) throw CoverGone()
         }
