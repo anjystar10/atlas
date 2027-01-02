@@ -86,7 +86,8 @@ object ConversationOnDevice {
 
             // a side question while something is being done gets its short answer (R35-R7); a line nobody asked for doesn't
             fun aside(add: String?): String { fresh(); g.next(listOf(text(700, "I'll do it now. "), call(300, "remember", JSONObject().put("text", "The ladder is in the shed"))), listOf(call(500, "say", JSONObject().put("text", "It's ten past six."))), listOf(text(100, "Saved.")))
-                ask("Remember that the ladder is in the shed."); SystemClock.sleep(250); if (add != null) main { Conversation.interject(ctx, add) }; idle(); quiet(); return g.asked.last().toString() }
+                ask("Remember that the ladder is in the shed."); until(5_000) { g.asked.size == 1 }   // the first step has begun: on a slow emulator a fixed wait put his words before it
+                if (add != null) main { Conversation.interject(ctx, add) }; idle(); quiet(); return g.asked.last().toString() }
             check("chat: a side question is answered while it works", "Said it" in aside("What time is it?") && "It's ten past six." in said, said.toList())
             check("chat: otherwise the AI is told the real reason", "While you are doing something" in aside(null) && "It's ten past six." !in said, said.toList())
 
