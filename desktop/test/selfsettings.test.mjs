@@ -204,6 +204,10 @@ test('every change says the new value, and where no page shows it, that too', ()
   assert.match(R.decide({ device: 'phone', setting: 'alarm_sound', value: 'off', approved: true }).say, /^Alarm Sound is now off\. No page here shows it/);
 });
 
+test('in the HUD, which is always dark, the answer says where light shows', async () => {
+  const p = pc({ prefs: { hud: true } }); says('light mode please'); assert.match((await p.run({ action: 'change', setting: 'theme', value: 'light' })).step, /now light\. The HUD itself stays dark/);
+});
+
 test('his own things are refused in plain words, with the place', async () => {
   const p = pc(), before = JSON.stringify(p.prefs); const asks = aware.listAsks().length;
   says('raise my trading limits'); assert.match((await p.run({ action: 'change', setting: 'trading limits', value: '500' })).out, /can't change Trading Limits myself.*Me → Trading/);

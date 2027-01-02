@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /**
  * Atlas changes its own settings on real Android, through the tool its AI calls, decided by the Rust core inside the app:
- * only when his own message asks, never his own things, and each change can be put back. FilesOnDevice starts it.
+ * only when his own message asks, never what is his alone, and each change can be put back. FilesOnDevice starts it.
  */
 internal object SelfOnDevice {
     fun run(ins: Instrumentation, check: (String, Boolean, Any?) -> Unit) {

@@ -40,7 +40,7 @@ export function wire({ brain, voice, aware, store, host, hud, themes, applyTheme
     listen_language: { get: () => voice.language() || 'auto', set: (v) => voice.setLanguage(v) },
     time_to_finish: { get: () => onOff(voice.patient()), set: (on) => voice.setPatient(on) },
     known_words: { get: () => voice.taughtWords().join('\n'), set: (v) => voice.setTaughtWords(v.split('\n')) },
-    theme: { get: () => pref('theme', 'dark'), set: (v) => { setPref('theme', v); applyTheme(); } },
+    theme: { get: () => pref('theme', 'dark'), set: (v) => { setPref('theme', v); applyTheme(); return v === 'light' && hud.active() ? 'The HUD itself stays dark: it shows in the normal window.' : ''; } },
     color_theme: { get: () => themes.current().name, names: () => themes.all.map((t) => t.name), set: (name) => { setPref('palette', themes.all.find((t) => t.name === name).id); applyTheme(); refresh(true); } },
     on_screen: { get: () => onOff(pref('onScreen', true)), set: (on) => { setPref('onScreen', on); host.showOrb(on); } },
     alarm_sound: state('sound', true),
@@ -78,11 +78,13 @@ export function wire({ brain, voice, aware, store, host, hud, themes, applyTheme
   async function apply(d, undoing) {
     const from = get(d.id), m = MAP[d.id];
     if (!m) return { out: `Error: ${d.id} can't be reached here.` };
-    try { await m.set(R.byId(d.id).kind === 'flag' ? d.value === 'on' : d.value); } catch (e) { return { out: `Error: nothing was changed. ${e.message}` }; }
+    let note = '';   // what he should know with it, in the setting's own words
+    try { note = await m.set(R.byId(d.id).kind === 'flag' ? d.value === 'on' : d.value); } catch (e) { return { out: `Error: nothing was changed. ${e.message}` }; }
     const to = get(d.id);
     if (from !== null && from !== to) { const rest = undoing ? history().filter((e) => e.id !== d.id) : history(); setPref('selfUndo', [{ id: d.id, from, to }, ...rest].slice(0, KEEP)); }
     refresh(false);
-    return { out: `${d.say} Tell them so in one short line${undoing ? '' : ', and that they can say “put it back”'}.`, step: d.say };
+    const say = typeof note === 'string' && / /.test(note) ? `${d.say} ${note}` : d.say;
+    return { out: `${say} Tell them so in one short line${undoing ? '' : ', and that they can say “put it back”'}.`, step: say };
   }
   async function change(a, undoing) {
     await startAsk();
