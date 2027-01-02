@@ -538,7 +538,7 @@ export component Sheet inherits Rectangle {
                             danger: root.danger;
                             key: "sheet:" + root.key;
                             answers: root.answers;
-                            in-view: true || self.absolute-position.y >= pane.absolute-position.y && self.absolute-position.y + self.height <= pane.absolute-position.y + pane.height;
+                            in-view: self.absolute-position.y >= pane.absolute-position.y && self.absolute-position.y + self.height <= pane.absolute-position.y + pane.height;
                             card-x: pane.absolute-position.x;
                             card-y: pane.absolute-position.y;
                             card-w: pane.width;
