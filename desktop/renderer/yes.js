@@ -11,6 +11,8 @@ const toPut = (o) => ({ can: list(o.can), missed: o.missed === true });
 export const judge = ({ text, hand, trust }) => only('yes.judge', () => ({ text: String(text || ''), hand: hand === true, trust }), () => ({ yes: false, always: false, no: 'off', why: OFF }),
   (o) => ({ yes: o.yes === true && o.no == null, always: o.yes === true && o.always === true, no: o.yes === true ? null : o.no || 'off', why: o.why || '' }));
 export const OFF = "the part of Atlas that checks a yes isn't running, so a written or spoken one doesn't count now. They can press Allow on its card, or restart Atlas";
+/** Typed, or heard with a good score: sure enough to act on as a request of his own (his settings). */
+export const sure = (trust) => only('yes.sure', () => ({ trust }), () => false, (o) => o === true);
 /** What the last finished reply put to him: { can, missed }. */
 export const put = ({ told, newest, reached }) => only('yes.put', () => ({ told, newest: newest === true, reached: reached === true }), NOTHING, toPut);
 /** What a message that just came in can answer. */

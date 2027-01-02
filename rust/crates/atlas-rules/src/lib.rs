@@ -32,6 +32,7 @@
 //! | [`bot_files`] | `BotFileRules.kt` (the PC's: `botfiles.js`, `sheets.js`) | `BotFileRulesTest.kt` |
 //! | [`mind`] | `minddata.js`, `build()` of `mind.js` (laptop only so far) | `tools/mind-fixtures.json` |
 //! | [`home`] | `homelist.js` (laptop only so far) | `tools/mind-fixtures.json` (`home`) |
+//! | [`settings`] | `desktop/test/settingsrules.js` / `SettingsRules.kt` (Atlas's own settings) | `tools/settings-fixtures.json` |
 //! | [`projects`] | `projectrules.js` (laptop only) | `logic.test.mjs` |
 //!
 //! Where JavaScript, Kotlin and Rust disagree about a string operation (whitespace, lowercasing), the rules follow
@@ -68,6 +69,7 @@ pub mod mind;
 pub mod plain;
 pub mod projects;
 pub mod schedule;
+pub mod settings;
 pub mod sync;
 pub mod templates;
 pub mod threads;

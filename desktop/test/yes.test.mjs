@@ -6,7 +6,7 @@ import * as Y from '../renderer/yes.js';
 import * as aware from '../renderer/aware.js';
 
 const F = JSON.parse(fs.readFileSync(new URL('../../tools/yes-fixtures.json', import.meta.url), 'utf8')), real = globalThis.atlasRules, here = !!real;
-const ways = { 'yes.judge': (a) => { const { yes, always, no, why } = Y.judge(a); return { yes, always, no, why }; }, 'yes.put': Y.put, 'yes.heard': Y.heard, 'yes.answers': (a) => Y.answers(a.can, a.waiting), 'yes.mayPassOn': Y.mayPassOn, 'yes.saysAll': (a) => Y.saysAll(a.text), 'yes.reached': Y.reached };
+const ways = { 'yes.judge': (a) => { const { yes, always, no, why } = Y.judge(a); return { yes, always, no, why }; }, 'yes.put': Y.put, 'yes.heard': Y.heard, 'yes.answers': (a) => Y.answers(a.can, a.waiting), 'yes.mayPassOn': Y.mayPassOn, 'yes.saysAll': (a) => Y.saysAll(a.text), 'yes.sure': (a) => Y.sure(a.trust), 'yes.reached': Y.reached };
 
 test('the shared cases, asked as the app asks them', { skip: here ? false : 'needs Rust (Windows, after npm ci)' }, () => {
   let n = 0;
@@ -26,9 +26,9 @@ test('when Rust is gone, breaks, or answers nonsense, nothing is a yes', async (
   const script = (made) => `globalThis.atlasRules = ${made}; const Y = await import(${JSON.stringify(url('../renderer/yes.js'))}), A = await import(${JSON.stringify(url('../renderer/aware.js'))});
     A.heard('yes'); const s = new Y.Seen();
     process.stdout.write(JSON.stringify([A.consent().yes, A.consent().always, Y.judge({ text: 'yes', hand: true, trust: 'typed' }).yes, Y.put({ told: ['a'], newest: true, reached: true }).can.length, Y.heard({ only: ['a'], now: { can: ['a'] } }).can.length,
-      Y.answers(['a'], ['a']), Y.mayPassOn({ answer: 'fifty', text: 'fifty', trust: 'typed', hand: true }), Y.saysAll('hi'), Y.reached({ seen: true, saidAll: true, text: 'hi' }), s.add(10, 10, 0, () => true), Y.closing('Shall I?', [{ token: 't', ref: 'chat1', what: 'Email Bob' }], 't').told.length]));`;
+      Y.answers(['a'], ['a']), Y.mayPassOn({ answer: 'fifty', text: 'fifty', trust: 'typed', hand: true }), Y.saysAll('hi'), Y.reached({ seen: true, saidAll: true, text: 'hi' }), s.add(10, 10, 0, () => true), Y.closing('Shall I?', [{ token: 't', ref: 'chat1', what: 'Email Bob' }], 't').told.length, Y.sure('typed')]));`;
   for (const made of ['{ ready: () => false }', 'undefined', ...says.map((f) => `{ ready: () => true, call: ${f} }`)]) {
     const out = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script(made)], { encoding: 'utf8', windowsHide: true }));
-    assert.deepEqual(out.map((x) => x || false).map((x) => (x === 0 ? false : x)), Array(11).fill(false), made);
+    assert.deepEqual(out.map((x) => x || false).map((x) => (x === 0 ? false : x)), Array(12).fill(false), made);
   }
 });

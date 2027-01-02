@@ -12,8 +12,8 @@ use crate::approvals::guess_category;
 use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
-    around, attach, bot_files, bots, browser, home, link, mail, mind, plain, projects, schedule, sync, templates,
-    threads, trade, triggers, uishape, updates, yes,
+    around, attach, bot_files, bots, browser, home, link, mail, mind, plain, projects, schedule, settings, sync,
+    templates, threads, trade, triggers, uishape, updates, yes,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -131,6 +131,12 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             };
             json!(a::plan_kinds_of(&steps, Some(&g)))
         }
+        "settings.find" => json!(settings::find(&text(x, "words"), &text(x, "device"))),
+        "settings.resolve" => json!(settings::named(&text(x, "name"))),
+        "settings.labels" => json!(settings::labels(&x["list"])),
+        "settings.decide" => settings::decide(x),
+        "settings.undo" => settings::undo(x),
+        "settings.describe" => json!(settings::describe(x)),
         "schedule.parse" => schedule::parse(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), local).unwrap_or(Value::Null),
         "schedule.describe" => json!(schedule::describe(Some(&x["s"]))),
         "schedule.nextRun" => json!(schedule::next_run(Some(&x["s"]), x["after"].as_i64().unwrap_or_default(), local)),
@@ -564,6 +570,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             let j = yes::judge(&text(x, "text"), x["hand"] == true, trust_of(x));
             json!({ "yes": j.no.is_none(), "always": j.always, "no": j.no.map(yes::No::as_str), "why": j.why })
         }
+        "yes.sure" => json!(yes::sure(trust_of(x))),
         "yes.put" => put_json(&yes::put(&strs(&x["told"]), x["newest"] == true, x["reached"] == true)),
         "yes.heard" => {
             let only = x["only"].as_array().map(|_| strs(&x["only"]));

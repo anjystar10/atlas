@@ -41,6 +41,7 @@ class YesRulesTest {
                 "yes.join" -> { val parts = a.getJSONArray("parts"); if (parts.all { it.has("hand") && it.has("trust") }.any { !it }) return@all
                     YesRules.join(parts.all { YesRules.Added(it.getBoolean("hand"), trust(it), it.list("can")) }).let { j -> val o = out as JSONObject; assertEquals(why, o.getBoolean("hand"), j.hand); assertEquals(why, trust(o), j.trust); assertEquals(why, o.list("can"), j.can) } }
                 "yes.mayPassOn" -> assertEquals(why, out, YesRules.mayPassOn(a.getString("answer"), a.getString("text"), trust(a), a.getBoolean("hand"), a.getBoolean("others")))
+                "yes.sure" -> assertEquals(why, out, YesRules.sure(trust(a)))
                 "yes.saysAll" -> assertEquals(why, out, Plain.saysAll(a.getString("text")))
                 "yes.reached" -> assertEquals(why, out, YesRules.reached(a.optBoolean("seen"), a.optBoolean("saidAll"), a.getString("text")))
                 else -> throw AssertionError("a rule nobody asks here: $c")
@@ -62,7 +63,7 @@ class YesRulesTest {
         assertFalse(j.yes); assertEquals(YesRules.No.OFF, j.no); assertTrue(j.why.contains("tap Allow"))
         assertTrue(YesRules.put(listOf("a"), true, true).can.isEmpty()); assertTrue(YesRules.heard(listOf("a"), false, null, YesRules.Put(listOf("a"), false)).can.isEmpty())
         assertNull(YesRules.answers(listOf("a"), listOf("a"))); assertFalse(YesRules.join(listOf(YesRules.Added(true, typed, listOf("a")))).hand)
-        assertFalse(YesRules.mayPassOn("fifty", "fifty", typed, true, false)); assertFalse(YesRules.saysAll("hi")); assertFalse(YesRules.reached(true, true, "hi")); assertFalse(YesRules.Seen().add("m", 100, 0f, 0, 100))
+        assertFalse(YesRules.mayPassOn("fifty", "fifty", typed, true, false)); assertFalse(YesRules.saysAll("hi")); assertFalse(YesRules.sure(typed)); assertFalse(YesRules.reached(true, true, "hi")); assertFalse(YesRules.Seen().add("m", 100, 0f, 0, 100))
         assertEquals("the reply still comes, and asks nothing", "Shall I? [chat1]" to emptyList<String>(), ApprovalId.closing("Shall I? [chat1]", listOf(ApprovalId.Item("t", "chat1", "Email Bob", "")), null))
         Situation.told = listOf("gym"); assertTrue(Situation.heard("yes", trust = typed).isEmpty()); assertFalse(Situation.consent().yes); assertFalse(Situation.wantsLevel())
     }
@@ -72,7 +73,7 @@ class YesRulesTest {
         fx.getJSONArray("worked").all { c -> if (!c.isNull("result")) assertEquals(c.toString(), c.getBoolean("out"), AutonomyRules.worked(c.getString("result"))) }
         fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
         assertTrue("every tool the chat runs is listened to", src("Conversation.kt").contains("Autonomy.noting(ctx) { Tools.run(ctx, c) }")); assertEquals(1, Regex("\\bTools\\.run\\(").findAll(src("Conversation.kt")).count())
-        val a = src("Autonomy.kt"); assertEquals("noted in one place, after the result", 1, Regex("(?<!fun )noteDone\\(").findAll(a).count()); assertTrue(a.contains("if (AutonomyRules.worked(r.out)) doing.what.forEach"))
+        val a = src("Autonomy.kt"); assertEquals("noted in one place, after the result", 1, Regex("(?<!fun )noteDone\\(").findAll(a).count()); assertTrue(a.contains("if (r.step != null && AutonomyRules.worked(r.out)) doing.what.forEach"))
         assertEquals(3, Regex("; noteDone\\(a, out").findAll(src("Bots.kt")).count()); assertEquals(1, Regex("Autonomy\\.noteDone\\(").findAll(src("Bots.kt")).count())
     }
 

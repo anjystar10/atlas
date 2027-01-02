@@ -10,6 +10,11 @@
     { "name": "always without a score", "rule": "yes.judge", "args": { "text": "yes, always", "hand": true, "trust": "none" }, "out": { "yes": false, "always": false, "no": "unsure", "why": "their message was spoken through a speech engine that can't say how sure it is, so only a short, plain yes counts" } },
     { "name": "a no", "rule": "yes.judge", "args": { "text": "no, don't", "hand": false, "trust": "unsure" }, "out": { "yes": false, "always": false, "no": "words", "why": "their message says no" } },
 
+    { "name": "typed is sure", "rule": "yes.sure", "args": { "trust": "typed" }, "out": true },
+    { "name": "a good score is", "rule": "yes.sure", "args": { "trust": "sure" }, "out": true },
+    { "name": "no score isn't", "rule": "yes.sure", "args": { "trust": "none" }, "out": false },
+    { "name": "nobody says how sure", "rule": "yes.sure", "args": {}, "out": false },
+
     { "name": "seen, and the newest", "rule": "yes.put", "args": { "told": ["gym"], "newest": true, "reached": true }, "out": { "can": ["gym"], "missed": false } },
     { "name": "part of it never reached him", "rule": "yes.put", "args": { "told": ["gym"], "newest": true, "reached": false }, "out": { "can": [], "missed": true } },
     { "name": "something newer stands below it", "rule": "yes.put", "args": { "told": ["gym"], "newest": false, "reached": true }, "out": { "can": [], "missed": false } },
@@ -57,7 +62,7 @@
     { "result": null, "out": false }, { "result": "Error: that phone number doesn't look right.", "out": false }, { "result": "Nothing was deleted: there is no trash folder.", "out": false },
     { "result": "The page changed while waiting, so I didn't do it. Read it again.", "out": false }, { "result": "The user said no to that.", "out": false },
     { "result": "This mailbox has no archive folder, so nothing was moved.", "out": false }, { "result": "Not done: this needs the user's OK", "out": false },
-    { "result": "The page is open.", "out": true }
+    { "result": "That's a password field: the user signs in themselves.", "out": false }, { "result": "The page is open.", "out": true }
   ],
   "views": [
     { "name": "taller than the window, in any order", "from": 0.2, "steps": [
