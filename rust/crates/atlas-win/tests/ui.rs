@@ -373,6 +373,17 @@ fn an_answer_in_words_is_his() {
         w.key(Key::Return);
         assert_eq!(took(), ["ok"], "{label}: in an empty box he starts anew");
 
+        // the same words put there again after the box was emptied aren't the ones he typed
+        put("");
+        w.pass(100);
+        put("ok");
+        w.pass(100);
+        w.key(Key::Return);
+        assert!(took().is_empty(), "{label}: his words of before answered again");
+        click_in_it();
+        empty();
+        w.typed("ok");
+
         // the keyboard comes back from another window: he wrote it, but the Enter may be meant for that one
         w.event(WindowEvent::WindowActiveChanged(false));
         w.pass(100);

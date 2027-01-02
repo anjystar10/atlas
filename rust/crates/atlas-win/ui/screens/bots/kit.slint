@@ -341,6 +341,11 @@ export component TextArea inherits Rectangle {
                     }
                 }
             }
+            changed text => {
+                if (root.field != "") {
+                    Steady.box-seen(root.field, self.text);
+                }
+            }
             edited => {
                 if (root.field != "") {
                     Steady.box-changed(root.field, self.text);

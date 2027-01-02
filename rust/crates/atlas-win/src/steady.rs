@@ -541,6 +541,7 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     });
     s.on_box_at(|field, x, y, w, h| BOXES.with_borrow_mut(|b| b.at(&field, Area { x, y, w, h })));
     s.on_box_went(|field| BOXES.with_borrow_mut(|b| b.went(&field)));
+    s.on_box_seen(|field, text| BOXES.with_borrow_mut(|b| b.seen(&field, &text)));
     s.on_box_key(|field, text, key, whole| BOXES.with_borrow_mut(|b| b.key(&field, &text, &key, whole)));
     let weak = ui.as_weak();
     s.on_box_changed(move |field, text| {

@@ -68,6 +68,8 @@ export global Steady {
     callback box-key(string, string, string, bool);
     // and what it holds after a change
     callback box-changed(string, string);
+    // what it holds now, whoever put it there
+    callback box-seen(string, string);
     // only the click test sets this: then a yes button takes the keyboard from anything that asks, so that Atlas's own rule is what sends it back
     in property <bool> any-focus;
     // what followed from a press that counted has been done

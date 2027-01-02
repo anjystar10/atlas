@@ -136,6 +136,12 @@ impl Boxes {
         self.yours = stays.then(|| (field.to_owned(), text.to_owned()));
     }
 
+    /// The box was seen holding `text`, whoever put it there. If that isn't what you wrote, what you wrote before is forgotten: the
+    /// same words put there again later aren't yours.
+    pub fn seen(&mut self, field: &str, text: &str) {
+        self.yours.take_if(|(f, t)| f == field && t != text);
+    }
+
     /// Are these words, which the box holds now, all yours? (None at all are nobody's.)
     #[must_use]
     pub fn yours(&self, field: &str, text: &str) -> bool {
@@ -264,5 +270,12 @@ mod tests {
         // or exchanged after you typed
         assert!(press(&mut b, "", "n", "n", true));
         assert!(!b.yours("a", "y"));
+        // or your own words of before, put there again after the box was emptied
+        b.seen("a", "n");
+        assert!(b.yours("a", "n"));
+        b.seen("b", "");
+        assert!(b.yours("a", "n"), "another box says nothing about this one");
+        b.seen("a", "");
+        assert!(!b.yours("a", "n"));
     }
 }

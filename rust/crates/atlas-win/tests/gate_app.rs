@@ -845,6 +845,8 @@ impl Driver {
                 wrong.push(format!("his own answer was lost: {o:?}, sent {took:?}, the box holds {:?}", holds(self)));
             }
             // words he didn't type, with Enter and with a click on Send
+            // (the same as his own of before: those went with the box that was emptied)
+            put(self, "");
             put(self, "yes");
             self.input.jump_and_click(field, Duration::ZERO);
             ms(900);
@@ -1580,7 +1582,7 @@ mod input {
                     for i in 0..found.Length().unwrap_or(0) {
                         let Ok(e) = found.GetElement(i) else { continue };
                         // (the words in a button, or shown in an empty box, have its name too, but can't have the keyboard)
-                        let can = || e.CurrentIsKeyboardFocusable().is_ok_and(|f| f.as_bool());
+                        let can = || e.CurrentIsKeyboardFocusable().is_ok_and(windows::core::BOOL::as_bool);
                         if focus && e.CurrentName().is_ok_and(|n| n == label) && can() {
                             println!("SetFocus on {label}: {:?}", e.SetFocus());
                             return;
