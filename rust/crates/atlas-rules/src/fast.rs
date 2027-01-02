@@ -11,7 +11,7 @@
 //! - [`policy`]: which services say, in their own documentation, that they remember the beginning of a request, and what they want to be told.
 //! - [`window`]: earlier messages drop out in blocks of sixteen, not one by one, for the same reason.
 //! - [`lanes`]: which tool calls of one turn may run side by side: only ones that just read.
-//! - [`line`]: where the time went, in plain words (Me, Voice).
+//! - [`line()`]: where the time went, in plain words (Me, Voice).
 //!
 //! The apps gather the facts and make the calls. If Rust can't answer they send everything, the way they always did: nothing here is ever
 //! needed for a correct answer, and nothing here decides what is allowed.
@@ -134,7 +134,7 @@ const OTHER: &str = "other";
 /// Always sent.
 const CORE: &str = "core";
 
-/// The group a tool belongs to; [`OTHER`] for one this list doesn't know.
+/// The group a tool belongs to; "other" for one this list doesn't know.
 #[must_use]
 pub fn group_of(tool: &str) -> &'static str {
     match tool {
@@ -641,7 +641,7 @@ pub fn policy(x: &Value) -> Value {
 /// Tools that only read, need nobody's yes, show nothing, and don't get in each other's way. Money and email stay one after the other.
 const SIDE: &str = "web_search read_page read_log file_search list_files list_apps about_atlas whats_around calendar_events find_contact";
 
-/// The calls of one turn, as groups that run together, in order: `[0, 1], [2], [3, 4]`. Anything that isn't in [`SIDE`] runs alone.
+/// The calls of one turn, as groups that run together, in order: `[0, 1], [2], [3, 4]`. Anything that isn't on the list of tools that only read runs alone.
 #[must_use]
 pub fn lanes(names: &[String]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
