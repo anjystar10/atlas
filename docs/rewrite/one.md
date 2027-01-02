@@ -47,7 +47,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Part | What runs it |
 |---|---|
 | **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For most of what approves, limits or moves money both answer and the stricter one holds; [pc-rules.md](pc-rules.md) lists what Rust answers alone |
-| ...Atlas's own settings: which it may change, and whether his own words asked for it (`settingsrules.js`) | **JavaScript**, held to the same cases as Rust. `atlas-one-pc-yes` asks Rust instead |
+| ...Atlas's own settings: which it may change, and whether his own words asked for it (`settingsrules.js`) | **Rust, and nothing behind it:** without Rust Atlas changes nothing and says where he can |
 | ...what a reminder does (`store.js`) | **JavaScript**; no Rust in it |
 | ...everything else in it: screens, chat, AI calls, voice, bots, sync and links themselves, storage, trading, email, files | **JavaScript.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
