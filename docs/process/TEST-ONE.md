@@ -1,7 +1,11 @@
 # Testing the joined Atlas on your phone and PC
 
-> **NOT READY: this version must not be put on his phone yet (KEPT-R1, 2027-01-02).** If a damaged data file is set aside and the database opens again, sync can take what is missing for something he deleted, and
-> delete it on both devices. The fix is being made on `atlas-one-kept2`. Take this box out only when that is joined, reviewed and green.
+> **NOT READY: no copy of this version may be made for him yet (2027-01-02).** Two things stand in the way:
+>
+> **LIVE-R1, high:** a spot pair that isn't priced in dollars is measured as if it were, in Rust, Kotlin and JavaScript, so his trading limits are wrong for it. The fix is being made for 0.12.7 on `v127-quote`.
+>
+> **KEPT-R1:** if a damaged data file is set aside and the database opens again, sync can take what is missing for something he deleted, and
+> delete it on both devices. The fix is being made on `atlas-one-kept2`. Take this box out only when both are joined, reviewed and green.
 
 For King Anjy. About twenty-five minutes, plus one reminder you wait for. Only you can test this: the machines have no hand and no ears. If a step goes wrong, stop and say which one.
 

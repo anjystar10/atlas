@@ -178,6 +178,40 @@ test('PC-R1: through the whole path, a plan for one order never lets a second go
   }
 });
 
+/** Trading with a made-up broker and no Rust, but for what [answer] says: [data] is its file. */
+function trades(data, placed, closing) {
+  const store = { now: data };
+  const tr = createTrading({ store: { get: () => store.now, set: (d) => { store.now = d; } }, secretFor: () => ({}), audit() {}, now: () => 1000, local: () => ({ day: 'd', minuteOfDay: 600, isoDay: 2 }),
+    makeBroker: () => ({ inst: async () => ({ ...INST, symbol: 'BTCUSDT' }), quote: async () => MARKET, account: async () => ({ equity: 1000, positions: [] }), closeOrder: async () => ({ ...closing }), place: async (o) => { placed.push(o); return { id: 'x' }; } }) });
+  return { tr, store };
+}
+const CLOSE = { symbol: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.1', closing: true }, BUY = { symbol: 'BTCUSDT', side: 'buy', notional: 20 };
+test('PC-R11: a cover that is gone by the time the order is counted asks him, and nothing was sent', async () => {
+  answer = away; const placed = [];
+  // two bots in the same moment, one place left in the plan
+  const two = trades({ accounts: [ACCOUNT], plans: { a: { ...PLAN, expiresAt: 1e13 } } }, placed);
+  const both = await Promise.all([two.tr.run('trade_order', BUY), two.tr.run('trade_order', BUY)]);
+  assert.deepEqual([both.filter((r) => /^Sent/.test(r.out || '')).length, both.filter((r) => r.need && r.ticket).length, placed.length], [1, 1, 1], JSON.stringify(both));
+  assert.deepEqual([two.store.now.plans.a.used, two.store.now.days.a.ordersToday], [1, 1], 'only what was sent is counted');
+  // he turns his limits off after the check, before the order is counted
+  for (const [tool, args] of [['trade_order', BUY], ['trade_close', { symbol: 'BTCUSDT' }]]) for (const off of [true, false]) {
+    placed.length = 0; const w = trades({ accounts: [ACCOUNT], standing: { a: STANDING } }, placed, CLOSE);
+    answer = (r) => { if (off && r === 'trade.check') queueMicrotask(() => { w.store.now = { ...w.store.now, standing: {} }; }); return away(); };
+    const r = await w.tr.run(tool, args); assert.equal(placed.length, off ? 0 : 1, `${tool}: ${JSON.stringify(r)}`); assert.equal(!!r.need, off);
+    if (off) { assert.match((await w.tr.run(tool, {}, { ticket: r.ticket })).out, /^Sent/); assert.equal(placed.length, 1); }
+  }
+});
+test('PC-R12: a close the two copies do not agree on asks him, with the order of this app', async () => {
+  const f = () => TR.check(CLOSE, INST, MARKET, ACCOUNT, { ...STATE, standing: STANDING }, null), own = copy(alone(f)); assert.equal(own.needsApproval, false);
+  for (const a of [{ ok: false, reasons: [{ code: 'x', text: 'No.' }] }, { ok: false }, null, {}, { ...own, order: { ...own.order, qty: '0.5' } }, { ...own, order: { ...own.order, symbol: 'ETHUSDT' } }]) {
+    answer = only('trade.check', a); const got = f();
+    assert.ok(got.ok && got.needsApproval, JSON.stringify(a)); assert.deepEqual(copy(got.order), own.order); assert.match(got.summary, /didn't agree/);
+  }
+  answer = only('trade.check', own); assert.equal(f().needsApproval, false, 'no question when they agree');
+  // what this app itself refuses stays refused
+  answer = only('trade.check', own); assert.equal(TR.check({ ...CLOSE, qty: 'x' }, INST, MARKET, ACCOUNT, STATE, null).ok, false);
+});
+
 // ------------------------------------------------------------------ PC-R2: every combined rule against a Rust that allows too much
 //
 // One or more for each: [run] the rule as the app does, [loose] what a wrong Rust could say (its JSON), [as] how that reads as an answer, and [looser](x, own):
