@@ -24,6 +24,8 @@ async function ask(text, turns = [{ text: 'Fine.' }], { base = 'https://integrat
 }
 const sys = (b) => b.messages[0].content, mine = (b) => b.messages.filter((m) => m.role === 'user').at(-1).content;
 
+/** Nothing waits for his OK any more. */
+const settle = async () => { for (const a of aware.listAsks()) await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: false } }); assert.equal(aware.pending().length, 0); };
 test('whatever is sent, honesty, accuracy, his OK and whose words count are in it', async () => {
   for (const q of ["What's the capital of Peru?", 'do the thing', 'send an email to Tunde', 'buy one NQ']) {
     const { bodies } = await ask(q), whole = JSON.stringify(bodies[0]);
@@ -68,7 +70,7 @@ test('a tool called although it was left out is not run on guessed details', { s
 test('while something waits for his OK, everything goes', async () => {
   sim.fresh(); aware.addAsk('Send the email to Bob', async () => ({ out: 'sent' }));
   const { names } = await ask("What's the capital of Peru?", undefined, { keep: true }); assert.ok(names(0).includes('email_send') && names(0).includes('trade_order') === aware.chatTools().some((t) => t.name === 'trade_order'));
-  aware.listAsks().splice(0);
+  await settle();
 });
 test('tools that only read run side by side, in order; the rest one after the other', { skip: !RUST }, async () => {
   const at = []; const was = sim.host.fetch;
@@ -98,7 +100,7 @@ test('he begins to type or speak: the line is opened once, with the address alon
 test('the time is told at once, without asking anyone; not while something waits, and not when he wants more', { skip: !RUST }, async () => {
   const a = await ask('hey Atlas, what time is it?'); assert.match(a.reply.text, /^It's \d\d:\d\d\.$/); assert.equal(a.bodies.length, 0); assert.equal(a.reply.source, 'Atlas');
   assert.equal((await ask('what time is it in Tokyo?')).bodies.length, 1);
-  sim.fresh(); aware.addAsk('Send the email to Bob', async () => ({ out: 'sent' })); assert.equal((await ask('what time is it?', undefined, { keep: true })).bodies.length, 1);
+  sim.fresh(); aware.addAsk('Send the email to Bob', async () => ({ out: 'sent' })); assert.equal((await ask('what time is it?', undefined, { keep: true })).bodies.length, 1); await settle();
 });
 test('Quick Answers is off; on, a simple question goes to the smaller model, which never runs a tool', { skip: !RUST }, async () => {
   const q = "What's the capital of Peru?", big = 'nvidia/nemotron-3-ultra-550b-a55b', models = (r) => r.bodies.map((b) => b.model === big);

@@ -32,7 +32,9 @@ const may = (text) => { aware.heard(text, { spoken: true, trust: voice.trustFor(
 const fresh = (keys = { groq: entry('gsk_test_0123456789') }) => { db.prefs.keys = keys; db.prefs.hearLang = ''; db.prefs.hearLocal = true; voice.localEars.restUntil = 0; told({ ready: true, languages: LANGS }); asked.length = calls.length = 0; laptop = async () => ({ ok: true, text: 'hello', language: 'en', unsure: false }); service = groqSays('from the cloud'); };
 
 test('this laptop hears first, and nothing goes to the cloud', async () => {
-  fresh(); assert.equal(await talk(), 'hello'); assert.equal(asked.length, 1); assert.equal(calls.length, 0); assert.match(asked[0][1], /Atlas/); assert.deepEqual(voice.hearingBy(), ['this laptop', 'Groq']);
+  fresh(); assert.equal(await talk(), 'hello'); assert.equal(calls.length, 0); assert.match(asked[0][1], /Atlas/);
+  // (asked once more in the silence after his words, to know whether he has finished: what counts is all of the recording, last. R42)
+  assert.ok(asked.length <= 2 && asked.every(([b]) => b.length <= asked.at(-1)[0].length), `${asked.length}`); assert.deepEqual(voice.hearingBy(), ['this laptop', 'Groq']);
 });
 test('it works with no cloud key at all', async () => {
   fresh({}); assert.equal(await talk(), 'hello'); assert.equal(calls.length, 0);
@@ -50,8 +52,8 @@ test('when it is unsure the cloud listens too; a no only it heard is kept', asyn
 });
 test('a failure goes to the cloud at once with the same recording, then the laptop rests', async () => {
   fresh(); laptop = async () => ({ ok: false, status: 0, error: 'it took too long' });
-  assert.equal(await talk(), 'from the cloud'); assert.equal(calls[0].o.form.file.base64, asked[0][0]); assert.equal(calls.length, 1);
-  assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, 1, 'it was asked again while resting');
+  assert.equal(await talk(), 'from the cloud'); assert.equal(calls.length, 1); assert.ok(calls[0].o.form.file.base64.length >= asked[0][0].length, 'all of the recording'); const n = asked.length;
+  assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, n, 'it was asked again while resting');
   voice.localEars.restUntil = 0; laptop = async () => ({ ok: true, text: 'back', language: 'en', unsure: false }); assert.equal(await talk(), 'back');
 });
 test('still loading, or a language it does not know: the cloud, with no rest', async () => {

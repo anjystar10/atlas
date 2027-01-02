@@ -748,7 +748,7 @@ fn bare(text: &str) -> String {
     let mut w: &[String] = &words;
     while let Some((first, rest)) = w.split_first() {
         if matches!(first.as_str(), "hey" | "hi" | "ok" | "okay" | "atlas" | "please" | "so" | "and" | "um" | "uh") {
-            w = rest
+            w = rest;
         } else {
             break;
         }

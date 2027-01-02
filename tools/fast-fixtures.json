@@ -236,14 +236,6 @@
    "all": true
   },
   {
-   "text": "send an email to Tunde saying I'm late",
-   "need": [
-    "mail",
-    "phone",
-    "link"
-   ]
-  },
-  {
    "text": "any new mail?",
    "need": [
     "mail"

@@ -194,7 +194,7 @@ test('a program on this PC that quotes what it was started with (review R24-R2)'
 test("the app's own wiring: every request goes through netfetch.js, and saved words are cleaned as they're read", () => {
   const src = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const main = src('main.js');
-  assert.match(main, /ipcMain\.handle\('net:fetch',[\s\S]{0,600}?return netFetch\(url, opts\);/); assert.equal((main.match(/\bfetch\(/g) || []).length, 0, 'main.js makes no request of its own');
+  assert.match(main, /ipcMain\.handle\('net:fetch',[\s\S]{0,600}?return netFetch\(url, opts, line\.pick\(opts\)\);/); assert.equal((main.match(/\bfetch\(/g) || []).length, 0, 'main.js makes no request of its own');
   assert.match(src('renderer/brain.js'), /async function readPage\(url\) \{[\s\S]{0,400}?page: true \}\);/);
   assert.match(main, /return name in SAVED_WORDS \? cleanSaved\(text, secrets\.aiKeys\(\), SAVED_WORDS\[name\]\) : text;/);
   for (const f of ['chat.json', 'bots.json', 'threads.json', 'bot-mirror.json', 'botx.json']) assert.ok(main.includes(`'${f}':`), f);

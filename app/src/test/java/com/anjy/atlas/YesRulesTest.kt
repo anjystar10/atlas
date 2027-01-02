@@ -72,7 +72,9 @@ class YesRulesTest {
     @Test fun aFailedActionIsNotListedAsDone() {
         fx.getJSONArray("worked").all { c -> if (!c.isNull("result")) assertEquals(c.toString(), c.getBoolean("out"), AutonomyRules.worked(c.getString("result"))) }
         fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
-        assertTrue("every tool the chat runs is listened to", src("Conversation.kt").contains("Autonomy.noting(ctx) { Tools.run(ctx, c) }")); assertEquals(1, Regex("\\bTools\\.run\\(").findAll(src("Conversation.kt")).count())
+        assertTrue("every tool the chat runs is listened to", src("Conversation.kt").contains("Autonomy.noting(ctx) { Tools.run(ctx, turn.calls[i]) }"))
+        // (the AI's calls, and a timer he asks for plainly, which needs no AI: every one of them is listened to)
+        assertEquals(Regex("\\bTools\\.run\\(").findAll(src("Conversation.kt")).count(), Regex("Autonomy\\.noting\\(ctx\\) \\{ Tools\\.run\\(").findAll(src("Conversation.kt")).count())
         val a = src("Autonomy.kt"); assertEquals("noted in one place, after the result", 1, Regex("(?<!fun )noteDone\\(").findAll(a).count()); assertTrue(a.contains("if (r.step != null && AutonomyRules.worked(r.out)) doing.what.forEach"))
         assertEquals(3, Regex("; noteDone\\(a, out").findAll(src("Bots.kt")).count()); assertEquals(1, Regex("Autonomy\\.noteDone\\(").findAll(src("Bots.kt")).count())
     }
