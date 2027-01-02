@@ -74,6 +74,8 @@ what may be said early, phone control. PC: everything he uses today; for the new
   they would never have run. They're in Rust now (`pauses.rs`, `speech.rs`).
 - **"Really?" and "Wait…"** sounding right: 0.12.7 changed the PC's rule and put the phone's change *around* the Rust rule, so the test that
   compares Rust with the PC's JavaScript would have failed. It's one rule again (`plain.rs`).
+- **The speed of Gemini's streamed speech.** 0.12.7 tells raw sound from a WAV file by getting the same array back; Rust gave a copy, so sound with
+  an unusual rate would have played at the wrong speed (caught by `SseTest`). Fixed in `RustVoice.wavData`.
 
 The rule that remembers which model refuses to skip its thinking is one piece of Kotlin around both ways of sending, so they can't drift apart.
 The old code stays behind everything as the fallback. If Rust can't connect, nothing was sent, and Kotlin asks at once, streaming too. If Rust
