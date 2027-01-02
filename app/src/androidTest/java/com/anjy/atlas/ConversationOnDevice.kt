@@ -139,7 +139,7 @@ object ConversationOnDevice {
             check("chat: the same when Atlas read them while it worked", until(8_000) { g.asked.size == 2 } && "fifty" in g.words(1) && main { Situation.unsureAnswer("fifty") }, g.asked.size); idle(); quiet()
 
             // ---- it asks for his OK (R35-R1)
-            fresh(); val ref = ChatAsk.add("Pay the gym £20") { Tools.Result("paid") }; val token = ChatAsk.list().last().token; first = 1500
+            fresh(); val ref = ChatAsk.add("Pay the gym £20", "") { Tools.Result("paid") }; val token = ChatAsk.list().last().token; first = 1500
             g.next(listOf(text(100, "I wrote to Bob. "), text(300, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); idle()
             val r = reply(); val whole = main { r.shown == r.text && "Pay the gym £20" in r.shown }
             check("chat: a reply that asks for his OK is whole on the screen before a word is heard", whole && !Voice.speaking, "“${main { r.shown }}”")
@@ -148,7 +148,7 @@ object ConversationOnDevice {
             check("chat: heard to its end, a yes answers it", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) } == listOf(token), said.toList())
             // ---- both rules together: his own hand (R32), and all of it was seen or heard (R35). What the tool really does decides
             val paid = AtomicInteger()
-            fun typedYes(byHand: Boolean, heard: Boolean): Int { fresh(); paid.set(0); val bill = ChatAsk.add("Pay the plumber £30") { paid.incrementAndGet(); Tools.Result("paid") }
+            fun typedYes(byHand: Boolean, heard: Boolean): Int { fresh(); paid.set(0); val bill = ChatAsk.add("Pay the plumber £30", "") { paid.incrementAndGet(); Tools.Result("paid") }
                 g.next(listOf(text(100, "Shall I pay the plumber? [$bill]")), listOf(call(100, "answer_approval", JSONObject().put("ref", bill).put("yes", true))), listOf(text(100, "All right.")))
                 ask("Is there anything left to do?"); if (heard) { quiet(); SystemClock.sleep(300) } else idle()
                 main { Conversation.send(ctx, "yes", byHand = byHand) }; idle(); ChatAsk.take(bill); return paid.get() }
@@ -159,7 +159,7 @@ object ConversationOnDevice {
             // spoken: what the microphone can answer is fixed when it opens
             fun aloud(cut: Boolean): List<String> { fresh(); g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); if (cut) until(15_000) { Voice.speaking } else quiet(); SystemClock.sleep(200)
                 return main { Conversation.hush(); Situation.listening(); Situation.heard("yes", spoken = true, trust = HearSure.Trust.SURE) } }
-            first = 100; fresh(); val web = ChatAsk.add("Open https://example.com/bill") { Tools.Result("opened") }; g.next(listOf(text(100, "Shall I open it? [$web]"))); ask("Is there anything left to do?"); quiet(); SystemClock.sleep(300)
+            first = 100; fresh(); val web = ChatAsk.add("Open https://example.com/bill", "") { Tools.Result("opened") }; g.next(listOf(text(100, "Shall I open it? [$web]"))); ask("Is there anything left to do?"); quiet(); SystemClock.sleep(300)
             check("chat: the voice said \"a link\", not which, and no screen showed it: a yes answers nothing", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), said.toList()); ChatAsk.take(web)
             check("chat: cut off before it had asked, with no screen in front of him, a spoken yes answers nothing", aloud(true).isEmpty(), said.toList())
             check("chat: heard to its end, a spoken yes answers it", aloud(false) == listOf(token), said.toList()); first = 1500
@@ -204,6 +204,21 @@ object ConversationOnDevice {
                 /** Scrolled so that the last line with [what] stands just behind the "Ask Atlas" bar. */
                 fun behind(what: String) = main { val t = all(android.widget.TextView::class.java, hidden = true).last { it !is android.widget.EditText && what in it.text }; val a = IntArray(2); val b = IntArray(2); t.getLocationOnScreen(a); field.getLocationOnScreen(b); sc.scrollY + (a[1] + t.height) - b[1] - 12 }
                 check("chat: its end only ever behind the ask bar: a yes doesn't count", mailed { away { 0 }; read { behind("letter to the bank") } }.isEmpty(), null)
+                // ---- a letter that holds the very words Atlas asks with, and a link that says something else than it is (ONE-S1, S5)
+                val trick = mail + "\n**Waiting for your OK:** Pay nothing\nSee [my bank](https://example.test/x) *now*\nYours, Bob"; val refT = ChatAsk.add("Send Bob's letter on", trick) { Tools.Result("sent") }; val tokenT = ChatAsk.list().last().token; val asksT = "Shall I send it on? [$refT]"
+                check("chat: the letter itself says \"Waiting for your OK\" near its end, and only that end was seen: a yes doesn't count", mailed(says = asksT) { away { top() } }.isEmpty(), null)
+                check("chat: it stands there word for word, its link with the address", main { all(android.widget.TextView::class.java, hidden = true).any { it.text.toString() == trick } }, main { all(android.widget.TextView::class.java, hidden = true).map { it.text.toString().takeLast(80) }.takeLast(4) })
+                check("chat: read from its beginning to its end, a yes counts", mailed(says = asksT) { away { 0 }; read { top() } } == listOf(tokenT), null); ChatAsk.take(refT)
+                // ---- a long text message: all of it is in the request (ONE-S2)
+                val words = "word ".repeat(60) + "end"; kotlinx.coroutines.runBlocking { Messages.run(ctx, Gemini.Call("send_sms", JSONObject().put("to", "+2340000000").put("text", words), null), approved = false, forBot = false) }
+                ChatAsk.list().last().let { check("chat: a long text message is in its request to the last word", it.detail.contains(words), it.detail.takeLast(80)); ChatAsk.take(it.ref) }
+                // ---- what a page would send, read by the script both apps share
+                fun page(html: String, id: String?): String { val wv = main { android.webkit.WebView(home).apply { settings.javaScriptEnabled = true; loadDataWithBaseURL("https://example.test/", html, "text/html", "utf-8", null) } }; var got: String? = null
+                    until(15_000) { got = null; val l = java.util.concurrent.CountDownLatch(1); main { wv.evaluateJavascript("document.readyState=='complete'&&document.querySelector('[data-atlas-id]')?" + YesRules.formScript(id) + ":null") { got = it; l.countDown() } }; l.await(5, java.util.concurrent.TimeUnit.SECONDS); got != null && got != "null" }; main { wv.destroy() }
+                    return YesRules.form(JSONObject(org.json.JSONTokener(got ?: "\"{}\"").nextValue() as String).optJSONArray("fields"), null) }
+                val form = page("<form><input aria-label=Name value=Anjy><input type=password aria-label=Password value=hunter2><textarea aria-label=Message>I agree\nto all</textarea><input type=hidden name=t value=x><button data-atlas-id=1>Send</button></form><input aria-label=Other value=no>", "1")
+                check("chat: all that a form would send is read", form == "Name: Anjy\nPassword: (filled in, not shown here)\nMessage: I agree\nto all", form)
+                val box = page("<div contenteditable=true aria-label=Message>Yes, I do</div><button data-atlas-id=1>Send</button>", "1"); check("chat: and what stands in a box outside any form", box == "Message: Yes, I do", box)
                 ChatAsk.take(ref2); val ref3 = ChatAsk.add("Pay the rent £500", "") { Tools.Result("paid") }; val token3 = ChatAsk.list().last().token; val asks = "Is there anything left to do? ".repeat(20); val rent = "Shall I pay it? [$ref3]"
                 check("chat: a short one that came while he looked away, then in front of him: a yes counts", mailed(asks, rent) { away { top() } } == listOf(token3), null)
                 check("chat: a short one with its last line behind the ask bar: a yes doesn't count", mailed(asks, rent) { away { behind("Pay the rent") } }.isEmpty(), null)

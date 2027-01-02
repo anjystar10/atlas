@@ -2,6 +2,7 @@
 // Documents/Atlas Projects, from the chat or as a bot (usually the Developer specialist). Inside the project folder it
 // just works; anything reaching outside it (other folders, global installs, publishing, the system) asks first.
 
+import { detailOf } from './yes.js';
 const str = (description, e) => ({ type: 'string', description, ...(e ? { enum: e } : {}) });
 const fn = (name, description, props, required = []) => ({ name, description, ...(props ? { parameters: { type: 'object', properties: props, ...(required.length ? { required } : {}) } } : {}) });
 const P = str("The project's name (as given to project_new)");
@@ -112,7 +113,7 @@ export function registerProjects(aware) {
         if (mode === 'deny') return { out: `Error: the user's standing choice is never to allow this kind of action (${r.needs.slice(0, 100)}). Tell them; they can change it in Me → Bot Permissions.` };
         if (mode === 'allow') return host.projects.run(call.name, call.args || {}, true);
       }
-      const ref = aware.addAsk(r.needs, () => { aware.approvedKind(kind); return runShown(call, r.needs); });
+      const ref = aware.addAsk(r.needs, () => { aware.approvedKind(kind); return runShown(call, r.needs); }, detailOf(call.name, call.args || {}, r.needs));
       return { out: `Needs the user's OK first [${ref}]: ${r.needs}. Ask them in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + r.needs.slice(0, 60) };
     },
   });

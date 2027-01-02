@@ -88,6 +88,19 @@ object Markdown {
     private val RULE = Regex("""^\s*([-*_])(\s*\1){2,}\s*$""")
     private val TABLE_SEP = Regex("""^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$""")
 
+    /**
+     * A finished reply. From where it puts requests to him ([YesRules.End]) they are drawn as written, never as Markdown: a star is a star, and a link
+     * its whole address (ONE-S5). [end] null: a reply that asks nothing, or isn't all there yet.
+     */
+    fun reply(src: String, end: YesRules.End?, st: Style): List<Block> {
+        val at = end?.written ?: return parse(src, st)
+        fun strong(s: String) = SpannableStringBuilder(s).apply { setSpan(Face(st.bold), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        return parse(src.take(at), st) + end.shown.flatMap { x ->
+            listOfNotNull(Prose(strong(ASKS).append(" ").append(x.what)), x.detail.takeIf { it.isNotEmpty() }?.let { Prose(it) }, x.note.takeIf { it.isNotEmpty() }?.let { Prose(strong(it)) })
+        }
+    }
+    private const val ASKS = "Waiting for your OK:"
+
     fun parse(src: String, st: Style): List<Block> {
         val blocks = mutableListOf<Block>()
         val lines = src.replace("\r\n", "\n").split("\n")

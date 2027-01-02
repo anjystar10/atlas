@@ -16,7 +16,9 @@
 //! 6. Refused because it hadn't reached him: [`Put::missed`] says so, and the app asks about that one alone, in full.
 
 use crate::js::{self, js_re};
+use crate::sync::canonical;
 use crate::{Said, consent, user_said};
+use serde_json::Value;
 use std::fmt::Write as _;
 
 /// How sure it is that the words are his, from the most trusted to the least (`HearSure.Trust`, `hearsure.js`).
@@ -201,44 +203,185 @@ pub const ALL: usize = 20_000;
 impl Item {
     /// All of it is there to be shown: it isn't too long, and wasn't cut before it came here (`DETAIL_MAX` in `askid.rs`).
     fn whole(&self) -> bool {
-        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail)
+        js::len(&self.detail) <= ALL && !js::test(&CUT, &self.detail) && !self.detail.ends_with(NOT_READ)
     }
+}
+
+/// A request as it stands at the end of a reply, piece by piece, so that the app can draw it exactly as written (ONE-S5): in a detail a
+/// star is a star, and a link is its whole address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    /// Its sentence.
+    pub what: String,
+    /// All that the sentence leaves out.
+    pub detail: String,
+    /// Said below it when it isn't whole; empty otherwise.
+    pub note: String,
+}
+
+/// The end of a reply, as [`closing`] made it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Closing {
+    /// The whole reply, with what it asks. This is what is saved, and read aloud.
+    pub text: String,
+    /// The requests told: only those can be answered by the next plain yes ([`answers`]).
+    pub told: Vec<String>,
+    /// Where in `text` what it asks begins (UTF-16 units): all from there on has to reach him. `None`: it asks nothing (ONE-S1).
+    pub asks: Option<usize>,
+    /// Where in `text` the requests the app added begin; from there on [`Self::shown`] is drawn instead. `None`: it added none.
+    pub written: Option<usize>,
+    /// Those requests, in order.
+    pub shown: Vec<Shown>,
 }
 
 /// The end of a reply: what it put to him. `items`: the requests in the brief it was written from that still wait. A request counts
 /// as put when the AI names its reference (in `raw`, the reply as the AI wrote it) or gives its whole sentence as a line or quotation
 /// of its own. `must`: the one it had to ask about (a yes was turned down for it, or it was made just now). Each is then shown in
-/// full, word for word, and the references are taken out. Returns the text, and the requests told: only those can be answered by the
-/// next plain yes ([`answers`]). **If any of them couldn't be shown whole, none is:** the text says so, and where it can be allowed.
-pub fn closing(reply: &str, items: &[Item], must: Option<&str>, raw: &str) -> (String, Vec<String>) {
+/// full, word for word, and the references are taken out. **If any of them couldn't be shown whole, none is told:** the text says so,
+/// and where it can be allowed.
+pub fn closing(reply: &str, items: &[Item], must: Option<&str>, raw: &str) -> Closing {
     let named: Vec<&str> = js::exec_all(&REF, raw).into_iter().filter_map(|g| g.get(1).copied().flatten()).collect();
-    let mut out = js::trim(&js::replace_all(&LINE_END, &js::replace_all(&REF, reply, ""), "")).to_owned();
+    let mut text = js::trim(&js::replace_all(&LINE_END, &js::replace_all(&REF, reply, ""), "")).to_owned();
     let put: Vec<&Item> = items
         .iter()
         .filter(|x| !plain(&x.what).is_empty())
         .filter(|x| {
-            must.map_or_else(|| named.contains(&x.r#ref.as_str()), |m| m == x.token) || says_whole(&out, &x.what)
+            must.map_or_else(|| named.contains(&x.r#ref.as_str()), |m| m == x.token) || says_whole(&text, &x.what)
         })
         .collect();
+    // (what the AI itself wrote: another request's own words, added below, are nobody's question)
+    let own = text.clone();
+    let mut out = Closing::default();
     for x in &put {
-        if x.detail.is_empty() && says_whole(&out, &x.what) {
+        if x.detail.is_empty() && says_whole(&own, &x.what) {
+            // the AI's own words ask it, somewhere in the reply: then all of the reply has to reach him
+            out.asks = Some(0);
             continue;
         }
-        let gap = if out.is_empty() { "" } else { "\n\n" };
-        let _ = write!(out, "{gap}**Waiting for your OK:** {}", x.what);
+        let gap = if text.is_empty() { "" } else { "\n\n" };
+        text.push_str(gap);
+        // the first one the app added, never a later place: a request can hold these very words itself
+        let at = *out.written.get_or_insert_with(|| js::len(&text));
+        out.asks = out.asks.or(Some(at));
+        let _ = write!(text, "{WAITING_FOR} {}", x.what);
         if !x.detail.is_empty() {
-            let _ = write!(out, "\n{}", js::take(&x.detail, ALL));
+            let _ = write!(text, "\n{}", js::take(&x.detail, ALL));
         }
-        if !x.whole() {
-            let _ = write!(out, "\n\n{NOT_ALL} {}", if x.r#ref.starts_with("chat") { NO_CARD } else { ON_ITS_CARD });
+        let note = match (x.whole(), x.r#ref.starts_with("chat")) {
+            (true, _) => String::new(),
+            (false, true) => format!("{NOT_ALL} {NO_CARD}"),
+            (false, false) => format!("{NOT_ALL} {ON_ITS_CARD}"),
+        };
+        if !note.is_empty() {
+            let _ = write!(text, "\n\n**{NOT_ALL}** {}", &note[NOT_ALL.len() + 1..]);
+        }
+        out.shown.push(Shown { what: x.what.clone(), detail: js::take(&x.detail, ALL).to_owned(), note });
+    }
+    if put.iter().all(|x| x.whole()) {
+        out.told = put.iter().map(|x| x.token.clone()).collect();
+    }
+    out.text = text;
+    out
+}
+const WAITING_FOR: &str = "**Waiting for your OK:**";
+const NOT_ALL: &str = "This isn't all of it, so a yes here doesn't count.";
+const ON_ITS_CARD: &str = "Look at it on its card, and allow it there.";
+const NO_CARD: &str = "It can't be allowed from the chat.";
+
+/// These only point at something on a page or screen, or at a draft; the sentence and `extra` say what it is.
+const POINTERS: [&str; 3] = ["target", "element", "draft_id"];
+
+/// What the sentence `what` leaves out of an action: every argument in full, one per line, if any of them isn't whole in it. `extra` is said
+/// instead, where the arguments only name the thing: an email draft's text, what stands in a form. `most` (UTF-16 units): what is cut still
+/// counts through the arguments' own hash, and [`closing`] says that it isn't all there.
+pub fn detail_of(tool: &str, args: &Value, what: &str, extra: &str, most: usize) -> String {
+    let mut d = extra.to_owned();
+    if d.is_empty()
+        && !tool.is_empty()
+        && !tool.starts_with("trade_")
+        && let Some(o) = args.as_object()
+    {
+        let mut all: Vec<(&String, String)> = o
+            .iter()
+            .filter(|(k, v)| !POINTERS.contains(&k.as_str()) && !v.is_null() && v.as_str() != Some(""))
+            .map(|(k, v)| (k, v.as_str().map_or_else(|| canonical(v), str::to_owned)))
+            .collect();
+        all.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+        if all.iter().any(|(_, v)| !what.contains(v.as_str())) {
+            d = all.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n");
         }
     }
-    let told = if put.iter().all(|x| x.whole()) { put.iter().map(|x| x.token.clone()).collect() } else { Vec::new() };
-    (out, told)
+    let n = js::len(&d);
+    if n > most { format!("{}\n…({} more characters)", js::take(&d, most), n - most) } else { d }
 }
-const NOT_ALL: &str = "**This isn't all of it, so a yes here doesn't count.**";
-const ON_ITS_CARD: &str = "Look at it on its card, and allow it there.";
-const NO_CARD: &str = "It's too long to allow from the chat.";
+
+/// Something he or Atlas has written on a web page, as [`form_script`] reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Field {
+    /// What the page calls it.
+    pub label: String,
+    /// Its `type`: `password`, `email`, ...
+    pub kind: String,
+    /// What the page says it holds: its `autocomplete` and its name (`cc-number`, `one-time-code`, ...).
+    pub hint: String,
+    /// What stands in it.
+    pub value: String,
+    /// The one this action writes in.
+    pub target: bool,
+}
+
+/// Reads what a page would send: everything filled in in the form of the element `id` (`None`: of where the keyboard is), or on the whole
+/// page when it stands in no form. Both apps run it in their own browser; it gives back `{"fields": [...]}` as text.
+pub fn form_script(id: Option<&str>) -> String {
+    FORM_SCRIPT.replace("$ID", &Value::from(id).to_string())
+}
+const FORM_SCRIPT: &str = r#"(function(id){
+ function tidy(s){ return String(s||'').replace(/\s+/g,' ').trim().slice(0,80); }
+ function attr(x,n){ return (x.getAttribute&&x.getAttribute(n))||''; }
+ var e=id==null?document.activeElement:document.querySelector('[data-atlas-id="'+id+'"]'); if(!e) return JSON.stringify({fields:null});
+ var f=e.form||(e.closest&&e.closest('form')), box='[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]', out=[];
+ var all=[].slice.call(f?f.elements:document.querySelectorAll('input,textarea,select')).concat([].slice.call((f||document).querySelectorAll(box)));
+ for(var i=0;i<all.length;i++){ var x=all[i], tag=x.tagName, type=tag=='INPUT'?(x.type||'').toLowerCase():'', v='';
+  if(tag=='BUTTON'||tag=='FIELDSET'||tag=='OUTPUT'||tag=='OBJECT'||/^(hidden|submit|button|image|reset)$/.test(type)) continue;
+  if(type=='checkbox'||type=='radio') v=x.checked?'ticked':'';
+  else if(type=='file') v=[].map.call(x.files||[],function(z){return z.name;}).join(', ');
+  else if(tag=='SELECT') v=[].map.call(x.selectedOptions||[],function(z){return tidy(z.text);}).join(', ');
+  else v=x.isContentEditable?x.innerText:x.value;
+  var l=attr(x,'aria-label')||[].map.call(x.labels||[],function(z){return z.innerText;}).join(' ')||attr(x,'placeholder')||attr(x,'title')||x.name||'';
+  out.push({label:tidy(l),kind:type,hint:attr(x,'autocomplete')+' '+(x.name||'')+' '+(x.id||''),value:String(v||''),target:x===e}); }
+ return JSON.stringify({fields:out});
+})($ID)"#;
+
+js_re!(
+    SECRET,
+    r"(^|[^a-z0-9])(cc-[a-z-]+|one-time-code|card[ _-]?(num(ber)?|no)|cvv2?|cvc2?|csc|security[ _-]?code|iban|otp|pin|pass(word|code|wd)?)([^a-z0-9]|$)",
+    "i"
+);
+/// Stands in place of what a page would send when that couldn't be read: then it isn't whole, and a yes in the chat doesn't count.
+const NOT_READ: &str = "(Atlas couldn't read what the page would send)";
+
+/// What a web page would send, for a request in the chat: all that stands in its form, and in place of its target's words those this action
+/// writes (`typed`). A password and a card's details are named and not shown: the chat is saved and synced. `None`: it couldn't be read.
+pub fn form_detail(fields: Option<&[Field]>, typed: Option<&str>) -> String {
+    let typed = typed.filter(|t| !js::trim(t).is_empty());
+    let mut lines: Vec<String> = Vec::new();
+    for f in fields.unwrap_or_default() {
+        let value = if f.target { typed.unwrap_or(&f.value) } else { &f.value };
+        if js::trim(value).is_empty() {
+            continue;
+        }
+        let secret = f.kind.eq_ignore_ascii_case("password") || js::test(&SECRET, &format!("{} {}", f.hint, f.label));
+        let label = if js::trim(&f.label).is_empty() { "text" } else { js::trim(&f.label) };
+        lines.push(format!("{label}: {}", if secret { "(filled in, not shown here)" } else { value }));
+    }
+    if let Some(t) = typed.filter(|_| !fields.unwrap_or_default().iter().any(|f| f.target)) {
+        lines.push(format!("text: {t}"));
+    }
+    if fields.is_none() {
+        lines.push(NOT_READ.to_owned());
+    }
+    lines.join("\n")
+}
 
 /// Which request a plain yes answers: the only one that was put to him, if it still waits.
 pub fn answers<'a>(can: &'a [String], waiting: &[String]) -> Option<&'a str> {

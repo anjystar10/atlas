@@ -8,6 +8,7 @@ const { BrowserWindow, session, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const own = require('./ownfolder');
+const rules = require('./rules');
 
 const PARTITION = 'persist:atlas-bot';
 const MAX_WINDOWS = 2;
@@ -519,6 +520,21 @@ async function run(jobId, title, name, args = {}) {
   return { out: `Error: there's no browser tool called ${name}.` };
 }
 
+/**
+ * All that [name] would send, for a request in the chat: what is filled in in the form of the thing it touches, and the words it writes itself. The
+ * script is Rust's (yes.rs, form_script), for this browser and the phone's. fields null: it couldn't be read, and then a yes in the chat doesn't count.
+ */
+const writes = (name, args) => (name === 'browser_type' ? String(args.text ?? '') : name === 'browser_select' ? String(args.option ?? '') : null);
+async function formOf(wc, name, args) {
+  const typed = writes(name, args);
+  try {
+    let id = null;
+    if (!['browser_press', 'browser_fill_login'].includes(name)) { const d = await js(wc, DESCRIBE(args.target, false)); if (!d || !d.found || !d.id) return { fields: null, typed }; id = d.id; }
+    const script = rules.only('yes.formScript', () => ({ id }), () => null, (o) => String(o));
+    const o = script ? JSON.parse(await js(wc, script)) : null;
+    return { fields: o && Array.isArray(o.fields) ? o.fields : null, typed };
+  } catch { return { fields: null, typed }; }
+}
 /** Whether [name] with [args] needs the user's OK first (a sentence), or null. Looks at the actual element on the page. */
 async function check(jobId, title, name, args = {}) {
   const live = jobs.get(jobId); const wc = live && live.win && !live.win.isDestroyed() ? live.win.webContents : null;
@@ -526,7 +542,7 @@ async function check(jobId, title, name, args = {}) {
   let sig = null;
   if (wc && MONEY_TOOLS.has(name)) {
     try { sig = await js(wc, PAGE_SIGNALS(['browser_press', 'browser_fill_login'].includes(name) ? null : args.target, name === 'browser_press')); } catch { sig = null; }
-    if (moneyRisk(name, sig)) { let host = ''; try { host = new URL(wc.getURL()).host; } catch {} return { what: moneyAsk(name, args, sig, host), mustAsk: true, riskText: riskText(null, sig) }; }
+    if (moneyRisk(name, sig)) { let host = ''; try { host = new URL(wc.getURL()).host; } catch {} return { what: moneyAsk(name, args, sig, host), mustAsk: true, riskText: riskText(null, sig), form: await formOf(wc, name, args) }; }
   }
   if (name === 'browser_fill_login') {   // vault: asks unless the user allowed this sign-in on this site
     let host = '';
@@ -540,10 +556,10 @@ async function check(jobId, title, name, args = {}) {
   let d;
   // if the page can't be asked (it's mid-load, or the script failed), ask the user rather than go ahead unchecked
   try { d = await js(e.win.webContents, name === 'browser_press' ? FOCUSED_JS : DESCRIBE(args.target, false)); }
-  catch { return `${name === 'browser_click' ? 'Click' : 'Press Enter'} on ${e.win.webContents.getURL().replace(/^https?:\/\//, '').slice(0, 60) || 'this page'} (I couldn't check what it is)`; }
+  catch { return { what: `${name === 'browser_click' ? 'Click' : 'Press Enter'} on ${e.win.webContents.getURL().replace(/^https?:\/\//, '').slice(0, 60) || 'this page'} (I couldn't check what it is)`, form: { fields: null, typed: writes(name, args) } }; }
   const what = riskOf(name, args, d);
   // its kind is judged by everything it says (label, its form's submit and address, the page), so the strongest risk wins
-  return what ? { what, riskText: riskText(d && d.label, sig, d) } : null;
+  return what ? { what, riskText: riskText(d && d.label, sig, d), ...(name === 'browser_upload' ? {} : { form: await formOf(e.win.webContents, name, args) }) } : null;
 }
 
 function info(jobId) {

@@ -8,7 +8,8 @@ import * as botmirror from './botmirror.js';
 import * as voice from './voice.js';
 import { timesLine, endsTalk } from './speech.js';
 import { Mind, setSource as mindSource, refresh as mindRefresh, awake, setAwake } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
-import { renderMarkdown } from './md.js';
+import { renderMarkdown, renderAsked } from './md.js';
+import { OFF as NO_YES, endOf, missing as yesMissing } from './yes.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
 import { plainMemory } from './plain.js';
 import { bots, extras } from './botwire.js';
@@ -318,13 +319,15 @@ function messageView(m, last) {
   if (!text) v.appendChild(h(`<div class="thinking">${esc(working || step !== null ? (brain.convo.status || 'Thinking') : '')}</div>`));
   else {
     // prose stays prose; a list of times or "Label: thing" lines becomes a glass card of rows
-    for (const seg of UI.split(text)) {
+    const end = text === m.text ? endOf(m) : null, own = end && end.written !== null ? text.slice(0, end.written) : text;
+    for (const seg of UI.split(own)) {
       if (seg.rows) {
         const card = h('<div class="rows"></div>');
         for (const r of seg.rows) card.appendChild(h(`<div class="row ${r.tone}"><span class="key">${esc(r.key)}</span><span class="val">${esc(r.value)}</span></div>`));
         v.appendChild(card);
       } else { const r = h(`<div class="reply ${m.source === 'error' ? 'bad' : ''}"></div>`); r.innerHTML = renderMarkdown(seg.text); v.appendChild(r); }
     }
+    if (own !== text) { const r = h('<div class="reply"></div>'); r.innerHTML = renderAsked(end); v.appendChild(r); }   // what it asks, as written
   }
   if (m.steps && m.steps.length) {
     // what Atlas did: small glass receipts with a check (click for all of it)
@@ -1194,7 +1197,7 @@ trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } cat
 brain.ui.startFocus = startFocus; brain.ui.words = showWords;
 brain.ui.reached = SEEN.reached; brain.ui.behind = SEEN.behind;
 brain.ui.asks = (m) => { HUD.showAsk(); SEEN.asksNow(m, { still: () => db.chat[db.chat.length - 1] === m, placed: () => { followUntil = 0; } }); };
-// what may change is decided in settingsrules.js, by the same rules as the phone's Rust core
+// what may change is decided in Rust (settingsrules.js asks it), as on the phone
 const selfSettings = settingsWire({ brain, voice, aware, store, host, hud: HUD, applyTheme, themes: { all: THEMES, find: findTheme, current: () => THEMES.find((t) => t.id === document.documentElement.dataset.palette) || THEMES[0] },
   refresh: (all) => { if (all || tab === 'me') render(true, true); } });
 brain.ui.settingsText = selfSettings.text;
@@ -1259,6 +1262,7 @@ async function main() {
   });
   document.addEventListener('click', (e) => { const c = e.target.closest('.copy'); if (c) { navigator.clipboard.writeText(c.dataset.copy); toast('Copied'); } });
   host.on('orb-clicked', () => startListening());
+  if (yesMissing()) toast(NO_YES, 15000);   // (ONE-S3: an antivirus can take the file away)
   const afresh = watch(() => toast('That had only just appeared or moved, so nothing was allowed. Look at it, then press again.', 5000), awake);
   const shown = (on) => { setAwake(on !== false); afresh(); };   // what waited while it was put away hasn't been seen yet
   host.on('window-shown', shown); host.windowShown().then(shown).catch(() => {});

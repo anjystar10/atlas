@@ -1,5 +1,6 @@
 // Only his own hand says yes (R31): the rules, on made-up notes. What Windows really says about a press is tried in
 // test/realhand.e2e.js, on CI. Pure: runs anywhere.
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
@@ -171,7 +172,7 @@ test('a typed message counts only when every part of it was typed or pasted by h
 
 const src = (f) => fs.readFileSync(path.join(desk, f), 'utf8');
 test('a typed yes that is not from his hand approves nothing, and a no still counts', async () => {
-  const aware = await import('../renderer/aware.js');
+  const aware = his(await import('../renderer/aware.js'));
   aware.heard('yes', { hand: false }); assert.equal(aware.consent().yes, false); assert.match(aware.consent().why, /own hand/);
   aware.heard('yes, always allow it', { hand: false }); assert.equal(aware.consent().always, false); aware.heard('yes', { hand: true }); assert.equal(aware.consent().yes, true); aware.heard('yes'); 
   assert.match(src('renderer/brain.js'), /can = null, hand = false \} = \{\}/, 'without a word about the hand, it was not his');

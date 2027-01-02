@@ -15,7 +15,8 @@ import { Mind } from './mind.js';
 import * as SEEN from './onscreen.js';
 import { allowShown } from './allow.js';
 import * as H from './hudcore.js';
-import { renderMarkdown } from './md.js';
+import { renderMarkdown, renderReply } from './md.js';
+import { OFF, endOf, missing } from './yes.js';
 import { endsTalk } from './speech.js';
 
 const host = window.atlasHost;
@@ -510,7 +511,7 @@ function termPrint(kind, text, html) {
 }
 function termMsg(m) {
   if (m.user) termPrint('you', '', `<span class="tp">you ▸</span> ${esc(m.text)}`);
-  else if (m.text) { termPrint('atlas', '', `<span class="tp">atlas ▸</span><div class="md">${renderMarkdown(m.text)}</div>`).dataset.mid = m.id; for (const s of (m.steps || []).slice(-6)) termPrint('step', '  · ' + s); }
+  else if (m.text) { termPrint('atlas', '', `<span class="tp">atlas ▸</span><div class="md">${renderReply(m.text, endOf(m))}</div>`).dataset.mid = m.id; for (const s of (m.steps || []).slice(-6)) termPrint('step', '  · ' + s); }
 }
 function termEcho() {}   // what was said by voice prints when it reaches the chat (termSync), so nothing doubles
 function termSync() {
@@ -576,6 +577,7 @@ function decide(arg, yes) {
   if (!p) return termPrint('err', list.length ? `More than one thing is waiting; say which:\n${list.map((x) => `  ${x.ref}  ${x.what} (${x.from})`).join('\n')}` : 'Nothing is waiting for you.');
   if (yes && !p.token) return termPrint('err', UPDATE_BOTH);
   if (yes && !(host.hand && host.hand.typed(true) === true)) return termPrint('err', NOT_HAND);
+  if (yes && missing()) return termPrint('err', OFF);
   const saw = yes && SEEN.sawPrinted(p.token);   // only what the terminal showed in full, and he had in view, can be answered with /approve
   if (saw === null) return void SEEN.printed(p.token, termPrint('sys', `It wants to: ${p.what}${p.detail ? '\n' + p.detail : ''}\nType /approve${arg ? ' ' + arg : ''} again to allow exactly this.`));
   if (saw === false && yes) { termPrint('err', "You haven't had all of it in view yet, so nothing was allowed. Scroll through it to its end, then type it again."); return void SEEN.again(p.token); }

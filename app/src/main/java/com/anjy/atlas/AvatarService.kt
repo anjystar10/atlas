@@ -559,7 +559,7 @@ class AvatarService : Service() {
     private fun conversationMoved() {
         panel?.let { p ->
             val last = Conversation.messages.lastOrNull()
-            if (last != null && !last.fromUser && last.shown.isNotBlank()) { panelNote = null; p.reply(last.shown) }
+            if (last != null && !last.fromUser && last.shown.isNotBlank()) { panelNote = null; p.reply(last.shown, last.asked) }
             panelRefresh(); armPanelIdle()
             return
         }

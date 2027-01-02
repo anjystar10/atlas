@@ -24,6 +24,10 @@ function inline(s) {
   return t.replace(/\u0000(\d+)\u0000/g, (_m, i) => `<code>${codes[+i]}</code>`).replace(/\u0002(\d+)\u0002/g, (_m, i) => lits[+i]);
 }
 
+/** A finished reply. [end] (yes.js endOf): from where it puts requests to him they are drawn as written, never as Markdown: a star is a star, and a link its whole address (ONE-S5). */
+export const renderReply = (text, end) => (end && end.written !== null ? renderMarkdown(String(text).slice(0, end.written)) + renderAsked(end) : renderMarkdown(text));
+export const renderAsked = (end) => end.shown.map((x) => `<div class="asked"><p><strong>Waiting for your OK:</strong> ${esc(x.what)}</p>${x.detail ? `<div class="asked-all">${esc(x.detail)}</div>` : ''}${x.note ? `<p><strong>${esc(x.note)}</strong></p>` : ''}</div>`).join('');
+
 export function renderMarkdown(src) {
   const lines = String(src || '').replace(/\r\n/g, '\n').split('\n');
   const out = []; let i = 0; let list = null; let para = [];

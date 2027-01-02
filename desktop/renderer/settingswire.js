@@ -118,7 +118,7 @@ export function wire({ brain, voice, aware, store, host, hud, themes, applyTheme
     if (d.do === 'change') return apply(d, undoing);
     if (d.do === 'ask') {
       // his yes is for this very question: it is worked out again with it, and anything that has changed since is a no
-      const ref = aware.addAsk(d.say, async () => { await startAsk(); const again = decide(d); return again.do === 'change' ? apply(again, undoing) : again.do === 'same' ? { out: `Nothing was changed: ${again.say}` } : no(again.say, again.where); });
+      const ref = aware.addAsk(d.say, async () => { await startAsk(); const again = decide(d); return again.do === 'change' ? apply(again, undoing) : again.do === 'same' ? { out: `Nothing was changed: ${again.say}` } : no(again.say, again.where); }, '');   // (the sentence is all of it)
       return { out: `Needs the user's OK first [${ref}]: ${d.say}. Ask them in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + d.say };
     }
     if (d.do === 'same') return { out: d.say };

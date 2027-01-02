@@ -191,7 +191,7 @@ test('LIVE limits in the risk engine: daily loss and an uncapped loss never pass
 
 test('what Atlas did without asking is listed as done only once it is, and only if it worked', async () => {
   const aware = await import('../renderer/aware.js'), list = [], F = JSON.parse(fs.readFileSync(new URL('../../tools/yes-fixtures.json', import.meta.url), 'utf8'));
-  for (const c of F.worked) assert.equal(A.worked(c.result == null ? null : { out: c.result }), c.out, String(c.result));
+  for (const c of F.listed) assert.equal(A.listed(c.what, c.result == null ? null : { out: c.result, step: c.step }), c.out, String(c.result));
   const was = aware.src.autonomy; aware.use({ autonomy: { decide: (_k, x) => ({ act: 'go', tier: x && x.free ? 'free' : 'small' }), noteDone: (what) => list.push(what) } });
   try {
     const go = (what, out, step) => aware.noting(async () => { assert.deepEqual(await aware.chatGate('delete', what), { go: true }); assert.equal(list.includes(what), false, 'not before it ran'); if (out instanceof Error) throw out; return step ? { out, step } : { out }; });

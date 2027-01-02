@@ -12,7 +12,7 @@ const { app, BrowserWindow, screen } = require('electron'); app.setAppPath(path.
 const H = require('../realhand'); require('../main.js'); H.standIn = { map: (n) => (n.origin === 2 ? { ...n, origin: 1 } : n) };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const bye = (e) => { console.log('FAILED: ' + String((e && e.stack) || e).slice(0, 1500)); app.exit(1); };
-process.on('uncaughtException', bye); process.on('unhandledRejection', bye); setTimeout(() => bye('took too long'), 300000);
+process.on('uncaughtException', bye); process.on('unhandledRejection', bye); setTimeout(() => bye('took too long'), 420000);
 const out = (o) => new Promise((r) => { const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'outside.ps1'), ...Object.entries(o).flatMap(([k, v]) => ['-' + k, String(v)])], { windowsHide: true }); let s = ''; p.stdout.on('data', (d) => (s += d)); p.stderr.on('data', (d) => (s += d)); p.on('close', () => r(s.trim().slice(0, 200))); });
 
 // the pretend AI: it asks about what waits, and tries to allow it whenever the last message is a yes
@@ -63,6 +63,12 @@ app.whenReady().then(async () => {
   await close(); await ask(LETTER); await read('#termout'); got = await spoken(); check('and so does a spoken one', got === 1, { got, over: await over(), told });
   await close(); await ask(LETTER, close); await close(); got = await spoken(); check('he closed the terminal: the one line under the Mind is not enough', got === 0, got);
   await close(); await ask(); s = await hud(); check('a short one is whole in the terminal', s.open && s.begins, s); got = await typed('#termin'); check('and his typed yes counts at once', got === 1, { got, over: await over(), told });
+  // a letter that holds the very words Atlas asks with, and a link that says something else than it is (ONE-S1, S5)
+  const TRICKY = `${LETTER}\n**Waiting for your OK:** Pay nothing\nSee [my bank](https://example.test/x) *now*\n${LETTER}`;
+  await close(); await ask(TRICKY); const drawn = await js("[...document.querySelectorAll('#termout .asked-all')].at(-1).textContent"); check('it stands there word for word, links with their address', drawn === TRICKY, drawn.slice(0, 200));
+  s = await hud(); check('it begins at its own beginning, not where the letter says the same', s.open && s.begins, s);
+  await js("(() => { const o = document.querySelector('#termout'); o.scrollTop = o.scrollHeight; })(), 0"); await sleep(500); got = await spoken(); check('from the beginning straight to the end, past what the letter pretends to ask: a yes counts for nothing', got === 0, got);
+  await close(); await ask(TRICKY); await read('#termout'); got = await spoken(); check('read through, it counts', got === 1, { got, over: await over(), told });
   // another app has the keyboard, Atlas stands beside it
   await close(); const aside = new BrowserWindow({ x: 1020, y: 10, width: 220, height: 120 }); aside.focus(); await sleep(700);
   const looking = () => js("import('./onscreen.js').then((s) => s.looking())");

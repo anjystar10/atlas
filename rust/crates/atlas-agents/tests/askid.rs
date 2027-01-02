@@ -51,9 +51,9 @@ fn hashes_what_is_shown_and_what_each_answer_means_match_the_shared_fixtures() {
             .map(|x| Item { token: s(x, "token"), r#ref: s(x, "ref"), what: s(x, "what"), detail: s(x, "detail") })
             .collect();
         let raw = c["raw"].as_str().map_or_else(|| s(&c, "reply"), str::to_owned);
-        let (text, told) = closing(&s(&c, "reply"), &items, c["must"].as_str(), &raw);
-        assert_eq!(text, s(&c["out"], "text"));
-        assert_eq!(serde_json::json!(told), c["out"]["told"], "{}", c["reply"]);
+        let end = closing(&s(&c, "reply"), &items, c["must"].as_str(), &raw);
+        assert_eq!(end.text, s(&c["out"], "text"));
+        assert_eq!(serde_json::json!(end.told), c["out"]["told"], "{}", c["reply"]);
     }
     let list = |v: &Value| v.as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_owned()).collect::<Vec<_>>();
     for c in cases("answered") {

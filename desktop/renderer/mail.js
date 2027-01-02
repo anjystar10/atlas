@@ -1,6 +1,7 @@
 // Email for Atlas and Atlas Bot on the PC: the tools the model gets, what needs the user's OK, the lines Atlas reads
 // about the inbox, and running them through the app's main process (mail.js holds the account and the password).
 // The phone has the same tools with the same names and rules (Email.kt).
+import { detailOf } from './yes.js';
 import * as aware from './aware.js';   // the capability registry: offers these tools in the chat and to bots, and the brief line
 const host = typeof window !== 'undefined' ? window.atlasHost : null;
 
@@ -133,7 +134,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
       const ref = ask(need, async () => {
         if ((await approvalExtra(call.name, a)) !== was) return { out: "The draft changed after the user saw it, so it was NOT sent. Show it again and ask again." };
         aware.approvedKind(kind); aware.rememberRecipients(to); return run(call, { approved: true });
-      }, was);
+      }, detailOf(call.name, a, need, was));
       return { out: `Needs the user's OK first [${ref}]: ${need}.${call.name === 'email_send' ? `\n\n${detail}\n\n` : ' '}Show them${call.name === 'email_send' ? ' the email' : ''} and ask in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + need.slice(0, 60) };
     }
     const yes = confirm ? await confirm(call.name === 'email_send' ? 'Send this email?' : 'Delete these emails?', all, call.name === 'email_send' ? 'Send It' : 'Delete') : false;

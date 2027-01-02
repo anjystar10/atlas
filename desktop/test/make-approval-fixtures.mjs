@@ -1,7 +1,10 @@
 // Writes the "approvals" part of tools/link-fixtures.json, which both apps must agree on (run after a change to
 // renderer/approvalid.js: node test/make-approval-fixtures.mjs).
 import fs from 'node:fs';
-import { sha256, detailOf, fingerprint, judge, fits, closing, answered, aboutLevel, aboutBudget, DETAIL_MAX } from '../renderer/approvalid.js';
+import { sha256, detailOf, fingerprint, judge, fits, aboutLevel, aboutBudget, DETAIL_MAX } from '../renderer/approvalid.js';
+// what a reply asks is Rust's to say (renderer/yes.js): run this with --import ./test/rust.mjs, where `npm ci` has built it
+import { closing, answers as answered } from '../renderer/yes.js';
+if (!globalThis.atlasRules) throw new Error('needs the Rust rules: see above');
 const file = new URL('../../tools/link-fixtures.json', import.meta.url), fx = JSON.parse(fs.readFileSync(file, 'utf8'));
 const waiting = { req: 'r-2', fp: 'f'.repeat(64) };
 const shown = [['Email Bob', '', 'a1'], ['Pay 500 dollars', 'amount: 500\nto: Shop “É” 😀', 'b2'], ['Run this command on your PC: del x', '', ''], ['a', 'b|1:c', 'd'], ['a|1:b', 'c', 'd'], ['', '', '']];

@@ -1,5 +1,6 @@
 // Atlas Hearing (R28): the laptop's own speech model first, the cloud as backup. The real listen() with a made-up
 // microphone, a made-up laptop model and made-up services; then the main-process side with a made-up program.
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ const asked = [], calls = [];
 globalThis.window = { atlasHost: { read: async () => null, write: async () => true, on: (c, f) => { if (c === 'hear-local') told = f; },
   fetch: async (url, o) => { calls.push({ url, o }); return service(url, o); },
   atlasHear: { status: async () => ({ ready: true, languages: LANGS }), hear: async (...a) => { asked.push(a); return laptop(...a); } } } };
-const voice = await import('../renderer/voice.js'), S = await import('../renderer/hearsure.js'), P = await import('../renderer/hearparts.js'), aware = await import('../renderer/aware.js');
+const voice = await import('../renderer/voice.js'), S = await import('../renderer/hearsure.js'), P = await import('../renderer/hearparts.js'), aware = his(await import('../renderer/aware.js'));
 const { db, load } = await import('../renderer/store.js'); await load(); await voice.refreshEars();
 const H = require('../atlashear.js');
 const entry = (key) => [{ key, restUntil: 0, bad: false, fails: 0 }];
