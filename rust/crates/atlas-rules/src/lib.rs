@@ -77,5 +77,6 @@ pub mod triggers;
 pub mod uishape;
 pub mod updates;
 pub mod when;
+pub mod yes;
 
 pub use consent::{Consent, Said, consent, refused, user_said};

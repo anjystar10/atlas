@@ -85,12 +85,14 @@ export function saysWhole(reply, what) {
   return parts.some((x) => plain(x) === t);
 }
 const REF = /\[((?:bot|phone|laptop):[\w-]*|chat\d+)\]/g;
-const SHOWN = 600;   // how much of the detail goes in a reply
+/** All of a request is shown, whatever its length (V127-R4). Only one longer than this, or cut before it came here ([detailOf]), isn't whole, and then a yes doesn't count. */
+const ALL = 20000, whole = (x) => String(x.detail || '').length <= ALL && !/\n…\(\d+ more characters\)$/.test(String(x.detail || ''));
 /**
  * The end of a reply: what it put to the user. [items]: the requests in the brief it was written from that still wait,
  * [{ token, ref, what, detail }]. A request counts as put when the AI ends with its [ref] (in [raw], the reply as the AI
  * wrote it) or gives its whole sentence as a line or quotation of its own. [must]: the one it had to ask about (a yes was
  * turned down for it, or it was made just now). The app then shows each in full, word for word, and takes the refs out.
+ * If any of them couldn't be shown whole, none is told. (The same as yes.rs closing.)
  * Returns { text, told }: only [told] can be answered by the next plain yes, and only when it is one.
  */
 export function closing(reply, items, must = null, raw = reply) {
@@ -98,10 +100,11 @@ export function closing(reply, items, must = null, raw = reply) {
   let text = String(reply || '').replace(REF, '').replace(/[ \t]+$/gm, '').trim();
   const put = items.filter((x) => plain(x.what) && (x.token === must || (!must && refs.has(x.ref)) || saysWhole(text, x.what)));
   for (const x of put) {
-    const d = String(x.detail || ''), cut = d.length > SHOWN ? d.slice(0, SHOWN) + '… (the rest is on its card)' : d;
-    if (d || !saysWhole(text, x.what)) text += `${text ? '\n\n' : ''}**Waiting for your OK:** ${x.what}${cut ? '\n' + cut : ''}`;
+    const d = String(x.detail || '');
+    if (d || !saysWhole(text, x.what)) text += `${text ? '\n\n' : ''}**Waiting for your OK:** ${x.what}${d ? '\n' + d.slice(0, ALL) : ''}`;
+    if (!whole(x)) text += "\n\n**This isn't all of it, so a yes here doesn't count.** " + (x.ref.startsWith('chat') ? "It's too long to allow from the chat." : 'Look at it on its card, and allow it there.');
   }
-  return { text, told: put.map((x) => x.token) };
+  return { text, told: put.every(whole) ? put.map((x) => x.token) : [] };
 }
 /** Which request a plain yes answers: the only one that was put to the user, if it still waits ([waiting]: tokens). null: none, or unclear. */
 export function answered(told, waiting) { return told.length === 1 && waiting.includes(told[0]) ? told[0] : null; }

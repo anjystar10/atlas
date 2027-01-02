@@ -462,7 +462,7 @@ function readLog(query, limit) {
 }
 
 /** Hooks the screens provide: asking the user to allow something, starting a focus session, changing settings. */
-export const ui = { words: () => {}, offerLocal: async () => false, onPhone: async () => "Error: the Device Link isn't ready.", confirm: async () => false, startFocus: () => {}, setting: () => 'Error: settings unavailable.', settingsText: () => '', deployBot: () => null,
+export const ui = { words: () => {}, /** a finished reply asks for his OK: bring all of it into view */ asks: () => {}, /** has all of it been seen or heard (onscreen.js)? A screen that can't tell: no */ reached: () => false, /** it was in view, but another app had the keyboard */ behind: () => false, offerLocal: async () => false, onPhone: async () => "Error: the Device Link isn't ready.", confirm: async () => false, startFocus: () => {}, setting: () => 'Error: settings unavailable.', settingsText: () => '', deployBot: () => null,
   saveSkill: () => null, saveRoutine: () => ({ error: 'Routines are unavailable.' }), botTeam: () => '' };
 
 async function webSearch(q) {
@@ -696,7 +696,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
     // >>> what needs no AI: the time and the date, when that is all he asked (fast.rs answer)
     const d = new Date(), known = fast.answer({ text: q, time: hhmm(d.getTime()), date: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), day: d.toLocaleDateString('en-GB', { weekday: 'long' }), year: String(d.getFullYear()),
       pending: aware.pending().length > 0, media: attachments.length > 0, tools: [] });
-    if (known && known.say) { reply.text = aware.finishReply(known.say, known.say, () => db.chat[db.chat.length - 1] === reply); return reply; }
+    if (known && known.say) { reply.text = aware.finishReply(known.say, known.say, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply), ui.behind); return reply; }
     // <<<
     let p = active();
     if (!p && await ui.offerLocal()) p = active();   // a model already on this PC, if the user says yes
@@ -765,7 +765,9 @@ export async function send(text, { spoken = false, attachments = [], live = null
         if (mine !== convo.stopFlag) throw new Failure('Stopped.');
         const c = turn.calls[lane[0]];
         if (put[lane[0]] == null) { convo.status = conn.label(c.name, c.args || {}) || projectLabel(c) || mail.label(c.name, c.args || {}) || (LABEL[c.name] || AWARE_LABEL[c.name] || (() => 'Working'))(c.args || {}); changed('chat'); }
-        const got = await Promise.all(lane.map((i) => (put[i] != null ? { out: put[i] } : runTool(turn.calls[i]))));
+        // (what stands alone may be allowed without asking, and is then listed as done: aware.js noting. What only reads is never asked about)
+        const one = (i) => (put[i] != null ? { out: put[i] } : lane.length > 1 ? runTool(turn.calls[i]) : aware.noting(() => runTool(turn.calls[i])));
+        const got = await Promise.all(lane.map(one));
         lane.forEach((i, k) => { const r = got[k]; if (r.step) reply.steps.push(r.step); results.push({ call: turn.calls[i], out: r.out, image: r.image }); });
         changed('chat');
       }
@@ -777,7 +779,8 @@ export async function send(text, { spoken = false, attachments = [], live = null
     chosen.over();
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
     if (mine === convo.stopFlag) {   // what the next "yes" can be about, said in full
-      reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply);
+      reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply), ui.behind);
+      if (aware.asked()) ui.asks(reply);
       if (aware.asked()) hear(() => live.open());   // on screen whole at once, also from a service that doesn't send its words as they come: his yes can come before the voice gets there
     }
   } catch (e) {

@@ -21,6 +21,7 @@ const { db } = store;
 Object.assign(db.prefs, { syncCode: CODE, provider: 'openai', keys: { openai: [{ key: 'sk-test', restUntil: 0, bad: false, fails: 0 }] } });
 const sync = await import('../renderer/sync.js'), wire = await import('../renderer/linkwire.js'), { bots } = await import('../renderer/botwire.js');
 const aware = await import('../renderer/aware.js'), brain = await import('../renderer/brain.js'), B = await import('../renderer/bots.js'), A = await import('../renderer/approvalid.js');
+brain.ui.reached = () => true;   // here he has every reply in front of him (what that takes: voicelive.test.mjs, seen.e2e.js)
 const { createLink } = await import('../renderer/linkcore.js');
 aware.use({ bots, S: B.S, labels: B.LABELS, final: B.FINAL });
 await bots.init();

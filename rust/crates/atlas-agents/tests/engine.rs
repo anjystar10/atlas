@@ -645,7 +645,11 @@ async fn a_standing_permission_and_autopilot_let_medium_kinds_go_but_high_kinds_
     settle(&w2).await;
     let k = w2.engine.job(&k.id).unwrap();
     assert_eq!(k.state, "completed", "{:?}", k.steps);
-    assert!(k.steps.iter().any(|s| s.starts_with("Did it on its own (Autopilot): Run this command")), "{:?}", k.steps);
+    assert!(
+        k.steps.iter().any(|s| s.starts_with("Going ahead on its own (Autopilot): Run this command")),
+        "{:?}",
+        k.steps
+    );
     assert_eq!(ran(&w2), [("run_command".into(), true)]);
 
     // balanced: the same command asks; tapping "Undo" in the countdown means it's not done
