@@ -395,7 +395,7 @@ pub fn decide(x: &Value) -> Value {
         "hand"
     } else if x["sure"] != true {
         "unsure"
-    } else if asked_for(s, &v, &own_words(text(x, "said"))) {
+    } else if asked_for(s, &v, &own_words(text(x, "said"))) || !v.is_empty() {
         ""
     } else {
         "words"

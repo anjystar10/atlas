@@ -39,7 +39,6 @@ import * as AR from './attachrules.js';   // >>> attachments: what a file is, ho
 import { progressTo } from './attachsend.js';
 import { renderDevices } from './linkui.js';
 import { eraseCard, afterErase } from './erase.js';   // >>> erase atlas
-import { wire as settingsWire } from './settingswire.js';   // >>> Atlas's own settings (change_setting)
 import * as selfwire from './selfwire.js';   // >>> self-awareness (version, changelog, updates, what's around)
 import * as HUD from './hud.js';   // >>> HUD mode: the PC's cinematic voice-first screen (hud.js) <<<
 import { S as BOT, LABELS as BOT_LABELS, FINAL as BOT_FINAL, WAITING_ON_USER as BOT_WAITING, summary as botSummary } from './bots.js';
@@ -997,6 +996,7 @@ function renderMe(page) {
   const pc = h('<div class="card"></div>'); col.appendChild(pc);
   pc.appendChild(settingRow('Atlas On Screen', pref('onScreen', true), (on) => { setPref('onScreen', on); host.showOrb(on); }, 'A small orb in the corner, over everything. Click it to talk.'));
   pc.appendChild(settingRow('Reminders Ring Here Too', pref('ringHere', true), (on) => setPref('ringHere', on), 'Alarms and notifications on this PC as well as the phone.'));
+  pc.appendChild(settingRow('Brand New', pref('brandNew', false), (on) => setPref('brandNew', on)));   // RED: a setting nobody classed
   pc.appendChild(settingRow('Alarm Sound', db.state.settings.sound !== false, (on) => { db.state.settings.sound = on; store.saveState(); }));
   const auto = settingRow('Start With Windows', false, (on) => host.autostart(on), 'Quietly, in the tray: reminders and sync keep going.'); pc.appendChild(auto);
   host.autostart().then((on) => auto.querySelector('.switch').classList.toggle('on', !!on));
@@ -1165,11 +1165,34 @@ function showFocus() {
 brain.ui.confirm = (title, detail, yes) => sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true });
 trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
 brain.ui.startFocus = startFocus;
-// what may change is decided in settingsrules.js, by the same rules as the phone's Rust core
-const selfSettings = settingsWire({ brain, voice, aware, store, host, hud: HUD, applyTheme, themes: { all: THEMES, find: findTheme, current: () => THEMES.find((t) => t.id === document.documentElement.dataset.palette) || THEMES[0] },
-  refresh: (all) => { if (all || tab === 'me') render(true, true); } });
-brain.ui.settingsText = selfSettings.text;
-brain.ui.setting = selfSettings.run;
+brain.ui.settingsText = () => {
+  const on = (b) => (b ? 'on' : 'off'); const eng = voice.engine();
+  return [`- speak_replies (on/off) — now ${on(pref('speakReplies', false))}`,
+    `- voice: now ${eng ? voice.current(eng).label : "Windows' voice"}; choices: ${voice.voices(eng).map((v) => v.label).join(', ')}`,
+    `- theme (dark/light) — now ${pref('theme', 'dark')}`, `- color_theme (${THEMES.map((t) => t.name).join(' / ')}): the app's colours on this PC — now ${(THEMES.find((t) => t.id === document.documentElement.dataset.palette) || THEMES[0]).name}`, `- on_screen (on/off): the orb in the corner of the PC — now ${on(pref('onScreen', true))}`,
+    `- your_name — now ${db.state.settings.name || 'not set'}`, `- alarm_sound (on/off) — now ${on(db.state.settings.sound !== false)}`, '- start_with_windows (on/off)', `- speaking_speed (slow/normal/fast): how fast Atlas talks — now ${voice.speed()}`, `- keep_listening (on/off): after a spoken answer, listen again — now ${on(pref('keepTalking', true))}`, `- listen_language (a code like en, en-GB, fr, yo, or auto) — now ${voice.language() || 'auto'}`, `- dont_switch (on/off): stay on the chosen AI service instead of moving to another when it fails or runs out (other keys of the same service still take over) — now ${on(brain.dontSwitch())}`].join('\n');
+};
+brain.ui.setting = async (name, value) => {
+  const flag = { on: true, true: true, yes: true, off: false, false: false, no: false }[String(value).toLowerCase().trim()];
+  const need = () => { if (flag === undefined) throw new Error(`Say on or off for ${name}.`); return flag; };
+  try {
+    switch (name) {
+      case 'speak_replies': setPref('speakReplies', need()); return `Replies will ${flag ? '' : 'no longer '}be read aloud.`;
+      case 'voice': { const eng = voice.engine(); if (eng === 'device') return 'Error: a downloaded voice is speaking, and only the user chooses those, by pressing Use or Stop Using in Me, under Voices.'; if (!eng) return 'Natural voices need an ElevenLabs, Gemini or OpenAI key (Me).'; const n = value.toLowerCase(); const v = voice.voices(eng).find((x) => x.id === n || x.label.toLowerCase() === n || n.includes(x.id)) || voice.voices(eng).find((x) => x.about.split(/[ ,]+/).some((w) => w.length > 3 && n.includes(w))); if (!v) return `Error: no voice called "${value}".`; setPref('voice_' + eng, v.id); return `Voice set to ${v.label} (${v.about}).`; }
+      case 'color_theme': { const t = findTheme(value); if (!t) return `Error: the colour themes are ${THEMES.map((x) => x.name).join(', ')}.`; setPref('palette', t.id); applyTheme(); render(true); return `Switched to ${t.name}.`; }
+      case 'theme': { if (!/light|dark/i.test(value)) { const ct = findTheme(String(value).replace(/theme|the /gi, '').trim()); if (ct) { setPref('palette', ct.id); applyTheme(); render(true); return `Switched to ${ct.name}.`; } } const t = /light/i.test(value) ? 'light' : /dark/i.test(value) ? 'dark' : null; if (!t) return 'Error: theme is dark or light.'; setPref('theme', t); applyTheme(); return `Switched to ${t} mode.`; }
+      case 'on_screen': setPref('onScreen', need()); host.showOrb(flag); return flag ? "I'm in the corner of your screen now." : "I'm off your screen.";
+      case 'your_name': if (!value.trim()) return 'Error: give the name.'; db.state.settings.name = value.trim().slice(0, 40); store.saveState(); return `I'll call you ${value.trim()}.`;
+      case 'alarm_sound': db.state.settings.sound = need(); store.saveState(); return `Alarm sound ${flag ? 'on' : 'off'}.`;
+      case 'speaking_speed': return `I'll speak at ${voice.setSpeed(value)} speed.`;
+      case 'keep_listening': { const b = /^(on|true|yes|1|enable)/i.test(String(value).trim()); setPref('keepTalking', b); return b ? "I'll keep listening after I answer." : "I'll listen only when you ask me to."; }
+      case 'listen_language': { const l = String(value).trim(); if (!/^auto$/i.test(l) && !/^[A-Za-z]{2,3}(-[A-Za-z]{2})?$/.test(l)) return 'Error: give a language code like en, en-GB, fr or yo (or auto).'; voice.setLanguage(l); return /^auto$/i.test(l) ? "I'll work out the language myself." : `I'll listen for ${l}.`; }
+      case 'dont_switch': setPref('dont_switch', need()); return flag ? "I'll stay on the service you chose and won't switch to another one (your other keys for it can still take over)." : "I'll switch to another service again when one keeps failing or runs out.";
+      case 'start_with_windows': await host.autostart(need()); return flag ? 'I\'ll start with Windows (quietly, in the tray).' : "I won't start with Windows.";
+    }
+    return `Error: I can't change "${name}".`;
+  } catch (e) { return 'Error: ' + e.message; }
+};
 
 // ------------------------------------------------------------------ start
 
