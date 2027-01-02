@@ -301,6 +301,6 @@ test('the real Rust gives the JavaScript\'s answers, through the app\'s own door
   assert.ok(s.loaded && s.cases > 3000, r.stdout); assert.deepEqual([s.answered, s.wrong, s.fallbacks], [s.cases, 0, 0], r.stdout);
 });
 test('PC-R3: the real Rust and the JavaScript say the same about pip in a project with its own environment, so nothing counts as a disagreement', { skip: built ? false : 'built on Windows, in CI' }, () => {
-  const r = spawnSync(process.execPath, ['--no-warnings', '-e', `const P = require(${JSON.stringify(here('../projectrules.js'))}), R = require(${JSON.stringify(here('../rules.js'))}); const why = [true, false].map((hasVenv) => P.checkCommand('python -m pip install flask', { hasVenv }).why); process.stdout.write(JSON.stringify({ why, ...R.status() }))`], { encoding: 'utf8', windowsHide: true });
-  const s = JSON.parse(r.stdout); assert.notEqual(s.why[0], s.why[1]); assert.deepEqual([s.loaded, s.rust >= 2, s.fallbacks, s.differed], [true, true, 0, 0], r.stdout);
+  const r = spawnSync(process.execPath, ['--no-warnings', '-e', `const P = require(${JSON.stringify(here('../projectrules.js'))}), R = require(${JSON.stringify(here('../rules.js'))}); const said = [true, false].map((hasVenv) => P.checkCommand('python -m pip install flask', { hasVenv }).why); process.stdout.write(JSON.stringify({ said, ...R.status() }))`], { encoding: 'utf8', windowsHide: true });
+  const s = JSON.parse(r.stdout); assert.ok(s.said[0] && s.said[1] && s.said[0] !== s.said[1], r.stdout); assert.deepEqual([s.loaded, s.rust >= 2, s.fallbacks, s.differed], [true, true, 0, 0], r.stdout);
 });
