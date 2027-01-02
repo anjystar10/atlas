@@ -70,14 +70,14 @@ function end(why) {
     const tool = (args) => brain.runTool({ name: 'change_setting', args }), root = document.documentElement;
     const row = () => [...document.querySelectorAll('#page .setting')].find((r) => /^Light Look/.test(r.textContent))?.querySelector('.switch').classList.contains('on');
     document.querySelector('[data-tab="me"]').click();
-    aware.heard('turn on the HUD'); await tool({ action: 'change', setting: 'hud', value: 'on' });   // (on already, in a new app)
-    aware.heard('light mode please'); const inHud = (await tool({ action: 'change', setting: 'theme', value: 'light' })).out; aware.heard('put it back'); await tool({ action: 'undo' });
-    aware.heard('turn off the HUD'); await tool({ action: 'change', setting: 'hud', value: 'off' }); const left = !document.querySelector('#hudmute'); document.querySelector('[data-tab="me"]').click();
+    aware.heard('turn on the HUD', { hand: true }); await tool({ action: 'change', setting: 'hud', value: 'on' });   // (on already, in a new app)
+    aware.heard('light mode please', { hand: true }); const inHud = (await tool({ action: 'change', setting: 'theme', value: 'light' })).out; aware.heard('put it back', { hand: true }); await tool({ action: 'undo' });
+    aware.heard('turn off the HUD', { hand: true }); await tool({ action: 'change', setting: 'hud', value: 'off' }); const left = !document.querySelector('#hudmute'); document.querySelector('[data-tab="me"]').click();
     const was = root.dataset.theme, other = was === 'light' ? 'dark' : 'light';
-    aware.heard('summarise this page'); await tool({ action: 'change', setting: 'theme', value: other }); const kept = root.dataset.theme === was;
-    aware.heard(other + ' mode please'); const say = (await tool({ action: 'change', setting: 'theme', value: other })).out; const changed = root.dataset.theme === other && row() === (other === 'light');
-    aware.heard('put it back'); await tool({ action: 'undo' }); const back = root.dataset.theme === was && row() === (was === 'light');
-    aware.heard('turn on live trading'); const no = (await tool({ action: 'change', setting: 'live trading', value: 'on' })).out;
+    aware.heard('summarise this page', { hand: true }); await tool({ action: 'change', setting: 'theme', value: other }); const kept = root.dataset.theme === was;
+    aware.heard(other + ' mode please', { hand: true }); const say = (await tool({ action: 'change', setting: 'theme', value: other })).out; const changed = root.dataset.theme === other && row() === (other === 'light');
+    aware.heard('put it back', { hand: true }); await tool({ action: 'undo' }); const back = root.dataset.theme === was && row() === (was === 'light');
+    aware.heard('turn on live trading', { hand: true }); const no = (await tool({ action: 'change', setting: 'live trading', value: 'on' })).out;
     const list = (await tool({ action: 'list' })).out, missing = rules.idsOn('pc').filter((id) => !list.includes('- ' + id + ' ('));
     return { left, toldOfHud: /HUD itself stays dark/.test(inHud), kept, changed, back, refused: /can't change LIVE Trading myself/.test(no), missing, unknown: list.split('\\n').filter((l) => l.includes('not known')), say };
   })()`);

@@ -1,7 +1,9 @@
 // What counts as seen (renderer/onscreen.js): the rule by itself. In the real window: test/seen.e2e.js, on CI.
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Seen, saysAll, reached, spokenBy } from '../renderer/onscreen.js';
+import { reached, spokenBy } from '../renderer/onscreen.js';
+import { Seen, saysAll } from '../renderer/yes.js';
 
 /** A window [tall] high over a message, from [top] on. */
 const window = (top, tall) => (a, b) => a >= top && b <= top + tall;
@@ -20,7 +22,7 @@ test('heard counts only when the voice said every word', () => {
   const m = { id: '1', text: 'Pay Bob?' }, live = { saidAll: false }; assert.equal(reached(m), false, 'nobody knows: no'); spokenBy(m, live); assert.equal(reached(m), false); live.saidAll = true; assert.equal(reached(m), true);
 });
 test('he read it while another app had the keyboard: the refusal says to click on Atlas first (V127-R6)', async () => {
-  const aware = await import('../renderer/aware.js'), ref = aware.addAsk('Email Bob', async () => ({ out: 'sent' })); let away = true;
+  const aware = his(await import('../renderer/aware.js')), ref = aware.addAsk('Email Bob', async () => ({ out: 'sent' })); let away = true;
   const ask = () => { aware.finishReply(`Shall I? [${ref}]`, undefined, () => true, () => false, () => away); aware.heard('yes'); };
   const said = async () => { await aware.brief(); ask(); away = false; await aware.run({ name: 'answer_approval', args: { ref, yes: true } }); return aware.finishReply('Right.', undefined, () => true, () => false, () => false); };
   assert.match(await said(), /Click on Atlas first/, 'though Atlas has the keyboard again by now'); const plain = await said(); assert.match(plain, /read it to its end/); assert.doesNotMatch(plain, /Click on Atlas/);

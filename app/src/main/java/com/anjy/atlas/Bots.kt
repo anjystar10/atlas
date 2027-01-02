@@ -685,7 +685,7 @@ object Bots {
                                     kind = if (stopped) Autonomy.kindFor(app, c.name, c.args, "screen", what) else null)); return
                             }
                             // <<< background first
-                            results.add(c to runTool(j, c))
+                            results.add(c to runTool(j, c).out)
                         }
                     }
                 }
@@ -715,7 +715,7 @@ object Bots {
     }
 
     /** Runs one of Atlas's own tools for the bot, with the "doing it now" mark saved around it. */
-    private suspend fun runTool(j: BotJob, c: Gemini.Call): String {
+    private suspend fun runTool(j: BotJob, c: Gemini.Call): Tools.Result {
         val what = label(c)
         j.current = what; j.pending = what; persistNow(); changed()
         val r = runPlain(j.id, c)
@@ -724,7 +724,7 @@ object Bots {
         if (c.name == "read_page") c.args.optString("url").trim().takeIf { it.startsWith("http") && it !in j.sources }?.let { j.sources.add(it); if (j.sources.size > 40) j.sources.removeAt(0) }
         j.addRecent("$what:\n${r.out.take(if (c.name == "read_page" || c.name == "web_search") 2500 else 1200)}")
         persist()
-        return r.out
+        return r
     }
 
     // >>> trading
@@ -821,13 +821,13 @@ object Bots {
             if (a.elementLabel != null && BotBrowser.inspect(app, j.id, a.tool, a.args).first != a.elementLabel) {
                 j.notes.add("The user approved: ${a.what}, but the page changed before it could be done, so it was NOT done. Read the page again; ask again if it's still needed."); persist(); return
             }
-            val out = runBrowser(j, Gemini.Call(a.tool, a.args, null)); noteDone(a, out.text)
+            val out = runBrowser(j, Gemini.Call(a.tool, a.args, null)); noteDone(a, out.text, out.step)
             j.notes.add("Approved and done: ${a.what}. Result: ${out.text.lineSequence().firstOrNull()?.take(300) ?: ""}")
             persist(); return
         }
         // >>> trading: the approved order exactly as shown (its ticket); the risk engine checks it again before it's sent
         if (a.tool in Trading.names) {
-            val out = runTrade(j, Gemini.Call(a.tool, a.args, null), approved = true); noteDone(a, out)
+            val out = runTrade(j, Gemini.Call(a.tool, a.args, null), approved = true); noteDone(a, out, a.tool)   // (an order has no line of its own: what comes back says how it went)
             j.notes.add("Approved: ${a.what.take(200)}. Result: ${out.lineSequence().firstOrNull()?.take(300) ?: ""}")
             persist(); return
         }
@@ -836,13 +836,13 @@ object Bots {
             val now = withContext(Dispatchers.Default) { PhoneControl.labelOf(a.args.optInt("element", -1)) }
             if (now != a.elementLabel) { j.notes.add("The user approved: ${a.what}, but the screen changed before it could be done, so it was NOT done. Read the screen again; ask again if it's still needed."); persist(); return }
         }
-        val out = runTool(j, Gemini.Call(a.tool, a.args, null)); noteDone(a, out)
+        val done = runTool(j, Gemini.Call(a.tool, a.args, null)); val out = done.out; noteDone(a, out, done.step)
         j.notes.add("Approved and done: ${a.what}. Result: ${out.lineSequence().firstOrNull()?.take(300) ?: ""}")
         persist()
     }
 
     /** What went ahead without asking is listed as done only now that it is. */
-    private fun noteDone(a: Approval, out: String) { if (a.auto && AutonomyRules.worked(out)) Autonomy.noteDone(app, a.what, a.kind ?: "other") }
+    private fun noteDone(a: Approval, out: String, step: String?) { if (a.auto) AutonomyRules.listed(a.what, out, step)?.let { Autonomy.noteDone(app, it, a.kind ?: "other") } }
 
     /** A heavy job: tell the user (once) that the laptop would do it better. The bot carries on here meanwhile. */
     private fun suggestLaptop(j: BotJob, reason: String) {
@@ -958,7 +958,7 @@ object Bots {
                     !readOnly(c.name) || !allowed(j, c.name) -> "The checker may only read (re-read pages and files, search)."
                     c.name in browserTools -> runBrowser(j, c).text
                     c.name in BotFiles.names -> runFiles(j, c)
-                    else -> runTool(j, c)
+                    else -> runTool(j, c).out
                 })
             }
             session.results(results)

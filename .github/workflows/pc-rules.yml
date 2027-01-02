@@ -29,6 +29,9 @@ jobs:
       - run: npm ci
       - name: Every shared rule, and what a broken Rust can do
         run: node --no-warnings --import ./test/rust.mjs --test --test-reporter=spec test/rustrules.test.mjs test/packaging.test.mjs
+      # the chat's and the bots' own browser, for real: what a page would send is read by the script that the phone runs as well
+      - name: Atlas's own browser
+        run: npx electron test/browser.e2e.js
       - run: npx electron-builder --win nsis --x64 --publish never
       - name: The tests stay on this machine
         run: ../tools/ci/offline.ps1

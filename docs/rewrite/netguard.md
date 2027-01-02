@@ -55,4 +55,4 @@ going on and putting away are still the app's own code. **What is no longer walk
 ## Left open
 
 - Windows jobs other than the two above (`rust.yml`, `atlas-win*`, `desktop.yml`) have the guard in the code only. `atlas-win`'s updater has its own HTTP client, which neither layer knows there; its tests use this machine only.
-- `npm run test:browser` means to open a real page (example.com) and is run by hand only.
+- `test/browser.e2e.js` opens one real page (example.com) when `ATLAS_NET` is set, which only a person does; otherwise it is behind the guard like the rest.

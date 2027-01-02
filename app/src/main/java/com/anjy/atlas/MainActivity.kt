@@ -814,10 +814,11 @@ class MainActivity : Activity() {
     private val onChat: () -> Unit = { chatChanged() }
     /** What a message asks is in front of him, in the chat or on the talking screen. */
     private val shows: (Conversation.Msg) -> Boolean = { m ->
-        if (!resumedNow) false else talkScreen?.holds(Plain.reply(m.text), m.asksFrom)
+        if (!resumedNow) false else talkScreen?.holds(if (m.asked != null) m.text else Plain.reply(m.text), m.asksFrom)
             ?: (covers == 0 && tab == 0 && chatList?.let { l -> seen.add(m.id, (0 until l.childCount).map { l.getChildAt(it) }.lastOrNull { it.tag == bubbleSig(m, true) }, m.asksFrom, askBarTop()) } == true)
     }
     private val seen = OnScreen.Seen()
+    private var checkedYes = false
     /** Where the "Ask Atlas" bar begins: what lies behind it isn't seen. */
     private fun askBarTop(): Int { val r = android.graphics.Rect(); return if (::composer.isInitialized && composer.isShown && composer.getGlobalVisibleRect(r)) r.top else Int.MAX_VALUE }
     /** A sync finished: the Log and Me show what came in. */
@@ -965,6 +966,8 @@ class MainActivity : Activity() {
         if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
         Voice.onSilent = { if (!isDestroyed) showBanner(it, MUTED) }; LocalVoice.onOffer = { if (resumedNow && !isDestroyed) offerDaniel() }; body.postDelayed({ if (resumedNow && !isDestroyed) offerDaniel() }, 600)
+        // nothing but Rust checks a typed or spoken yes: when it didn't load he hears so from Atlas, once (ONE-S3)
+        if (!checkedYes) { checkedYes = true; scope.launch { if (withContext(Dispatchers.IO) { YesRules.missing() }) showBanner(YesRules.OFF, MISS) } }
         Conversation.listen(onChat); Conversation.showsOn(shows)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
         Sync.listen(onSync); Sync.syncSoon(this, 500); Sync.setForeground(this, true)
@@ -1492,22 +1495,25 @@ class MainActivity : Activity() {
             val st = mdStyle()
             // prose stays prose; a list of times or "Label: thing" lines becomes a tidy glass card of rows
             var n = 0
-            UiShape.split(m.shown).forEach { seg ->
+            val asked = m.asked
+            fun block(block: Markdown.Block) {
+                val v: View = when (block) {
+                    is Markdown.Prose -> TextView(this).apply {
+                        text = linkified(block.text); setTextColor(if (m.source == "error") MISS else FG); textSize = Type.READ; typeface = BODY
+                        setLineSpacing(0f, Type.LEAD_READ); linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                        setOnLongClickListener(copy)
+                    }
+                    is Markdown.Code -> codeBox(block)
+                }
+                wrap.addView(v, LinearLayout.LayoutParams(MATCH, WRAP).apply { if (n > 0) topMargin = dp(10) }); n++
+            }
+            UiShape.split(if (asked != null) m.shown.take(asked.written!!) else m.shown).forEach { seg ->
                 when (seg) {
                     is UiShape.Seg.Rows -> { wrap.addView(rowsCard(seg.rows, copy), LinearLayout.LayoutParams(MATCH, WRAP).apply { if (n > 0) topMargin = dp(10) }); n++ }
-                    is UiShape.Seg.Text -> Markdown.parse(seg.text, st).forEach { block ->
-                        val v: View = when (block) {
-                            is Markdown.Prose -> TextView(this).apply {
-                                text = linkified(block.text); setTextColor(if (m.source == "error") MISS else FG); textSize = Type.READ; typeface = BODY
-                                setLineSpacing(0f, Type.LEAD_READ); linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                                setOnLongClickListener(copy)
-                            }
-                            is Markdown.Code -> codeBox(block)
-                        }
-                        wrap.addView(v, LinearLayout.LayoutParams(MATCH, WRAP).apply { if (n > 0) topMargin = dp(10) }); n++
-                    }
+                    is UiShape.Seg.Text -> Markdown.parse(seg.text, st).forEach { block(it) }
                 }
             }
+            asked?.let { Markdown.reply("", YesRules.End("", it.told, 0, 0, it.shown), st).forEach { b -> block(b) } }   // what it asks, as written
         }
         // pictures Atlas made, full width, with Save and Share
         m.media.filter { it.image && it.file.exists() }.forEach { item -> wrap.addView(madePicture(item), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }) }
@@ -2001,7 +2007,7 @@ class MainActivity : Activity() {
         val listening = voiceInput != null; val doing = Mind.doing(listening); val last = Conversation.messages.lastOrNull()?.takeIf { talked && !it.fromUser }
         val (words, quiet) = when {
             listening -> heard.let { h -> if (h.isNullOrBlank()) HearLong.OPENING to true else if (h == HearLong.WRITING) "One moment…" to true else if (HearLong.isCue(h)) h to true else "“$h”" to false }
-            last != null && last.shown.isNotBlank() -> Plain.reply(last.shown) to false
+            last != null && last.shown.isNotBlank() -> last.plain to false
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…" to false
             talkNote != null -> talkNote!! to false
             else -> "Tap the star and talk." to true

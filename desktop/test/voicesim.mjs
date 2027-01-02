@@ -1,6 +1,7 @@
 // A pretend evening with Atlas: a pretend AI, pretend speech services with set delays, a pretend sound card and a clock
 // that jumps instead of waiting, around the real brain.js and voice.js (R34). Everything said is recorded with its time.
 // VOICE_SIM_ROOT: the renderer folder of another version, to measure what it did.
+import { his } from './hisyes.mjs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -155,7 +156,7 @@ globalThis.AudioContext = class {
 globalThis.speechSynthesis = { getVoices: () => assert.fail(), speak: () => assert.fail("Windows' voice spoke"), cancel() {} };
 
 const load = (f) => import(pathToFileURL(path.join(root, f)).href);
-export const store = await load('store.js'), voice = await load('voice.js'), brain = await load('brain.js'), aware = await load('aware.js');
+export const store = await load('store.js'), voice = await load('voice.js'), brain = await load('brain.js'), aware = his(await load('aware.js'));
 /** Is there a screen with every word in front of him? Off: only what the voice said to its end counts, as the app finds out (onscreen.js). */
 export const screen = { on: true }; const seen = process.env.VOICE_SIM_ROOT ? null : await load('onscreen.js'); if (seen) brain.ui.reached = (m) => screen.on || seen.reached(m);
 await store.load();

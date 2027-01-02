@@ -57,7 +57,7 @@ test('every test that Node or Electron runs, here and in CI, is behind it', () =
       const e = /\belectron\b.*?\b(test\/[\w.-]+\.m?js)/.exec(c); if (e && !/--import/.test(c) && !held(e[1])) bad.push(`${where}: ${c.trim()}`);
     }
   };
-  for (const [name, c] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts)) if (name.startsWith('test') && name !== 'test:browser') look(name, c);
+  for (const [name, c] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts)) if (name.startsWith('test')) look(name, c);
   const dir = path.join(root, '..', '.github', 'workflows');
   // (rules-cases and consent-*.mjs only write cases to a file; they ask nobody)
   for (const f of fs.readdirSync(dir)) for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) if (/\brun:|^\s+(?:npx|node|npm) /.test(l) && !/rust\/crates|crates\/atlas-rules|"desktop\/test\/\$g"/.test(l)) look(f, l);

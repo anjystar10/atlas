@@ -28,15 +28,15 @@ class ApprovalIdTest {
         each("details") { assertEquals(it.getString("detail"), ApprovalId.detailOf(it.orNull("tool"), it.getJSONObject("args"), it.getString("what"), it.getString("extra"))) }
         each("fits") { assertEquals(it.getBoolean("fits"), ApprovalId.fits("x".repeat(it.getInt("what")), "y".repeat(it.getInt("detail")))) }
         each("answers") { c -> val w = c.optJSONObject("waiting"); assertEquals(c.toString(), c.getString("out").uppercase(), ApprovalId.judge(w?.getString("req"), w?.getString("fp"), c.getJSONObject("m")).name) }
-        each("closing") { c -> val (text, told) = ApprovalId.closing(c.getString("reply"), items(c.getJSONArray("items")), c.orNull("must"))
-            assertEquals(c.getJSONObject("out").getString("text"), text); assertEquals(strs(c.getJSONObject("out").getJSONArray("told")), told) }
+        each("closing") { c -> val e = ApprovalId.closing(c.getString("reply"), items(c.getJSONArray("items")), c.orNull("must"), c.orNull("raw") ?: c.getString("reply"))
+            assertEquals(c.getJSONObject("out").getString("text"), e.text); assertEquals(strs(c.getJSONObject("out").getJSONArray("told")), e.told) }
         each("answered") { assertEquals(it.orNull("out"), YesRules.answers(strs(it.getJSONArray("told")), strs(it.getJSONArray("waiting")))) }
         each("words") { assertEquals(it.toString(), it.getBoolean("level") to it.getBoolean("budget"), it.getString("text").let { t -> ApprovalId.aboutLevel(t) to ApprovalId.aboutBudget(t) }) }
     }
 
     @Test fun oneRequestIsNeverFoundInsideAnother() {
-        assertEquals("found as a line", listOf("x"), ApprovalId.closing("Next:\n- Pay 50?", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).second)
-        assertTrue(ApprovalId.closing("Pay 500 dollars", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).second.isEmpty())
+        assertEquals("found as a line", listOf("x"), ApprovalId.closing("Next:\n- Pay 50?", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).told)
+        assertTrue(ApprovalId.closing("Pay 500 dollars", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).told.isEmpty())
     }
 
     /** R16-R13: what a message can answer is settled when it's said, or by the one request a button showed. */

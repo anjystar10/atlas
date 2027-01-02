@@ -39,6 +39,30 @@ class TradeRulesTest {
         }
     }
 
+    /** PC-R9: a yes is looked at once more, whoever gave it, even if both copies were wrong in the same way. */
+    @Test fun aYesIsLookedAtOnceMoreWhoeverGaveIt() {
+        val later = 2_000_000_000_000L; val live = JSONObject("""{"id":"a","mode":"live"}""")
+        val plan = """{"accountId":"a","confirmed":true,"maxOrders":2,"used":1,"expiresAt":$later}"""; val limits = """{"accountId":"a","enabled":true,"expiresAt":$later}"""
+        fun order() = JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"limit","qty":"1","price":"9","stop":null,"stopLoss":"8","takeProfit":"12","closing":false}""")
+        val asked = JSONObject("""{"symbol":"btcusdt","side":"BUY","type":"limit","limit":9,"stopLoss":8,"takeProfit":12}""")
+        fun settled(o: JSONObject = order(), byPlan: Boolean = false, byLimits: Boolean = false, p: String? = null, l: String? = null, account: JSONObject = live): TradeRules.Verdict {
+            val v = TradeRules.Verdict(true, emptyList(), o, false, byPlan, 9.0, 1.0, "s", byLimits)
+            return TradeRules.settle(asked, account, JSONObject().put("now", 1_900_000_000_000L).put("standing", l?.let { JSONObject(it) } ?: JSONObject.NULL), p?.let { JSONObject(it) }, v, v)
+        }
+        RustCore.differed.set(0)
+        for (v in listOf(settled(byPlan = true, p = plan), settled(byLimits = true, l = limits), settled(account = JSONObject("""{"id":"a","mode":"paper"}""")))) assertTrue(v.ok && !v.needsApproval)
+        assertEquals("nothing to count", 0, RustCore.differed.get())
+        val asks = mapOf("no cover named" to settled(p = plan, l = limits), "a plan that isn't there" to settled(byPlan = true, l = limits), "limits that aren't there" to settled(byLimits = true, p = plan),
+            "not confirmed" to settled(byPlan = true, p = plan.replace("true", "false")), "over" to settled(byPlan = true, p = plan.replace("$later", "1000")), "used up" to settled(byPlan = true, p = plan.replace("\"used\":1", "\"used\":2")),
+            "unreadable" to settled(byPlan = true, p = plan.replace("$later", "\"soon\"")), "another account's" to settled(byPlan = true, p = plan.replace("\"a\"", "\"b\"")), "off" to settled(byLimits = true, l = limits.replace("true", "false")),
+            "limits without an end" to settled(byLimits = true, l = limits.replace("$later", "null")), "another account's limits" to settled(byLimits = true, l = limits.replace("\"a\"", "\"b\"")))
+        for ((what, v) in asks) assertTrue("$what: he is asked", v.ok && v.needsApproval)
+        assertEquals("each is counted", asks.size, RustCore.differed.getAndSet(0))
+        val wrong = mapOf<String, Any>("symbol" to "ETHUSDT", "side" to "sell", "closing" to true, "price" to JSONObject.NULL, "type" to "market", "stopLoss" to JSONObject.NULL, "takeProfit" to JSONObject.NULL)
+        for ((k, x) in wrong) { val v = settled(order().put(k, x), byPlan = true, p = plan); assertTrue("$k isn't what was asked: refused", !v.ok && v.reasons.single().code == "differ") }
+        assertEquals(wrong.size, RustCore.differed.getAndSet(0))
+    }
+
     @Test fun roundingMatches() {
         val r = fixtures().getJSONArray("rounding")
         for (i in 0 until r.length()) {

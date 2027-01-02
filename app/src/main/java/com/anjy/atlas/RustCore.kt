@@ -58,13 +58,22 @@ object RustCore {
     /** One line for bug reports and "about Atlas". */
     fun status(): String = when {
         forceKotlin -> "Rust core off (Kotlin rules)"
-        loaded == true -> "Rust core ${version()} (first call ${"%.1f".format(firstCallMs)} ms, ${fallbacks.get()} fallbacks)"
+        loaded == true -> "Rust core ${version()} (first call ${"%.1f".format(firstCallMs)} ms, ${fallbacks.get()} fallbacks${differed.get().let { if (it > 0) ", $it differed" else "" }})"
         loaded == false -> "Rust core unavailable: $failure"
         else -> "Rust core not loaded yet"
     }
 
+    /** For tests only: a pretended Rust, which answers in place of the real one (null: Kotlin answers). */
+    @Volatile internal var pretend: ((String, JSONObject) -> String?)? = null
+
+    /** Times both copies were asked, or Rust's yes was looked at again, and it didn't fit: the stricter answer was used. */
+    val differed = AtomicInteger()
+    /** [what]: where they differ, never what is in it. */
+    fun differs(rule: String, what: String) { differed.incrementAndGet(); RustParts.fellBack("rules"); log("Rust rule $rule: $what; the stricter answer holds") }
+
     /** Runs [rule] in Rust with [args]; null when the core is off or the call failed (then the caller uses Kotlin). */
     fun call(rule: String, args: JSONObject): String? {
+        pretend?.let { return it(rule, args) }
         if (!enabled) return null
         return try { com.anjy.atlas.rust.rulesCall(rule, args.toString()) } catch (t: Throwable) { fellBack(rule, t); null }
     }

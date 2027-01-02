@@ -38,7 +38,7 @@ class AwareTest {
     }
 
     @Test fun `chat approvals are taken once`() {
-        val ref = ChatAsk.add("Do a thing") { Tools.Result("done") }
+        val ref = ChatAsk.add("Do a thing", "") { Tools.Result("done") }
         assertTrue(ChatAsk.list().any { it.ref == ref })
         assertEquals("Do a thing", ChatAsk.take(ref)?.what)
         assertNull(ChatAsk.take(ref))

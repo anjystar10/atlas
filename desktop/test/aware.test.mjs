@@ -1,5 +1,6 @@
 // The main Atlas: the situation brief, answering approvals from the chat, the bots tool, the chat's browser, and the
 // whole chat loop against a scripted model (a fake network), checking it picks the right tools.
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -16,7 +17,7 @@ globalThis.window = { atlasHost: {
   },
 } };
 
-const aware = await import('../renderer/aware.js');
+const aware = his(await import('../renderer/aware.js'));
 const brain = await import('../renderer/brain.js');
 brain.ui.reached = () => true;   // here he has every reply in front of him (what that takes: voicelive.test.mjs, seen.e2e.js)
 const { S, LABELS, FINAL, tokenOf } = await import('../renderer/bots.js');

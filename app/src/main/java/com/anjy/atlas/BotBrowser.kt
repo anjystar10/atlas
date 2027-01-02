@@ -415,6 +415,14 @@ object BotBrowser {
         }
     }
 
+    /** All that a step would send, for a request in the chat: what is filled in in the form of the thing it touches, and the words it writes itself (YesRules.form). */
+    suspend fun form(jobId: String, name: String, args: JSONObject): String {
+        val typed = when (name) { "browser_type" -> args.optString("text"); "browser_select" -> args.optString("option"); else -> null }
+        val v = if (live(jobId)) web!! else return YesRules.form(null, typed)
+        val id = if (name == "browser_press") null else eval(v, findJs(args.optString("target")))?.takeIf { it.optBoolean("found") }?.optString("id") ?: return YesRules.form(null, typed)
+        return YesRules.form(YesRules.formScript(id)?.let { eval(v, it) }?.optJSONArray("fields"), typed)
+    }
+
     fun site(): String = web?.url?.let { BrowserRules.host(it) } ?: ""
 
     /**

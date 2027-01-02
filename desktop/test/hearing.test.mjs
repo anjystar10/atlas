@@ -1,5 +1,6 @@
 // R22: how Atlas hears. The rules against the fixtures the phone shares (tools/hearing-fixtures.json), then the real
 // listen() with a made-up microphone and made-up speech services: no sound, no network.
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ const S = await import('../renderer/hearsure.js');
 const L = await import('../renderer/hearlong.js');
 const K = await import('../renderer/hearkept.js');
 const voice = await import('../renderer/voice.js');
-const aware = await import('../renderer/aware.js');
+const aware = his(await import('../renderer/aware.js'));
 const { db, load } = await import('../renderer/store.js');
 await load();
 const entry = (key) => [{ key, restUntil: 0, bad: false, fails: 0 }];

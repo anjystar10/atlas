@@ -30,7 +30,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Web search, pictures, connections (MCP) | Kotlin | no Rust |
 | E-mail, the bots' browser: fetching, sending, clicking | Kotlin | **Rust** reads, cleans and quotes e-mail text (`MailText`), and decides what in the browser must ask him and what is about money (`BrowserRules`) |
 | Bots: missions, steps, approvals, triggers, budgets | **Kotlin** | the Rust runtime is in the app but its switch has **no button anywhere**, so it can't be on |
-| Trading: the check before **every** order (his limits, hours, symbols, size rounding, whether he is asked, the order that may be sent), and whether a stop on the other device stops this one | **Rust** (`TradeRules.check`, `.stop…`, called from `Trading.kt`) | on for everyone. If Rust can't answer, the whole Kotlin check runs instead. **A change to these Rust rules changes real orders** |
+| Trading: the check before **every** order (his limits, hours, symbols, size rounding, whether he is asked, the order that may be sent), and whether a stop on the other device stops this one | **Rust** (`TradeRules.check`, `.stop…`, called from `Trading.kt`) | on for everyone, and for the check before an order **Kotlin is asked every time too: the stricter answer holds**, as on the PC (`TradeRules.settle`). Any difference refuses the order or asks him, and is counted in Me, About. Then a yes is looked at once more by itself: LIVE asks unless the plan or pre-approved limits it names exist and are valid, and symbol, side, closing, stop loss, target and limit are those asked for. **A change to these Rust rules changes real orders** |
 | Trading: reading what the AI asked for, his plans, which order protects a position | Kotlin | Rust has the same rules, held to the same cases, but the phone doesn't ask it |
 | Trading: talking to the exchange, sending, changing and cancelling orders, keys | **Kotlin** | the Rust trading *engine* only runs beside it and notes differences (shadow mode); it can't send anything |
 | Cutting a reply into sentences and pieces to say, the sound finish on a finished recording, tidying what was heard, "stop" and "that's all" | **Rust** | "Use the New Engine", on |
@@ -56,6 +56,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Rules | How |
 |---|---|
+| Whose yes it is, to what, what counts as seen or heard, how a request is shown in full (`yes.js`) | **Rust, and nothing behind it:** without Rust the answer is no |
 | What his words say (yes, no, always), what may happen without asking, the kind of an action, permissions, expiry, which request a yes answers | both |
 | What a bot may use, its budget and money, a new or changed bot's record | both |
 | An order against his limits, what the AI asked for, plans, trading hours, sizes, which order protects a position, the stop across devices | both. Sending the order is JavaScript, as before |
@@ -98,8 +99,8 @@ Every step keeps the old copy behind Rust, and for anything about consent a miss
 
 | # | Logic, and where it is now | What it takes |
 |---|---|---|
-| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on the phone** (`yes.rs`, `tools/yes-fixtures.json`). The PC asks the same source when `atlas-one-pc-yes` joins, after its own review (`aware.js`, `onscreen.js`, `approvalid.js`). Reading the hand and the screen stays with each app |
-| 2 | **Atlas's own settings on the PC** (`settingsrules.js`; the phone asks `settings.rs` already) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
+| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on both** (`yes.rs`, `tools/yes-fixtures.json`). Reading the hand and the screen stays with each app |
+| 2 | **Atlas's own settings** | **Done on both** (`settings.rs`). On the PC there is no copy behind it: without Rust he changes them by hand |
 | 3 | **What may be said early, and when** (`InStep`, `Claims`, `Asks`, the speaking queue; `instep.js`, `asks.js`, `speech.js`) | Rules to `atlas-voice`, and that crate into the PC's part: it isn't there yet. Playing sound stays with each app |
 | 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
 | 5 | **The PC's AI calls and reading them as they come** (`brain.js`, `streamread.js`) | `atlas-brain` does this for the phone. The PC's part needs answers that arrive in pieces; keys stay in the main process. First switch the phone's on by default, when he says so |
@@ -134,9 +135,18 @@ did send and then failed, nobody asks again by itself in secret: it's an ordinar
 below the request, and all of it shown) come from `Conversation.kt`, `Aware.kt` and `RealHand.kt`, which gather the facts. They stand above
 the AI call, so they can't tell which engine answered, and the emulator checks them both ways.
 **Since 0.12.7's final commit (`c0e1d3ff`) the PC has the same rule:** a request counts as shown only when all of it was in view in Atlas's own focused window, or was said to its end.
-**And the rules are one source now:** `rust/crates/atlas-rules/src/yes.rs` decides whose yes it is, what it can answer, what counts as seen or heard, and how joined messages count. The phone asks it
-(`YesRules.kt`) and has no copy of its own: **without Rust nothing is a yes**, and he can still tap Allow. The PC still has the same rules in JavaScript; the branch that asks Rust instead (`atlas-one-pc-yes`) waits for its own review.
+**And the rules are one source now:** `rust/crates/atlas-rules/src/yes.rs` decides whose yes it is, what it can answer, what counts as seen or heard, and how joined messages count. The phone
+(`YesRules.kt`) and the PC (`yes.js`) ask it and have no copy of their own: **without Rust nothing is a yes**, and he can still press Allow on a card.
 A request is written into the chat whole, however long; if it can't be (over 20,000 letters, or cut before it came), a yes to it doesn't count (V127-R4).
+
+**How a request is shown is one source too** (ONE-S1 to S5):
+- `closing` says where in the reply the question begins: the first request the app added, or the reply's top when the AI asked in its own words. Neither app looks for it in the text, because a letter can hold the
+  same words. From there on both apps draw the request as written, not as Markdown, so a link shows its whole address.
+- `detail_of` gives all that the sentence leaves out, for every tool. Each app has to hand it over: on the phone it doesn't compile without it, on the PC it throws, and a test lists the places that ask.
+- On a website `form_script` reads what the form (or, outside any form, every box on the page) holds, in both browsers, and `form_detail` words it. Passwords and card details are named, not shown, because the chat is
+  saved. What can't be read makes a yes not count. What stands inside another site's frame or a component that hides its inside isn't read, and isn't noticed.
+- An action is listed under "Done without asking" only by the tool's own line (`autonomy::listed`). A tool that brings no line isn't listed, even if it worked.
+- Without Rust one sentence says so, in the app's own words: in the reply, at `/approve`, for an answer to a bot, and when Atlas starts.
 
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
 

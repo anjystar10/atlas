@@ -695,7 +695,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
     // >>> what needs no AI: the time and the date, when that is all he asked (fast.rs answer)
     const d = new Date(), known = fast.answer({ text: q, time: hhmm(d.getTime()), date: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), day: d.toLocaleDateString('en-GB', { weekday: 'long' }), year: String(d.getFullYear()),
       pending: aware.pending().length > 0, media: attachments.length > 0, tools: [] });
-    if (known && known.say) { reply.text = aware.finishReply(known.say, known.say, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply), ui.behind); return reply; }
+    if (known && known.say) { reply.text = aware.finishReply(known.say, known.say, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply), ui.behind, reply); return reply; }
     // <<<
     let p = active();
     if (!p && await ui.offerLocal()) p = active();   // a model already on this PC, if the user says yes
@@ -778,7 +778,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
     chosen.over();
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
     if (mine === convo.stopFlag) {   // what the next "yes" can be about, said in full
-      reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply), ui.behind);
+      reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply), ui.behind, reply);
       if (aware.asked()) ui.asks(reply);
       if (aware.asked()) hear(() => live.open());   // on screen whole at once, also from a service that doesn't send its words as they come: his yes can come before the voice gets there
     }

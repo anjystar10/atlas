@@ -1,4 +1,5 @@
 // The desktop app's logic, tested in Node: cleaning replies, Markdown, the sync code and encryption.
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.window = { atlasHost: { read: async () => null, write: async () => true } };
@@ -1075,7 +1076,7 @@ test('projects in the chat: through the capability registry, a risky step waits 
     run: async (name, args, approved) => { calls.push([name, args.command, approved]); return /push/.test(args.command || '') && !approved ? { needs: 'Run this in the project "X" (it sends your code out (push)): git push', category: 'publish', out: '' } : { out: 'ran ' + args.command }; },
     check: async () => null, list: async () => [{ name: 'X', status: 'checks pass' }],
   };
-  const aware = await import('../renderer/aware.js');
+  const aware = his(await import('../renderer/aware.js'));
   const P = await import('../renderer/projects.js');
   P.registerProjects(aware);
   assert.ok(aware.chatTools().some((t) => t.name === 'project_run') && aware.botTools().some((t) => t.name === 'project_check'));

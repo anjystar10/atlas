@@ -43,6 +43,12 @@ object Conversation {
         @Volatile internal var reached = false
         /** [text] as far as Atlas's voice has got with it: what screens show. */
         val shown get() = voice?.shown(text) ?: text
+        /** What it asks, piece by piece: known while this Atlas runs, which is as long as it can be answered. */
+        internal var end: YesRules.End? = null
+        /** The same for a screen, once all of [text] is shown. */
+        internal val asked get() = end?.takeIf { it.written != null && it.text == text && shown == text }
+        /** For the talking screen, which shows plain words: a request stays as it is. */
+        internal val plain get() = if (asked != null) text else Plain.reply(shown)
     }
 
     val messages = mutableListOf<Msg>()
@@ -380,7 +386,8 @@ object Conversation {
     private fun asksNow(m: Msg) {
         m.voice?.open(); asking = m
         // by letters or by lines, whichever begins higher up: short lines take more room than their letters say
-        m.asksFrom = m.text.lastIndexOf("**Waiting for your OK:**").let { at -> if (at <= 0) 0f else 0.9f * minOf(at.toFloat() / m.text.length, m.text.take(at).count { it == '\n' }.toFloat() / (m.text.count { it == '\n' } + 1)) }
+// (where it begins is Rust's to say, never looked for in the words: a request can hold them itself, ONE-S1)
+        m.asksFrom = (m.end?.asks ?: 0).let { at -> if (at <= 0) 0f else 0.9f * minOf(at.toFloat() / m.text.length, m.text.take(at).count { it == '\n' }.toFloat() / (m.text.count { it == '\n' } + 1)) }
         Situation.newest = { messages.lastOrNull() === m }; Situation.reached = { if (Looper.myLooper() == Looper.getMainLooper()) look(m); m.reached }
         for (ms in longArrayOf(150, 600, 2_000)) mainHandler.postDelayed({ look(m) }, ms)
     }
@@ -421,7 +428,7 @@ object Conversation {
             if (r.out.startsWith("Error") || r.step == null) return false
             reply.steps.add(r.step)
         }
-        reply.text = Situation.finishReply(ctx, say, say); reply.source = "Atlas"
+        val end = Situation.finishReply(ctx, say, say); reply.end = end; reply.text = end.text; reply.source = "Atlas"
         history.add(true to q); history.add(false to reply.text + stepNote(reply.steps)); fixHistory()
         return true
     }
@@ -622,7 +629,7 @@ ${Self.describe(ctx)}""", "settings"),
         }
         chosen.done(); withContext(Dispatchers.IO) { Fast.keep(ctx, trip) }
         val text = final ?: "I stopped after $MAX_STEPS steps without finishing. Tell me how you'd like me to continue."
-        reply.text = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." }, text)   // what the next "yes" can be about, said in full
+        val end = Situation.finishReply(ctx, Plain.reply(text).ifBlank { "Done." }, text); reply.end = end; reply.text = end.text   // what the next "yes" can be about, said in full
         if (Situation.asked()) asksNow(reply)
         // keep the exchange for next time as plain words, with a note of what was done
         history.add(true to (if (media.isEmpty()) q else "$q\n(sent: ${media.joinToString(", ") { if (it.isFile) it.name else if (it.video) "a video" else "a picture" }})") +

@@ -1,6 +1,6 @@
 // Atlas's own settings, kept the same in all three places. The list is rust/crates/atlas-rules/src/settings.json. This
 // copies it to the phone and the PC, and writes tools/settings-fixtures.json: cases answered by the PC's rules
-// (renderer/settingsrules.js), which the Rust core and the phone's Kotlin must answer alike. What the answers should be is
+// (test/settingsrules.js), which the Rust core and the phone's Kotlin must answer alike. What the answers should be is
 // checked by hand in test/selfsettings.test.mjs; these cases only keep the three the same.
 // Run: node desktop/test/make-settings-fixtures.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ const at = (p) => new URL('../../' + p, import.meta.url);
 const text = readFileSync(at('rust/crates/atlas-rules/src/settings.json'), 'utf8').replace(/\r\n/g, '\n');
 writeFileSync(at('app/src/main/resources/atlas-settings.json'), text);
 writeFileSync(at('desktop/renderer/settingslist.js'), `// Made from rust/crates/atlas-rules/src/settings.json by desktop/test/make-settings-fixtures.mjs: change it there.\nexport default ${text.trimEnd()};\n`);
-const R = await import('../renderer/settingsrules.js');
+const R = await import('./settingsrules.js');
 const LIST = JSON.parse(text).settings;
 
 const find = [], decide = [], undo = [], describe = [], own = [];

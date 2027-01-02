@@ -198,7 +198,7 @@ object Autonomy {
     /** Runs one of the chat's tools. What went ahead in it without asking is listed as done when it's back, and only if it worked: the tool itself says what it did (its step). */
     suspend fun noting(ctx: Context, run: suspend () -> Tools.Result): Tools.Result {
         val doing = Doing(); val r = kotlinx.coroutines.withContext(doing) { run() }
-        if (r.step != null && AutonomyRules.worked(r.out)) doing.what.forEach { (what, kind) -> noteDone(ctx, what, kind) }
+        doing.what.forEach { (what, kind) -> AutonomyRules.listed(what, r.out, r.step)?.let { noteDone(ctx, it, kind) } }
         return r
     }
 

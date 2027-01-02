@@ -7,7 +7,7 @@
 //! `tools/link-fixtures.json` ("approvals").
 
 use crate::job::Approval;
-use crate::text::{len16, take};
+use crate::text::len16;
 use atlas_rules::sync::canonical;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -21,9 +21,6 @@ pub const DETAIL_MAX: usize = 6000;
 pub const NOTE_MAX: usize = 600;
 /// Said when a yes doesn't say what it's for (the other device's Atlas is older).
 pub const UPDATE_BOTH: &str = "Update Atlas on both devices: this yes didn't say what it was for, so it didn't count.";
-
-/// These only point at something on a page or screen, or at a draft; the sentence and the extra detail say what it is.
-const POINTERS: [&str; 3] = ["target", "element", "draft_id"];
 
 /// SHA-256 of a text (as UTF-8), in hex.
 pub fn sha256(text: &str) -> String {
@@ -39,26 +36,9 @@ pub fn action_hash(tool: Option<&str>, args: Option<&Value>) -> String {
     sha256(&canonical(&json!([tool.filter(|t| !t.is_empty()), args])))
 }
 
-/// What the sentence `what` leaves out: every argument in full (the whole command, the whole text), one per line.
-/// `extra` is said instead, where the arguments only name the thing (an email draft: who to, the subject, the text).
+/// What the sentence `what` leaves out, as a bot's request keeps it ([`atlas_rules::yes::detail_of`]): cut at [`DETAIL_MAX`].
 pub fn detail_of(tool: Option<&str>, args: Option<&Value>, what: &str, extra: &str) -> String {
-    let mut d = extra.to_owned();
-    if d.is_empty()
-        && tool.is_some_and(|t| !t.is_empty() && !t.starts_with("trade_"))
-        && let Some(o) = args.and_then(Value::as_object)
-    {
-        let mut vals: Vec<(&String, String)> = o
-            .iter()
-            .filter(|(k, v)| !POINTERS.contains(&k.as_str()) && !v.is_null() && v.as_str() != Some(""))
-            .map(|(k, v)| (k, v.as_str().map_or_else(|| canonical(v), str::to_owned)))
-            .collect();
-        vals.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
-        if vals.iter().any(|(_, v)| !what.contains(v.as_str())) {
-            d = vals.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n");
-        }
-    }
-    let n = len16(&d);
-    if n > DETAIL_MAX { format!("{}\n…({} more characters)", take(&d, DETAIL_MAX), n - DETAIL_MAX) } else { d }
+    atlas_rules::yes::detail_of(tool.unwrap_or(""), args.unwrap_or(&Value::Null), what, extra, DETAIL_MAX)
 }
 
 /// The fingerprint of what was shown: the sentence, the detail and the action's hash.
