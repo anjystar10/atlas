@@ -170,6 +170,25 @@ export function maskExact(text, secrets, least = LONG) {
   return t ? whole(t, cores(secrets), least) : t;
 }
 
+/**
+ * An answer still being written, as much of it as may be shown or said: whole keys out of it, and without an end that may
+ * be the first part of one ("…your key is sk-ab"): that waits until the next words show what it is. The finished answer
+ * goes through maskExact as always, so nothing is lost.
+ */
+export function maskSoFar(text, secrets, least = LONG) {
+  const t = String(text ?? ''), list = cores(secrets).filter((c) => c.length >= least); if (!t || !list.length) return t;
+  const forms = [...new Set(list.flatMap(formsOf).map(lower))].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)), low = lower(t);
+  // the whole keys first, longest first, as whole() takes them; only then an end that may begin one. That order matters: the
+  // last letter of a whole key may well be the first letter of a key (review R34-R1)
+  const keys = [];
+  for (const f of forms) for (let at = low.indexOf(f); at >= 0; at = low.indexOf(f, at + 1)) if (!keys.some(([a, b]) => at < b && at + f.length > a)) keys.push([at, at + f.length]);
+  let end = t.length;
+  for (const f of forms) for (let n = Math.min(f.length - 1, low.length); n > 0; n--) { const at = low.length - n; if (at < end && low.endsWith(f.slice(0, n)) && !keys.some(([a, b]) => a < at && at < b)) { end = at; break; } }
+  let out = '', last = 0;
+  for (const [a, b] of keys.sort((x, y) => x[0] - y[0])) { if (a >= end) break; out += t.slice(last, a) + MASK; last = b; }
+  return last < end ? out + t.slice(last, end) : out;
+}
+
 // a name's parts ("X-Api-Key", "access_token", "clientSecret") that make it a secret's; whole parts only: "keywords",
 // "author" and "monkey" are ordinary words, and a page's address is full of them (review R24-R1)
 const SECRET_PART = new Set(['key', 'token', 'secret', 'password', 'passwd', 'passphrase', 'pass', 'pwd', 'pw', 'pat', 'auth', 'authorization', 'authentication', 'jwt', 'bearer',

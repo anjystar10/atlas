@@ -122,7 +122,7 @@ test('each natural voice says why it failed without the key', async () => {
   const was = store.db.prefs; store.db.prefs = { ...was, keys: { elevenlabs: [{ key: KEY }], gemini: [{ key: KEY }], openai: [{ key: KEY }] } };
   // an answer nothing has cleaned yet, cut short as each voice cuts it
   window.atlasHost.fetch = async () => ({ status: 401, ok: false, text: JSON.stringify({ detail: { message: `bad key ${KEY}` }, error: { message: `${'x '.repeat(74)}bad ${KEY}` } }) });
-  window.atlasHost.orbState = () => {}; globalThis.speechSynthesis = globalThis.window.speechSynthesis = { cancel() {}, getVoices: () => [], speaking: false };
+  window.atlasHost.orbState = () => {};
   try { const said = await voice.testAll(); assert.match(said, /ElevenLabs[^\n]*failed — ElevenLabs 401/); assert.match(said, /Gemini[^\n]*failed — Gemini voice: 401/); clean('the voices', said); } finally { store.db.prefs = was; }
 });
 

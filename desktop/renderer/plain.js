@@ -11,6 +11,8 @@ const WHAT_I_DID = /\(What I did:[^)]*\)/g;
 const FENCE = /```([a-zA-Z_]*)\n?([\s\S]*?)```/g;
 // a tool call written out on a line: name( right after the name, with arguments — prose like "wait (just a sec)" stays
 const TOOL_LINE = new RegExp(`^\\s*(print\\()?\\s*(default_api\\.)?(${TOOLS.join('|')})\\((.*=.*|\\s*["'{].*|\\s*\\).*)$`);
+/** A line that begins like a tool call: what it is can only be told once the line is finished (instep.js). */
+export const TOOL_START = new RegExp(`^\\s*(print\\()?\\s*(default_api\\.)?(${TOOLS.join('|')})\\(`);
 const looksLikeToolCall = (code) => { const c = code.trim(); return TOOLS.some((t) => c.includes(t + '(') || c.includes(`"${t}"`)) || (c.startsWith('{') && /"(name|args|arguments)"/.test(c)); };
 
 export function plainReply(s) {
@@ -29,12 +31,14 @@ export function plainMemory(s) {
 export function plainSpoken(s) {
   let t = plainReply(s).replace(FENCE, " There's some code on screen. ");
   // links: say the words, not the address; a bare address becomes "a link"
+  t = t.replace(/\.{3,}/g, '…');   // the voice hears a pause in it; three full stops became one
   t = t.replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, '$1').replace(/(https?:\/\/|www\.)\S+/g, 'a link');
   // tables: the divider row goes; cells are read with pauses. Each line is its own sentence.
   const lines = t.split('\n').filter((l) => !/^\|?[\s:|-]*-{2,}[\s:|-]*\|?$/.test(l.trim()))
     .map((l) => l.trim().replace(/^[#> ]+/, '').replace(/^[| ]+|[| ]+$/g, '').replace(/\s*\|\s*/g, ', ').replace(/^([-*•]|\d+[.)])\s+/, '')).filter(Boolean);
   t = lines.map((l) => (/[.!?…:;,]$/.test(l) ? (l.endsWith(':') ? l.slice(0, -1) + '.' : l) : l + '.')).join(' ');
   t = t.replace(/[*_#`~^\\]/g, '').replace(/\s*[–—]\s*/g, ', ').replace(/&/g, ' and ').replace(/(\d)\s*%/g, '$1 percent')
+    .replace(/([.!?…]["'”’)]*)\.(?=\s|$)/g, '$1')   // the tune of a question or a quotation, not a full stop after it
     .replace(/\(\s*\)/g, '').replace(/\.\s*\.+/g, '.').replace(/,\s*([.,!?])/g, '$1').replace(/\s+/g, ' ');
   return t.trim();
 }

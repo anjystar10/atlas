@@ -21,6 +21,7 @@ if (ipcRenderer.sendSync('input-shield:state') === true) shield(true);
 const hand = require('./realhand').filter(window, () => performance.now(),
   (press) => { try { const r = ipcRenderer.sendSync('hand:press', press); return r && typeof r === 'object' ? r : { ok: false }; } catch { return { ok: false }; } }, (why) => tell(why, 9000));
 
+const live = require('./netstream').client(ipcRenderer);   // (R34)
 contextBridge.exposeInMainWorld('atlasHost', {
   // >>> his own hand (realhand.js): now(): was the press being handled his? typed(inField): that, and was the message typed by hand? own(f, kept): the page itself moves the keyboard
   hand: { now: () => hand.now(), typed: (inField) => hand.typed(inField), own: (f, kept) => hand.own(f, kept) },
@@ -30,6 +31,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   // >>> secrets: how the saved AI keys and sync code stand (names and reasons only, never a value)
   secrets: { status: () => ipcRenderer.invoke('secrets:status') },
   fetch: (url, opts) => ipcRenderer.invoke('net:fetch', url, opts),
+  stream: live.stream, streamStop: live.stop,
   show: () => ipcRenderer.invoke('win:show'),
   windowShown: () => ipcRenderer.invoke('win:shown'),
   attention: (on) => ipcRenderer.invoke('win:attention', on),

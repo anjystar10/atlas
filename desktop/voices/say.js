@@ -3,6 +3,7 @@
 // Plain logic, no files and no network. The phone follows the same rules (Kotlin); both are tested against the pairs of
 // written and said text in tools/voice-say.json, so change that file with this one.
 'use strict';
+const { strongPauses } = require('./pauses');
 
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen',
   'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
@@ -226,19 +227,35 @@ function safeCut(text, n) {
   if (n > 80) a = a.slice(a.indexOf(' ') + 1); if (n + 80 < text.length) b = b.replace(/\s\S*$/, '');
   return `${bare(a)} ${bare(b)}`.trim() === bare(a + b);
 }
+/**
+ * The most in one piece, in spoken characters (the model takes 508 sounds, about one a character; a whole question may come
+ * nearer to that than anything else, since half of one has the wrong tune); and from here a first sentence is long: it may
+ * be cut where a speaker would stop.
+ */
+const MOST = 300, MOST_ASKED = 400, LONG_SENTENCE = 75;
 function* cut(text, first = 60, rest = 160) {
+  // a piece ends where a sentence does; one longer than the voice can take in is cut where a speaker would stop (pauses.js)
   const out = [], push = (p) => { out.push(p); return p; }; let left = String(text || '').replace(/\s+/g, ' ').trim(), before = 0;
   while (left) {
     const limit = out.length ? Math.min(rest, Math.max(45, Math.round(before * 2.5))) : first, far = Math.max(110, limit * 1.3);
-    const view = left.slice(0, 420), spoken = (n) => toWords(left.slice(0, n)).length;
+    const view = left.slice(0, 480), spoken = (n) => toWords(left.slice(0, n)).length;
     // places to breathe: after a sentence (also in scripts that put no space there), else after a clause
     const ends = [...view.matchAll(/[.!?…]["')\]]*\s|[。！？؟۔।]\s?/g)].filter((m) => !/(?:^|\s)(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|St|vs|No|approx|e\.g|i\.e|a\.m|p\.m)\.$/iu.test(view.slice(0, m.index + 1))).map((m) => m.index + m[0].length);
+    const upTo = ends.find((n) => n > 60) || view.length, strong = strongPauses(view.slice(0, upTo));
     const clauses = [...view.matchAll(/[,;:—–]\s|\s-\s|[、，；：،]\s?/g)].map((m) => m.index + m[0].length).filter((n) => n >= 18);
-    const whole = left.length <= 420 ? spoken(left.length) : Infinity;
+    const whole = left.length <= 480 ? spoken(left.length) : Infinity;
     if (whole <= limit && (out.length || whole < 30)) { yield push(left); break; }
     const can = (n, most) => n < left.length && spoken(n) <= most && safeCut(left, n), fits = (n) => can(n, limit);
-    let at = (out.length ? ends.findLast(fits) ?? clauses.findLast(fits) : ends.find((n) => n >= 6 && fits(n)) ?? clauses.find(fits)) ?? -1;
-    if (at < 0 && whole <= limit) { yield push(left); break; }
+    const stop = ends[0] ?? left.length;
+    if (/[?？؟]/.test(left.slice(0, stop)) && spoken(stop) <= MOST_ASKED && spoken(stop) > (out.length ? limit : 0)) { yield push(left.slice(0, stop).trim()); before = spoken(stop); left = left.slice(stop).trim(); continue; }
+    // the first: its first whole sentence, with the next one too when that is only an opener ("Sure.") and both are short:
+    // this PC makes about 55 characters a second, so a long one after it would keep him waiting for a second or two
+    let at = (out.length ? ends.findLast(fits) : ends.find((n) => n >= 6 && can(n, MOST))) ?? -1;
+    if (!out.length && at > 0 && at < 25) at = ends.find((n) => n > at && fits(n)) ?? at;
+    if (!out.length && (at < 0 ? whole > LONG_SENTENCE : at > LONG_SENTENCE && upTo === at)) at = strong.find((n) => can(n, MOST)) ?? at;
+    if (at < 0 && whole <= Math.max(limit, MOST) && (!out.length || !strong.some(fits)) && !ends.some((n) => n < left.length)) { yield push(left); break; }
+    if (at < 0) at = strong.findLast(fits) ?? ends.find((n) => can(n, MOST)) ?? strong.findLast((n) => can(n, MOST)) ?? -1;
+    if (at < 0 && whole <= MOST) { yield push(left); break; }
     // nothing to breathe at: go on to the next place there is, a little further, before cutting between two words
     if (at < 0) at = [...ends, ...clauses].sort((a, b) => a - b).find((n) => can(n, far)) ?? -1;
     if (at < 0 && whole <= far) { yield push(left); break; }

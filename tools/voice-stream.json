@@ -1,0 +1,2117 @@
+{
+ "about": "Speaking while the answer is being written. settled: raw (so far) -> what may already be said. shown: raw -> what may already be on screen. scripts: Script ops; each take gives the next piece (or null), each end says whether it continued what was said. keys: a key split over chunks -> the text after each chunk.",
+ "again": "Let me start again.",
+ "clauseAfter": 75,
+ "opener": 25,
+ "openerWaitMs": 400,
+ "pauses": [
+  {
+   "s": "The meeting with the design team has moved to ten; the room is still the one on the third floor.",
+   "pieces": [
+    "The meeting with the design team has moved to ten;",
+    "the room is still the one on the third floor."
+   ]
+  },
+  {
+   "s": "There is one thing you should know before you go in: the budget was cut again last night.",
+   "pieces": [
+    "There is one thing you should know before you go in:",
+    "the budget was cut again last night."
+   ]
+  },
+  {
+   "s": "I moved the call with Tunde to four in the afternoon — he was stuck on the road from Abeokuta.",
+   "pieces": [
+    "I moved the call with Tunde to four in the afternoon —",
+    "he was stuck on the road from Abeokuta."
+   ]
+  },
+  {
+   "s": "The parcel came this morning while you were on the call, and I asked them to leave it with the neighbour.",
+   "pieces": [
+    "The parcel came this morning while you were on the call,",
+    "and I asked them to leave it with the neighbour."
+   ]
+  },
+  {
+   "s": "Your order for one NQ contract was filled at 21,400, and the stop is in place at 21,350 for the rest of the day.",
+   "pieces": [
+    "Your order for one NQ contract was filled at 21,400,",
+    "and the stop is in place at 21,350 for the rest of the day."
+   ]
+  },
+  {
+   "s": "It starts at nine on the third floor of the old building, which gives you time to park and find the room.",
+   "pieces": [
+    "It starts at nine on the third floor of the old building,",
+    "which gives you time to park and find the room."
+   ]
+  },
+  {
+   "s": "Would you like me to move the call with Tunde to four; he is stuck on the road, and he asked for it?",
+   "pieces": [
+    "Would you like me to move the call with Tunde to four; he is stuck on the road, and he asked for it?"
+   ]
+  },
+  {
+   "s": "If you leave before nine you will miss the worst of it; the road is closed after that, and there is no other way.",
+   "pieces": [
+    "If you leave before nine you will miss the worst of it; the road is closed after that, and there is no other way."
+   ]
+  },
+  {
+   "s": "You could take the early train and sleep on the way, or you could drive; the road is quiet before six.",
+   "pieces": [
+    "You could take the early train and sleep on the way, or you could drive; the road is quiet before six."
+   ]
+  },
+  {
+   "s": "It is not that the price of the flight went up overnight, but the cheap seats are all gone now.",
+   "pieces": [
+    "It is not that the price of the flight went up overnight, but the cheap seats are all gone now."
+   ]
+  },
+  {
+   "s": "He wrote back and said “I will be there by nine; the others will come later, and we can start”, which is good.",
+   "pieces": [
+    "He wrote back and said “I will be there by nine; the others will come later, and we can start”, which is good."
+   ]
+  },
+  {
+   "s": "For the weekend you still need rice and tomatoes, onions, pepper, and the big pot from the kitchen.",
+   "pieces": [
+    "For the weekend you still need rice and tomatoes, onions, pepper, and the big pot from the kitchen."
+   ]
+  },
+  {
+   "s": "Three things are waiting for you there; the bill for the water; the letter from the school; the car.",
+   "pieces": [
+    "Three things are waiting for you there; the bill for the water; the letter from the school; the car."
+   ]
+  },
+  {
+   "s": "It rained, and we stayed in.",
+   "pieces": [
+    "It rained, and we stayed in."
+   ]
+  },
+  {
+   "s": "What I would do first is call the bank and ask them; they know, and they are open until five.",
+   "pieces": [
+    "What I would do first is call the bank and ask them; they know, and they are open until five."
+   ]
+  }
+ ],
+ "split": [
+  {
+   "s": "Well… maybe. Then we go.",
+   "out": [
+    "Well… maybe.",
+    "Then we go."
+   ]
+  },
+  {
+   "s": "Well... Maybe. Then",
+   "out": [
+    "Well...",
+    "Maybe.",
+    "Then"
+   ]
+  },
+  {
+   "s": "Really? Yes! Go.",
+   "out": [
+    "Really?",
+    "Yes!",
+    "Go."
+   ]
+  },
+  {
+   "s": "Dr. Ade said 3.5 km. Fine.",
+   "out": [
+    "Dr. Ade said 3.5 km.",
+    "Fine."
+   ]
+  }
+ ],
+ "said": [
+  {
+   "t": "Really?",
+   "said": "Really?"
+  },
+  {
+   "t": "**Really?**",
+   "said": "Really?"
+  },
+  {
+   "t": "He asked “why?”",
+   "said": "He asked “why?”"
+  },
+  {
+   "t": "Wait... what?",
+   "said": "Wait… what?"
+  },
+  {
+   "t": "Stop!",
+   "said": "Stop!"
+  },
+  {
+   "t": "- Are you sure?\n- Yes!",
+   "said": "Are you sure? Yes!"
+  },
+  {
+   "t": "It is *very* good.",
+   "said": "It is very good."
+  },
+  {
+   "t": "Is it (still) on?",
+   "said": "Is it (still) on?"
+  },
+  {
+   "t": "Done",
+   "said": "Done."
+  },
+  {
+   "t": "So… yes.",
+   "said": "So… yes."
+  }
+ ],
+ "settled": [
+  {
+   "raw": "Hello the",
+   "say": ""
+  },
+  {
+   "raw": "It is five.",
+   "say": ""
+  },
+  {
+   "raw": "It is five. ",
+   "say": "It is five."
+  },
+  {
+   "raw": "It is five. The next",
+   "say": "It is five."
+  },
+  {
+   "raw": "It costs $3.5",
+   "say": ""
+  },
+  {
+   "raw": "It costs $3. ",
+   "say": "It costs $3."
+  },
+  {
+   "raw": "Dr. Obi called. He",
+   "say": "Dr. Obi called."
+  },
+  {
+   "raw": "Ask J. Cole. Then",
+   "say": "Ask J. Cole."
+  },
+  {
+   "raw": "Done!) Next",
+   "say": ""
+  },
+  {
+   "raw": "“It works.” She",
+   "say": "“It works.”"
+  },
+  {
+   "raw": "**Done.** Next",
+   "say": ""
+  },
+  {
+   "raw": "First line\nSecond",
+   "say": "First line."
+  },
+  {
+   "raw": "# Plan\n- One thing\n- Two",
+   "say": "Plan. One thing."
+  },
+  {
+   "raw": "1. Wake up. 2",
+   "say": "Wake up."
+  },
+  {
+   "raw": "1. Wake up\n2. Eat",
+   "say": "Wake up."
+  },
+  {
+   "raw": "Wait... what is it",
+   "say": ""
+  },
+  {
+   "raw": "Shall I send it? It is",
+   "say": ""
+  },
+  {
+   "raw": "It is ready. Shall I send it? I can",
+   "say": "It is ready."
+  },
+  {
+   "raw": "See https://a.com/x. Then",
+   "say": "See a link"
+  },
+  {
+   "raw": "See [the page. Now](https://a.com) for",
+   "say": ""
+  },
+  {
+   "raw": "See [this](https://a.com). Then",
+   "say": "See this."
+  },
+  {
+   "raw": "Here: ```js\nlet a = 1. \n",
+   "say": ""
+  },
+  {
+   "raw": "Here you go.\n```js\nlet a = 1;\n```\nThat is all. And",
+   "say": "Here you go. There's some code on screen. That is all."
+  },
+  {
+   "raw": "<think>He wants. The",
+   "say": ""
+  },
+  {
+   "raw": "<think>He wants.</think>It is five. And",
+   "say": "It is five."
+  },
+  {
+   "raw": "remember(text=\"x. y",
+   "say": ""
+  },
+  {
+   "raw": "wait(just a sec). Then",
+   "say": ""
+  },
+  {
+   "raw": "Up 5% today. More",
+   "say": "Up 5 percent today."
+  },
+  {
+   "raw": "| Name | Age |\n|---|---|\n| Bo | 5 |\n",
+   "say": ""
+  },
+  {
+   "raw": "(What I did: a. b",
+   "say": ""
+  },
+  {
+   "raw": "Yes, it is. No",
+   "say": "Yes, it is."
+  },
+  {
+   "raw": "Your first meeting tomorrow is with the design team at nine, and it runs until about half past ten because they want to go through every page of the new brochure, and you asked me to keep the afternoon free for the dentist",
+   "say": ""
+  },
+  {
+   "raw": "Shall I send it?! It is",
+   "say": ""
+  },
+  {
+   "raw": "Shall I send it? 🙂 It is",
+   "say": ""
+  },
+  {
+   "raw": "It is ready. 送りますか？ Then",
+   "say": "It is ready."
+  },
+  {
+   "raw": "Well... maybe. Then",
+   "say": "Well… maybe."
+  },
+  {
+   "raw": "Well... ",
+   "say": ""
+  },
+  {
+   "raw": "Well... Then",
+   "say": "Well…"
+  },
+  {
+   "raw": "Stop! Now",
+   "say": "Stop!"
+  },
+  {
+   "raw": "I'll check the Log. I've sent it. It is",
+   "say": "I'll check the Log."
+  },
+  {
+   "raw": "It is five. Done. Then",
+   "say": "It is five."
+  },
+  {
+   "raw": "Done. Then",
+   "say": ""
+  },
+  {
+   "raw": "It is five.\n| Email | Sent |\n|---|---|\n",
+   "say": "It is five."
+  },
+  {
+   "raw": "Your next meeting is at nine. The next",
+   "say": "Your next meeting is at nine."
+  }
+ ],
+ "shown": [
+  {
+   "raw": "Hello the",
+   "show": "Hello the"
+  },
+  {
+   "raw": "Logged it [3f2a",
+   "show": "Logged it"
+  },
+  {
+   "raw": "Logged it [3f2a9c1e-1111-4222-8333-444455556666] now",
+   "show": "Logged it now"
+  },
+  {
+   "raw": "a <|im",
+   "show": "a"
+  },
+  {
+   "raw": "a < b",
+   "show": "a < b"
+  },
+  {
+   "raw": "<think>hm",
+   "show": ""
+  },
+  {
+   "raw": "<think>hm</think>Hi",
+   "show": "Hi"
+  },
+  {
+   "raw": "Hi (What I d",
+   "show": "Hi"
+  },
+  {
+   "raw": "Hi (Wha",
+   "show": "Hi"
+  },
+  {
+   "raw": "Hi (Whatever",
+   "show": "Hi (Whatever"
+  },
+  {
+   "raw": "Hi\nset_reminder(ti",
+   "show": "Hi"
+  },
+  {
+   "raw": "Hi\n```json\n{\"na",
+   "show": "Hi"
+  },
+  {
+   "raw": "Hi\n```js\nlet a = 1;",
+   "show": "Hi\n```js\nlet a = 1;"
+  },
+  {
+   "raw": "Hi\n```",
+   "show": "Hi"
+  },
+  {
+   "raw": "Take #12",
+   "show": "Take"
+  }
+ ],
+ "times": [
+  {
+   "t": {
+    "end": 1000,
+    "closed": 2300,
+    "words": 3100,
+    "ai": 3812,
+    "sentence": 3956,
+    "sound": 4699,
+    "gap": 10,
+    "requests": 2
+   },
+   "line": "Last spoken reply: Atlas began 3.7 s after you stopped talking (making sure you'd finished 1.3 s, writing it down 0.8 s, the AI's first words 0.7 s, its first sentence 0.1 s, the voice 0.7 s). Longest gap while talking: 0.0 s."
+  },
+  {
+   "t": {
+    "end": 1000,
+    "ai": 1712,
+    "sentence": 1856,
+    "sound": 2599,
+    "gap": 640,
+    "requests": 3
+   },
+   "line": "Last spoken reply: Atlas began 1.6 s after you sent it (the AI's first words 0.7 s, its first sentence 0.1 s, the voice 0.7 s). Longest gap while talking: 0.6 s."
+  },
+  {
+   "t": {
+    "end": 1000,
+    "ai": 1712,
+    "gap": 0
+   },
+   "line": ""
+  },
+  {
+   "t": {
+    "end": 1000,
+    "closed": 2300,
+    "words": 3100,
+    "think": 3900,
+    "ai": 9100,
+    "sentence": 9250,
+    "sound": 10000,
+    "gap": 0,
+    "requests": 2
+   },
+   "line": "Last spoken reply: Atlas began 9.0 s after you stopped talking (making sure you'd finished 1.3 s, writing it down 0.8 s, the AI's first words 6.0 s (5.2 s of it thinking), its first sentence 0.1 s, the voice 0.8 s). Longest gap while talking: 0.0 s."
+  }
+ ],
+ "daniel": {
+  "id": "kokoro-bm_daniel",
+  "offer": {
+   "title": "Download a Backup Voice?",
+   "body": "Atlas couldn't say that aloud. Daniel, a free British voice that runs on this device, can speak whenever Atlas's own voice can't, even offline. He speaks English only."
+  },
+  "delete": "Daniel is Atlas's backup voice. Without him Atlas has none: when its own voice can't speak, answers stay on the screen.",
+  "spoke": [
+   {
+    "problem": "Gemini: 429",
+    "line": "Atlas's natural voice didn't work (Gemini: 429), so Daniel spoke. Me → Voice → Test Each Voice shows why."
+   },
+   {
+    "problem": null,
+    "line": "Atlas's natural voice isn't available, so Daniel spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice)."
+   }
+  ],
+  "quiet": [
+   {
+    "why": "missing",
+    "problem": "",
+    "some": false,
+    "line": "The answer is on your screen: Atlas has no voice to say it with, and the backup voice, Daniel, isn't downloaded (Me → Voice)."
+   },
+   {
+    "why": "missing",
+    "problem": "Gemini: 429",
+    "some": false,
+    "line": "The answer is on your screen: Atlas's voice didn't work (Gemini: 429), and the backup voice, Daniel, isn't downloaded (Me → Voice)."
+   },
+   {
+    "why": "english",
+    "problem": "",
+    "some": false,
+    "line": "The answer is on your screen: it isn't in English, the only language the voices here speak."
+   },
+   {
+    "why": "failed",
+    "problem": "Gemini: 429",
+    "some": false,
+    "line": "The answer is on your screen: no voice could say it. Me → Voice → Test Each Voice shows why."
+   },
+   {
+    "why": "english",
+    "problem": "",
+    "some": true,
+    "line": "The rest is on your screen: it isn't in English, the only language the voices here speak."
+   }
+  ]
+ },
+ "asks": {
+  "action": [
+   "Send Bob the report.",
+   "send Bob \"I'm running late\"",
+   "Buy one NQ.",
+   "buy 1 nq at market",
+   "close it",
+   "Close my position.",
+   "Go long one MNQ.",
+   "short two ES",
+   "flatten everything",
+   "Get me out of NQ.",
+   "Take profit on half.",
+   "Cancel all my orders.",
+   "Pay Tunde fifty pounds.",
+   "Transfer 20k naira to my sister.",
+   "Book a table for two at eight.",
+   "Order me a pizza.",
+   "Post this on my story.",
+   "Delete that file.",
+   "Move the meeting to ten.",
+   "Remind me at six to call Tunde.",
+   "remember that my locker code is on the fridge",
+   "Turn off the lights.",
+   "Turn on speak replies.",
+   "Open Spotify.",
+   "Text my mum happy birthday.",
+   "Tell Bob I'll be late.",
+   "Ask Tunde if he is coming.",
+   "Call my sister.",
+   "Set an alarm for seven.",
+   "Change your voice to Fable.",
+   "Send a bot to find me a laptop.",
+   "Abeg send Bob the money.",
+   "oya close am",
+   "bro just close it",
+   "Atlas, please email the team.",
+   "Can you send Bob the invoice?",
+   "Could you please book it?",
+   "Would you mind cancelling my order?",
+   "Why don't you close it?",
+   "I want you to buy two shares of Apple.",
+   "I need to pay my electricity bill.",
+   "I'd like to order food.",
+   "Help me send this to Bob.",
+   "What's gold at, and buy one if it's under two thousand.",
+   "Check my email and reply to Bob.",
+   "Find the cheapest flight and book it.",
+   "Is it raining? If so text Bob.",
+   "yes",
+   "Yes, send it.",
+   "do it",
+   "go ahead",
+   "Yes please.",
+   "ok",
+   "the second one",
+   "At six.",
+   "Bob Smith.",
+   "no",
+   "Write that down.",
+   "make it louder",
+   "Let's sell half.",
+   "stop everything",
+   "Put it on my calendar.",
+   "Now the other one.",
+   "Two contracts, market.",
+   "Don't forget to cancel the gym.",
+   "Can I get a table booked for eight?",
+   "Run the backup.",
+   "wait delete the last one",
+   "also move it to friday",
+   "Install the update.",
+   "Écris à Bob que je suis en retard.",
+   "can the trade be closed",
+   "could the order be cancelled",
+   "im done with this trade",
+   "when it hits 21500 sell",
+   "is it possible to send bob the money",
+   "why is it still open close it",
+   "im late text bob",
+   "write a message to bob",
+   "say yes to bob",
+   "what is nq at buy one",
+   "is the market open if so sell half my nq",
+   "how much is gold buy me one",
+   "whats my balance pay tunde fifty pounds",
+   "what time is it email the team im late",
+   "gold price alert at 2000"
+  ],
+  "none": [
+   "What's gold at?",
+   "what is bitcoin at right now",
+   "What time is it?",
+   "How much did I make today?",
+   "Did my order fill?",
+   "Is the position still open?",
+   "What did I buy yesterday?",
+   "Who won the match last night?",
+   "When does the shop close?",
+   "How do I send money abroad?",
+   "Why is the market down?",
+   "Explain how options work.",
+   "Tell me about Lagos.",
+   "Tell me a joke.",
+   "What's on my calendar tomorrow?",
+   "What is my week like?",
+   "Can you explain that again?",
+   "Could you tell me the time?",
+   "Do you think it will rain?",
+   "Should I buy NQ here?",
+   "Show me my reminders.",
+   "Read my last email.",
+   "Summarise this page.",
+   "Translate good morning into Yoruba.",
+   "Good morning.",
+   "Thanks.",
+   "I'm tired.",
+   "What do you think of this idea?",
+   "Give me the price of gold.",
+   "Give me a summary of the news.",
+   "Which one is better?",
+   "How are you?",
+   "Is the market open?",
+   "bro what's nq at",
+   "Atlas, who is the president of Ghana?",
+   "What does \"long\" mean in trading?",
+   "Write me a poem about the sea.",
+   "Where is my sister's flight?",
+   "Hey Atlas, what's the weather?",
+   "What happens if I sell too early?",
+   "Any news about Arsenal?",
+   "Quelle heure est-il ?",
+   "And what about tomorrow?",
+   "gold price",
+   "nq price",
+   "Bitcoin price today?",
+   "news",
+   "latest news",
+   "today's news",
+   "15% of 240",
+   "12 * 7",
+   "250 + 30%",
+   "120 divided by 8",
+   "best pizza in lagos",
+   "best laptop for coding in 2026",
+   "how do i send bob the money",
+   "did i pay tunde",
+   "did bob email me",
+   "should i sell my nq",
+   "how do you cancel an order",
+   "what was the last email about",
+   "is there a message from bob",
+   "who sent the text"
+  ],
+  "after": [
+   {
+    "before": "Send Bob the report.",
+    "text": "And Tunde?",
+    "action": true
+   },
+   {
+    "before": "What's gold at?",
+    "text": "And silver?",
+    "action": false
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "what about ES?",
+    "action": true
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "one more?",
+    "action": true
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "es?",
+    "action": true
+   },
+   {
+    "before": "Send Bob the report.",
+    "text": "tunde?",
+    "action": true
+   },
+   {
+    "before": "Yes.",
+    "text": "one more",
+    "action": true
+   },
+   {
+    "before": "What's gold at?",
+    "text": "silver?",
+    "action": false
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "thanks",
+    "action": false
+   },
+   {
+    "before": "Buy one NQ",
+    "text": "what's gold at?",
+    "action": false
+   }
+  ],
+  "starts": [
+   {
+    "t": "On it. ",
+    "early": "On it."
+   },
+   {
+    "t": "On it, sir. I",
+    "early": "On it, sir."
+   },
+   {
+    "t": "Sure. I sent",
+    "early": "Sure."
+   },
+   {
+    "t": "Filled at 21,400. ",
+    "early": ""
+   },
+   {
+    "t": "✅ Done. ",
+    "early": ""
+   },
+   {
+    "t": "One moment",
+    "early": ""
+   },
+   {
+    "t": "I'll check. It",
+    "early": "I'll check."
+   }
+  ],
+  "plans": [
+   {
+    "t": "I'll send it now.",
+    "say": "I'll send it now."
+   },
+   {
+    "t": "On it. Filled at 21,400.",
+    "say": "On it."
+   },
+   {
+    "t": "✅ Email sent to Bob.",
+    "say": ""
+   },
+   {
+    "t": "Let me look. The trade is live.",
+    "say": "Let me look."
+   },
+   {
+    "t": "Fifty pounds went to Bob.",
+    "say": ""
+   },
+   {
+    "t": "| Email | Sent |",
+    "say": ""
+   },
+   {
+    "t": "I'll send it, shall I?",
+    "say": ""
+   },
+   {
+    "t": "I'll send it now — Bob has it.",
+    "say": "I'll send it now."
+   },
+   {
+    "t": "I'll close it, and that locks in two hundred pounds.",
+    "say": "I'll close it."
+   },
+   {
+    "t": "I'll need a minute, the order is working.",
+    "say": "I'll need a minute."
+   },
+   {
+    "t": "I'll check the Log and Bob has it.",
+    "say": "I'll check the Log."
+   },
+   {
+    "t": "Let me look - it is done.",
+    "say": "Let me look."
+   },
+   {
+    "t": "On it, sir. Let me check.",
+    "say": "On it, sir. Let me check."
+   },
+   {
+    "t": "I’ll, well, send it.",
+    "say": ""
+   },
+   {
+    "t": "I'll send it now; Bob has it.",
+    "say": "I'll send it now."
+   },
+   {
+    "t": "I'll close it now: that locks in two hundred.",
+    "say": "I'll close it now."
+   },
+   {
+    "t": "I'll buy it at 21,400.",
+    "say": "I'll buy it at 21,400."
+   },
+   {
+    "t": "I'll call him at 7:05.",
+    "say": "I'll call him at 7:05."
+   }
+  ],
+  "toolLine": "What you write before a tool call in the same turn may not reach the user. Put every warning, question or result they need to know into your finished reply.",
+  "tools": [
+   {
+    "name": "read_log",
+    "changes": false
+   },
+   {
+    "name": "web_search",
+    "changes": false
+   },
+   {
+    "name": "trade_quote",
+    "changes": false
+   },
+   {
+    "name": "trade_history",
+    "changes": false
+   },
+   {
+    "name": "trade_order",
+    "changes": true
+   },
+   {
+    "name": "trade_close",
+    "changes": true
+   },
+   {
+    "name": "set_reminder",
+    "changes": true
+   },
+   {
+    "name": "run_command",
+    "changes": true
+   },
+   {
+    "name": "some_new_tool",
+    "changes": true
+   }
+  ]
+ },
+ "claims": {
+  "done": [
+   "I've sent it to Bob.",
+   "I’ve sent it to Bob.",
+   "I have just sent the message.",
+   "I've already booked the table for two.",
+   "I sent it.",
+   "I set the reminder for six.",
+   "I found three flights.",
+   "Here's what I found.",
+   "I moved your meeting to ten.",
+   "I turned off the lights.",
+   "We've got it sorted.",
+   "I've got it.",
+   "I did it.",
+   "I'm done.",
+   "Done.",
+   "Done!",
+   "All done, sir.",
+   "Okay, done.",
+   "**Done.**",
+   "All set.",
+   "It's set.",
+   "It’s done.",
+   "That's sorted.",
+   "You're all set.",
+   "They've been told.",
+   "Your reminder is set for six.",
+   "Your reminder for six tomorrow evening has been set.",
+   "Bob's been told.",
+   "The message has been sent.",
+   "The file is saved on your desktop.",
+   "Reminder set for six.",
+   "Email sent.",
+   "Message sent to Bob.",
+   "Nothing found.",
+   "Consider it done.",
+   "It worked.",
+   "That went through.",
+   "The lights are off now.",
+   "It is now turned off.",
+   "Good news, your table is booked.",
+   "Your message is on its way.",
+   "I've always liked that song.",
+   "- I’ve saved it.",
+   "I can see three new emails.",
+   "Logged.",
+   "I just deleted the old one.",
+   "Everything has been cancelled.",
+   "Payment made.",
+   "The payment went through.",
+   "Your payment of $50 to Bob was successful.",
+   "Trade executed.",
+   "Order placed.",
+   "Order filled at 64,200.",
+   "Your order was not filled.",
+   "Position closed.",
+   "I closed the position.",
+   "The position is closed.",
+   "Transfer complete.",
+   "Bought 0.1 BTC.",
+   "Sold!",
+   "Two contracts of NQ bought at market.",
+   "The money is with Bob: transfer confirmed.",
+   "Stop-loss set at 62,000.",
+   "All positions are closed now.",
+   "Your withdrawal has been processed.",
+   "If you check, the payment was made.",
+   "No problem, it's sent.",
+   "No worries, it's booked.",
+   "No problem it's sent.",
+   "Don't worry, your table is booked.",
+   "Not to worry — it's done.",
+   "To confirm, your table is booked.",
+   "The note to Bob has been sent.",
+   "Your message to Tunde is sent.",
+   "As you wanted, the file is saved.",
+   "Message delivered.",
+   "App closed.",
+   "Change made.",
+   "Download complete.",
+   "Bob has your message.",
+   "Your request went through.",
+   "Your order is in.",
+   "Filled at 21,400.",
+   "Both filled.",
+   "The trade is live.",
+   "You're long one NQ.",
+   "You now own two shares of Apple.",
+   "Fifty pounds went to Bob.",
+   "The money is with Bob.",
+   "Transfer's through.",
+   "✅ Email sent to Bob.",
+   "👍 Done.",
+   "→ Saved.",
+   "+ Reminder set for six.",
+   "[x] Email sent.",
+   "- [x] Email sent.",
+   "Status: sent.",
+   "Email to Bob: sent."
+  ],
+  "fine": [
+   "Your next meeting is at nine.",
+   "Your first meeting is at nine with Tunde.",
+   "It is a quarter past nine.",
+   "It is five.",
+   "It's raining in Lagos.",
+   "I'll check the Log.",
+   "I will send it now.",
+   "I'm going to look that up.",
+   "Let me look.",
+   "Let me see what was sent to Bob.",
+   "I'll let you know when it's done.",
+   "I can send it to Bob.",
+   "I could have it sent today.",
+   "The shop is open until eight.",
+   "The meeting is on Monday.",
+   "I need the address first.",
+   "You need an umbrella today.",
+   "I have a few ideas.",
+   "I've no idea.",
+   "I haven't sent it.",
+   "I didn't find anything about that.",
+   "It isn't done yet.",
+   "Good evening.",
+   "Take the umbrella.",
+   "Bitcoin is at sixty-four thousand dollars.",
+   "You have three reminders tonight.",
+   "After that you are free until two.",
+   "He wants to go over the budget.",
+   "That will be sent at six.",
+   "If it is sent today, it arrives on Monday.",
+   "Say yes and it will be sent.",
+   "The capital of France is Paris.",
+   "She called you twice this morning.",
+   "There are two meetings before lunch.",
+   "The best one to get is the red one.",
+   "I would take the umbrella with me.",
+   "Nothing is planned after five.",
+   "The set menu costs twenty pounds.",
+   "It never works before nine.",
+   "It is called the Third Mainland Bridge.",
+   "The film was made in 1994.",
+   "The bank is closed on Sunday.",
+   "Bitcoin is at $64,231, up two percent.",
+   "The dollar is stronger this week.",
+   "You owe Bob twenty pounds.",
+   "Your balance is four hundred dollars.",
+   "The next bill comes on Friday.",
+   "No problem at all.",
+   "No, the shop opens at nine.",
+   "No meetings are scheduled for tomorrow.",
+   "You have nothing booked on Friday, so it is up to you.",
+   "I'll tell you when it's done, so relax.",
+   "If it is sent today, it arrives on Monday.",
+   "To get there by nine, leave at eight."
+  ],
+  "seen": [
+   {
+    "raw": "It is five. And th",
+    "show": "It is five."
+   },
+   {
+    "raw": "It is five. I have sen",
+    "show": "It is five."
+   },
+   {
+    "raw": "I've sent it. It is five. ",
+    "show": ""
+   },
+   {
+    "raw": "Hello there. Done. More",
+    "show": "Hello there."
+   },
+   {
+    "raw": "One line\n- two\n- thr",
+    "show": "One line\n- two"
+   },
+   {
+    "raw": "Hello the",
+    "show": ""
+   },
+   {
+    "raw": "Your next meeting is at nine. The next one",
+    "show": "Your next meeting is at nine."
+   },
+   {
+    "raw": "Here are the parts.\n- Saved searches\n- Your alerts\n- Boo",
+    "show": "Here are the parts.\n- Saved searches\n- Your alerts"
+   },
+   {
+    "raw": "What it has:\n1. Saved searches\n2) Changed files\n* Sent mail\n+ Deleted items.\n• Closed off roads\n",
+    "show": "What it has:\n1. Saved searches\n2) Changed files\n* Sent mail\n+ Deleted items.\n• Closed off roads"
+   },
+   {
+    "raw": "  - Sorted by date\n  - Finished work. Kept for a year. Then",
+    "show": "- Sorted by date\n - Finished work. Kept for a year."
+   },
+   {
+    "raw": "Here it is:\n```js\nlet stopped = false;\n// Done. Sent to the log.\nsaved = true;\nset(x)\n",
+    "show": "Here it is:\n```js\nlet stopped = false;\n// Done. Sent to the log.\nsaved = true;\nset(x)"
+   },
+   {
+    "raw": "```\na\n```\nDone. Now ",
+    "show": "```\na\n```"
+   },
+   {
+    "raw": "```js\nlet a = 1;\n```\nIt is short.\n```js\nsent = 2;\nclo",
+    "show": "```js\nlet a = 1;\n```\nIt is short.\n```js\nsent = 2;"
+   },
+   {
+    "raw": "| Report | Sent |\n|---|---|\n| Done | 3 |\n| Your file is saved. Yes | 4 |\n| Sav",
+    "show": "| Report | Sent |\n|---|---|\n| Done | 3 |\n| Your file is saved. Yes | 4 |"
+   },
+   {
+    "raw": "One.\n- I've sent it to Bob.\n- Two\n",
+    "show": "One."
+   },
+   {
+    "raw": "One.\n- Saved searches\n- Your reminder is set.\n- Two\n",
+    "show": "One.\n- Saved searches"
+   },
+   {
+    "raw": "One.\n1. It's done.\nTwo\n",
+    "show": "One.\n1."
+   },
+   {
+    "raw": "One.\n- Two\n\nDone.\nThree\n",
+    "show": "One.\n- Two"
+   },
+   {
+    "raw": "Saved searches\n- Two\n",
+    "show": ""
+   }
+  ],
+  "listed": [
+   {
+    "s": "- Saved searches",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Reminder set for six",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Done.",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- I've saved it",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- It’s done",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- Your alerts",
+    "bare": false,
+    "listed": false
+   },
+   {
+    "s": "- Your alert is set",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- Orders placed",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Payments made this month",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- The payment was made",
+    "bare": true,
+    "listed": true
+   },
+   {
+    "s": "- Position closed",
+    "bare": true,
+    "listed": false
+   },
+   {
+    "s": "- Your order is filled",
+    "bare": true,
+    "listed": true
+   }
+  ],
+  "beforeTool": [
+   {
+    "t": "I'll tell Bob. I've sent it. Anything else?",
+    "left": "I'll tell Bob."
+   },
+   {
+    "t": "Let me check the Log.",
+    "left": "Let me check the Log."
+   },
+   {
+    "t": "Done.",
+    "left": ""
+   },
+   {
+    "t": "Let me look. I found it",
+    "left": "Let me look."
+   }
+  ]
+ },
+ "thinking": {
+  "ask": [
+   {
+    "base": "https://openrouter.ai/api/v1",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "add": {
+     "reasoning": {
+      "effort": "none"
+     }
+    },
+    "id": "openrouter.ai|nvidia/nemotron-3-ultra-550b-a55b"
+   },
+   {
+    "base": "https://integrate.api.nvidia.com/v1",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "add": {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     }
+    },
+    "id": "integrate.api.nvidia.com|nvidia/nemotron-3-ultra-550b-a55b"
+   },
+   {
+    "base": "https://integrate.api.nvidia.com/v1",
+    "model": "meta/another-model",
+    "add": null,
+    "id": "integrate.api.nvidia.com|meta/another-model"
+   },
+   {
+    "base": "https://my-own-server.example/v1",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "add": null,
+    "id": "my-own-server.example|nvidia/nemotron-3-ultra-550b-a55b"
+   },
+   {
+    "base": "https://openrouter.ai.evil.example/v1",
+    "model": "x",
+    "add": null,
+    "id": "openrouter.ai.evil.example|x"
+   },
+   {
+    "base": "http://openrouter.ai/api/v1",
+    "model": "x",
+    "add": null,
+    "id": "|x"
+   },
+   {
+    "base": "http://localhost:11434/v1",
+    "model": "nemotron",
+    "add": null,
+    "id": "|nemotron"
+   },
+   {
+    "base": "",
+    "model": "x",
+    "add": null,
+    "id": "|x"
+   }
+  ],
+  "streams": [
+   {
+    "about": "thinking in \"reasoning\" (OpenRouter)",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant",
+         "content": ""
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "",
+         "reasoning": "He wants the time.",
+         "reasoning_details": [
+          {
+           "type": "reasoning.text",
+           "text": "He wants the time.",
+           "index": 0
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is "
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is ",
+     "It is five."
+    ],
+    "thought": true,
+    "answer": "It is five."
+   },
+   {
+    "about": "only \"reasoning_details\", encrypted",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "reasoning_details": [
+          {
+           "type": "reasoning.encrypted",
+           "data": "[REDACTED]"
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is five."
+    ],
+    "thought": true,
+    "answer": "It is five."
+   },
+   {
+    "about": "thinking in \"reasoning_content\" (NVIDIA)",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "reasoning_content": "He wants the time."
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is five."
+    ],
+    "thought": true,
+    "answer": "It is five."
+   },
+   {
+    "about": "no thinking",
+    "chunks": [
+     {
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "It is five."
+        },
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ],
+    "text": [
+     "It is five."
+    ],
+    "thought": false,
+    "answer": "It is five."
+   }
+  ],
+  "inText": [
+   {
+    "t": "He wants the time.</think>It is five.",
+    "answer": "It is five."
+   },
+   {
+    "t": "<think>He wants the time.</think>It is five.",
+    "answer": "<think>He wants the time.</think>It is five."
+   },
+   {
+    "t": "It is five.",
+    "answer": "It is five."
+   },
+   {
+    "t": "Hm.</think>\n\nIt is five.",
+    "answer": "It is five."
+   },
+   {
+    "t": "Hm.</think>",
+    "answer": ""
+   }
+  ],
+  "refuses": [
+   {
+    "message": "Reasoning is mandatory for this endpoint and cannot be disabled.",
+    "named": true
+   },
+   {
+    "message": "Unsupported parameter: chat_template_kwargs",
+    "named": true
+   },
+   {
+    "message": "Provider returned error",
+    "named": false
+   },
+   {
+    "message": "",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Provider returned error\",\"reason\":\"bad_request\",\"code\":400}}",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Invalid request\",\"details\":{\"reasoning\":null}}}",
+    "named": false
+   },
+   {
+    "message": "I think the request is malformed",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Unknown field: reasoning_effort\"}}",
+    "named": true
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Provider returned error\",\"metadata\":{\"raw\":\"enable_thinking must be true with tools\"}}}",
+    "named": true
+   },
+   {
+    "message": "{\"detail\":\"enable_thinking is not supported\"}",
+    "named": true
+   },
+   {
+    "message": "{\"detail\":[{\"type\":\"extra_forbidden\",\"loc\":[\"body\",\"chat_template_kwargs\"],\"msg\":\"Extra inputs are not permitted\"}]}",
+    "named": true
+   },
+   {
+    "message": "{\"error\":{\"message\":\"maximum context length exceeded; reasoning tokens 0\"}}",
+    "named": false
+   },
+   {
+    "message": "{\"error\":{\"message\":\"Invalid request: 9000 reasoning tokens is over the limit\"}}",
+    "named": false
+   },
+   {
+    "message": "{\"error\":\"This model does not support thinking.\"}",
+    "named": true
+   },
+   {
+    "message": "The service stopped while reasoning. Unsupported image type.",
+    "named": false
+   }
+  ],
+  "misses": [
+   {
+    "list": [
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 1
+    },
+    "mustThink": false,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     false,
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 2
+    },
+    "mustThink": false,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     false,
+     false,
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 0,
+     "until": 86401000
+    },
+    "mustThink": true,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     true
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 0,
+     "until": 86401000
+    },
+    "mustThink": true,
+    "aDayLater": false
+   },
+   {
+    "list": [
+     true,
+     false
+    ],
+    "now": 1000,
+    "is": {
+     "misses": 1
+    },
+    "mustThink": false,
+    "aDayLater": false
+   }
+  ],
+  "thinkers": [
+   {
+    "model": "nvidia/nemotron-3-ultra-550b-a55b",
+    "thinks": true
+   },
+   {
+    "model": "deepseek-r1",
+    "thinks": true
+   },
+   {
+    "model": "gemini-3.8-flash",
+    "thinks": false
+   },
+   {
+    "model": "gpt-6-sol",
+    "thinks": false
+   }
+  ],
+  "forms": [
+   {
+    "marks": [
+     false
+    ],
+    "is": {
+     "apart": true
+    }
+   },
+   {
+    "marks": [
+     true
+    ],
+    "is": {
+     "text": true,
+     "clean": 0
+    }
+   },
+   {
+    "marks": [
+     true,
+     false
+    ],
+    "is": {
+     "text": true,
+     "clean": 1
+    }
+   },
+   {
+    "marks": [
+     true,
+     false,
+     false,
+     false,
+     false
+    ],
+    "is": {
+     "text": true,
+     "clean": 4
+    }
+   },
+   {
+    "marks": [
+     true,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "is": {
+     "apart": true
+    }
+   }
+  ],
+  "ready": [
+   {
+    "was": null,
+    "model": "nemotron",
+    "text": "hm",
+    "apart": false,
+    "ready": false
+   },
+   {
+    "was": null,
+    "model": "nemotron",
+    "text": "hm",
+    "apart": true,
+    "ready": true
+   },
+   {
+    "was": null,
+    "model": "gpt-6",
+    "text": "hm",
+    "apart": false,
+    "ready": true
+   },
+   {
+    "was": {
+     "apart": true
+    },
+    "model": "nemotron",
+    "text": "hm",
+    "apart": false,
+    "ready": true
+   },
+   {
+    "was": {
+     "text": true,
+     "clean": 0
+    },
+    "model": "x",
+    "text": "hm",
+    "apart": false,
+    "ready": false
+   },
+   {
+    "was": {
+     "text": true,
+     "clean": 0
+    },
+    "model": "x",
+    "text": "hm</think>It",
+    "apart": false,
+    "ready": true
+   }
+  ]
+ },
+ "manner": "- This message came by voice and your answer will be read aloud. Reply in the language the user spoke (if they mixed languages, the main one). Keep it short: usually one or two sentences, three at most, the key fact first. Make the first sentence short (under about twelve words), complete and useful: it is read aloud while you write the rest. Never open with a filler such as “Sure” or “Let me see”. If you need a tool, call it first, with nothing before it, or only what you are about to do (“I'll check the Log.”). Never say that something is done, sent, saved, found or true before the tool's result shows it. No lists, no formatting, no links, no emoji; say numbers, times and units the way a person says them. Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. Confirm what you did in a few words (\"Done.\" \"Reminder set for six.\") rather than describing it. The words were written down from speech, so a word may be misheard (accents, names, a stammer): read it sensibly in context, and if it still could mean two different things that matter, ask one short question (\"Tunde or Tunji?\") instead of guessing.",
+ "chunks": [
+  {
+   "t": "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?",
+   "limit": 220,
+   "rest": 320,
+   "out": [
+    "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja?"
+   ]
+  },
+  {
+   "t": "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next, when she is back from Abuja.",
+   "limit": 220,
+   "rest": 320,
+   "out": [
+    "Shall I move the call with Tunde to four, tell the design team that you will be late, ask the driver to come at half past three, and keep the evening free, or would you rather leave everything as it is, call Tunde yourself, and only move the dinner with your sister to the weekend after next,",
+    "when she is back from Abuja."
+   ]
+  }
+ ],
+ "scripts": [
+  {
+   "about": "a plain answer",
+   "ops": [
+    [
+     "feed",
+     "It is five. The"
+    ],
+    [
+     "take"
+    ],
+    [
+     "feed",
+     "It is five. The shop is open. "
+    ],
+    [
+     "end",
+     "It is five. The shop is open."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "It is five.",
+    true,
+    "The shop is open."
+   ]
+  },
+  {
+   "about": "words before a tool call, then the answer",
+   "ops": [
+    [
+     "feed",
+     "Let me check. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "close",
+     "Let me check."
+    ],
+    [
+     "feed",
+     "It is sunny. And"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "It is sunny. And warm."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "Let me check.",
+    "It is sunny.",
+    true,
+    "And warm."
+   ]
+  },
+  {
+   "about": "the answer opens with the words already said before the tool",
+   "ops": [
+    [
+     "feed",
+     "Let me check. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "close",
+     "Let me check."
+    ],
+    [
+     "feed",
+     "Let me check. It"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "Let me check. It is sunny."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "Let me check.",
+    null,
+    true,
+    "It is sunny."
+   ]
+  },
+  {
+   "about": "a claim before a tool call is not said",
+   "ops": [
+    [
+     "feed",
+     "I'll tell Bob. I've sent it. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "close",
+     "I'll tell Bob. I've sent it."
+    ],
+    [
+     "take"
+    ],
+    [
+     "feed",
+     "Bob could not be reached. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "Bob could not be reached."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "I'll tell Bob.",
+    null,
+    "Bob could not be reached.",
+    true,
+    null
+   ]
+  },
+  {
+   "about": "what is said stays strict: bare words in a list still wait",
+   "ops": [
+    [
+     "feed",
+     "Here are the parts.\n- Saved searches\n- Your alerts\n"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "Here are the parts.\n- Saved searches\n- Your alerts"
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "Here are the parts.",
+    true,
+    "Saved searches. Your alerts."
+   ]
+  },
+  {
+   "about": "a claim with no tool call after it is said at the end",
+   "ops": [
+    [
+     "feed",
+     "I've sent it. It is"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "I've sent it. It is with Bob."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    null,
+    true,
+    "I've sent it. It is with Bob."
+   ]
+  },
+  {
+   "about": "a question before a tool call is not said",
+   "ops": [
+    [
+     "close",
+     "I can look. Shall I?"
+    ],
+    [
+     "end",
+     "It is sunny."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    true,
+    "I can look. It is sunny."
+   ]
+  },
+  {
+   "about": "the AI drops out and says the same again",
+   "ops": [
+    [
+     "feed",
+     "It is five. The"
+    ],
+    [
+     "take"
+    ],
+    [
+     "restart",
+     "all"
+    ],
+    [
+     "feed",
+     "It is"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "It is five. The shop is open."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "It is five.",
+    null,
+    true,
+    "The shop is open."
+   ]
+  },
+  {
+   "about": "the AI drops out and another says it differently",
+   "ops": [
+    [
+     "feed",
+     "It is five. The"
+    ],
+    [
+     "take"
+    ],
+    [
+     "restart",
+     "all"
+    ],
+    [
+     "feed",
+     "Five o’clock. The"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "Five o’clock. The shop is open."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "It is five.",
+    "Let me start again. Five o’clock.",
+    true,
+    "The shop is open."
+   ]
+  },
+  {
+   "about": "the AI drops out before any of it was heard",
+   "ops": [
+    [
+     "feed",
+     "It is five. The"
+    ],
+    [
+     "take"
+    ],
+    [
+     "restart",
+     "none"
+    ],
+    [
+     "end",
+     "Five o’clock."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "It is five.",
+    true,
+    "Five o’clock."
+   ]
+  },
+  {
+   "about": "the finished answer is not what was being said",
+   "ops": [
+    [
+     "feed",
+     "It is five. The"
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "It is six."
+    ],
+    [
+     "restart",
+     "all"
+    ],
+    [
+     "end",
+     "It is six."
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    "It is five.",
+    false,
+    true,
+    "Let me start again. It is six."
+   ]
+  },
+  {
+   "about": "what his yes would allow comes whole, at the end",
+   "ops": [
+    [
+     "feed",
+     "I wrote to Bob. "
+    ],
+    [
+     "take"
+    ],
+    [
+     "end",
+     "I wrote to Bob.\n\n**Waiting for your OK:** Send “hi” to Bob"
+    ],
+    [
+     "take"
+    ]
+   ],
+   "out": [
+    null,
+    true,
+    "I wrote to Bob. Waiting for your OK: Send “hi” to Bob."
+   ]
+  }
+ ],
+ "keys": [
+  {
+   "key": "sk-test-ABCDEFGH12345678",
+   "chunks": [
+    "Your key is sk-te",
+    "st-ABCDEFGH12",
+    "345678, keep it. "
+   ],
+   "shown": [
+    "Your key is ",
+    "Your key is ",
+    "Your key is [key], keep it. "
+   ]
+  },
+  {
+   "key": "sk-test-ABCDEFGH12345678",
+   "chunks": [
+    "Your key is sk-te",
+    "a time"
+   ],
+   "shown": [
+    "Your key is ",
+    "Your key is sk-tea time"
+   ]
+  },
+  {
+   "key": "sk-test-ABCDEFGH12345678",
+   "chunks": [
+    "SK-TEST-abcdefgh1234",
+    "5678"
+   ],
+   "shown": [
+    "",
+    "[key]"
+   ]
+  },
+  {
+   "key": "sk-test-ABCDEFGH12345678",
+   "chunks": [
+    "no key here. "
+   ],
+   "shown": [
+    "no key here. "
+   ]
+  },
+  {
+   "key": "q9Wk3Lm8Pt5Rv2Xy7AbQ",
+   "chunks": [
+    "Your key is q9Wk3Lm8Pt5Rv2Xy7Ab",
+    "Q",
+    ", keep it. "
+   ],
+   "shown": [
+    "Your key is ",
+    "Your key is [key]",
+    "Your key is [key], keep it. "
+   ]
+  }
+ ]
+}

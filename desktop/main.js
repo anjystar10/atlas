@@ -207,6 +207,8 @@ ipcMain.handle('net:fetch', async (e, url, opts = {}) => {
   return netFetch(url, opts);
 });
 
+require('./netstream').serve(ipcMain, (e, url) => fromMain(e) && /^https?:\/\//i.test(String(url)));   // >>> an answer read while it's still coming (R34)
+
 // ------------------------------------------------------------------ the window, notifications, focus
 
 ipcMain.handle('win:show', (e) => { if (!fromMain(e)) return false; showMain(); return true; });

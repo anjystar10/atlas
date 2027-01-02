@@ -3,6 +3,8 @@
 import { trustOf, unsureTokens, fixName, UNSURE } from './hearsure.js';
 import { LONGEST_MS, easyPause } from './hearlong.js';
 
+import { strongPauses } from './pauses.js';
+
 export const FRAME_MS = 20;
 
 /**
@@ -97,6 +99,8 @@ export const heardNote = (language, unsure) =>
 const ABBREV = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'e.g', 'i.e', 'no', 'approx', 'a.m', 'p.m']);
 const CLOSERS = '.!?…"\')”’';
 
+/** "Well… maybe": a pause inside a sentence, not its end. [i]: the last of the dots (or what closes after them). */
+const trails = (t, i) => /(?:…|\.{3})["')”’*_]*$/.test(t.slice(Math.max(0, i - 6), i + 1)) && /^\s+\p{Ll}/u.test(t.slice(i + 1, i + 9));
 /** Sentences of [text], without splitting after "Dr." or inside "3.5". */
 export function sentences(text) {
   const out = []; let sb = ''; const t = String(text || '').trim();
@@ -104,7 +108,7 @@ export function sentences(text) {
     const c = t[i]; sb += c;
     if ('.!?…'.includes(c)) {
       while (i + 1 < t.length && CLOSERS.includes(t[i + 1])) { i++; sb += t[i]; }
-      const atEnd = i + 1 >= t.length, spaceNext = !atEnd && /\s/.test(t[i + 1]);
+      const atEnd = i + 1 >= t.length, spaceNext = !atEnd && /\s/.test(t[i + 1]) && !trails(t, i);
       const lastWord = sb.replace(/[.!?…"')”’]+$/, '').split(' ').pop().toLowerCase();
       const abbrev = c === '.' && (ABBREV.has(lastWord) || (lastWord.length === 1 && /\p{L}/u.test(lastWord) && lastWord !== 'i' && lastWord !== 'a'));
       if (atEnd || (spaceNext && !abbrev)) { if (sb.trim()) out.push(sb.trim()); sb = ''; }
@@ -114,11 +118,29 @@ export function sentences(text) {
   return out;
 }
 
+/** Where the finished sentences and lines of [t], a text still being written, end (offsets, before the space that follows). */
+export function sentenceEnds(t) {
+  const out = []; let start = 0;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '\n') { if (t.slice(start, i).trim()) out.push(i); start = i + 1; continue; }
+    if (!'.!?…'.includes(t[i])) continue;
+    const dot = t[i] === '.'; const at = i;
+    while (i + 1 < t.length && (CLOSERS.includes(t[i + 1]) || t[i + 1] === '*' || t[i + 1] === '_')) i++;
+    if (i + 1 >= t.length || !/[ \t]/.test(t[i + 1])) continue;   // a new line ends it by itself, above
+    const word = t.slice(start, at).split(/\s/).pop().replace(/^[("'“‘*_]+/, '').toLowerCase();
+    if (trails(t, i) || (/(?:…|\.{3})["')”’*_]*$/.test(t.slice(start, i + 1)) && !t.slice(i + 1).trim())) continue;   // (what follows says whether it ends there)
+    if (dot && (ABBREV.has(word) || (word.length === 1 && /\p{L}/u.test(word) && word !== 'i' && word !== 'a'))) continue;
+    out.push(i + 1); start = i + 1;
+  }
+  return out;
+}
+
 function splitLong(s, limit) {
   const out = []; let left = s;
   while (left.length > limit) {
     const w = left.slice(0, limit);
-    let cut = Math.max(w.lastIndexOf(', '), w.lastIndexOf('; '), w.lastIndexOf(': '));
+    let cut = (strongPauses(left).filter((n) => n <= limit && n >= limit / 3).pop() || 0) - 1;   // where a speaker would stop
+    if (cut < 0) cut = Math.max(w.lastIndexOf(', '), w.lastIndexOf('; '), w.lastIndexOf(': '));
     if (cut < limit / 3) cut = w.lastIndexOf(' ');
     if (cut < limit / 3) cut = limit - 1;
     out.push(left.slice(0, cut + 1).trim()); left = left.slice(cut + 1).trim();
@@ -129,7 +151,8 @@ function splitLong(s, limit) {
 
 /** [text] cut into pieces to speak one after another: a short first piece so the voice starts quickly. */
 export function chunks(text, first = 140, rest = 320) {
-  const parts = sentences(text).flatMap((s) => (s.length <= rest ? [s] : splitLong(s, rest)));
+  // a question stays whole well past the limit: cut in two, neither half sounds like one (R34-R6)
+  const parts = sentences(text).flatMap((s) => (s.length <= (/[?？؟]/.test(s) ? Math.max(rest, NATURAL_REST) : rest) ? [s] : splitLong(s, rest)));
   const out = []; let sb = '';
   for (const p of parts) {
     const limit = out.length ? rest : first;
@@ -165,7 +188,12 @@ export const endsTalk = (text) => END.test(String(text || '').trim().replace(/^[
 /** How Atlas answers a spoken request (the same words as the phone's Speech.manner). */
 export const manner = (sir) => '- This message came by voice and your answer will be read aloud. ' +
   'Reply in the language the user spoke (if they mixed languages, the main one). ' +
-  'Keep it short: usually one or two sentences, three at most, the key fact first. No lists, no formatting, no links, no emoji; ' +
+  'Keep it short: usually one or two sentences, three at most, the key fact first. ' +
+  'Make the first sentence short (under about twelve words), complete and useful: it is read aloud while you write the rest. ' +
+  'Never open with a filler such as “Sure” or “Let me see”. ' +
+  'If you need a tool, call it first, with nothing before it, or only what you are about to do (“I\'ll check the Log.”). ' +
+  'Never say that something is done, sent, saved, found or true before the tool\'s result shows it. ' +
+  'No lists, no formatting, no links, no emoji; ' +
   'say numbers, times and units the way a person says them. ' +
   'Your manner: composed, precise and unflappable, like a superbly capable butler; courteous and quietly warm, ' +
   'with a dry, understated wit when it fits (never forced, and never about bad news or anything serious); never gushing. ' +
@@ -242,8 +270,33 @@ export function ttsRestMs(code, message, retryAfterMs) {
   if (code === 401 || code === 403) return 60 * 60_000;
   return 0;
 }
+/**
+ * The last spoken reply's times as one plain line (Me → Voice). [t]: moments in ms: end (he stopped talking, or sent it),
+ * closed (Atlas took it he had finished) and words (written down) when he spoke, think (it began to think, when it says so), ai (first words of the answer), sentence
+ * (first sentence there), sound (first sound); and gap, the longest silence between pieces.
+ */
+export function timesLine(t) {
+  if (!t || !t.sound || !t.end) return '';
+  const s = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`, spoke = !!(t.closed && t.words), from = spoke ? t.words : t.end;
+  return `Last spoken reply: Atlas began ${s(t.sound - t.end)} after you ${spoke ? 'stopped talking' : 'sent it'} (${spoke ? `making sure you'd finished ${s(t.closed - t.end)}, writing it down ${s(t.words - t.closed)}, ` : ''}` +
+    `the AI's first words ${s(t.ai - from)}${t.think ? ` (${s(t.ai - t.think)} of it thinking)` : ''}, its first sentence ${s(t.sentence - t.ai)}, the voice ${s(t.sound - t.sentence)}). Longest gap while talking: ${s(t.gap)}.`;
+}
 /** Natural voices: fewer, longer pieces (each is one request against a small limit), a short first one so it starts fast. */
 export const NATURAL_FIRST = 220, NATURAL_REST = 900;
-export const fallbackNote = (problem, sys = "Windows' voice") => (problem
+export const fallbackNote = (problem, sys = 'Daniel') => (problem
   ? `Atlas's natural voice didn't work (${problem}), so ${sys} spoke. Me → Voice → Test Each Voice shows why.`
   : `Atlas's natural voice isn't available, so ${sys} spoke. Add a Gemini, ElevenLabs or OpenAI key (Me → Voice).`);
+/**
+ * Why an answer isn't said aloud, in one line; it's on the screen. [why]: 'missing' (Daniel, the backup voice, isn't here),
+ * 'english' (it's in a language no voice here can say) or 'failed'. [problem]: what went wrong with his own voice. [some]: a part of it was said.
+ */
+export const quietNote = (why, problem = '', some = false) => {
+  // (whoever is or isn't here: every voice on this device speaks English only)
+  const where = some ? 'The rest is on your screen' : 'The answer is on your screen';
+  return why === 'english' ? `${where}: it isn't in English, the only language the voices here speak.`
+    : why === 'missing' ? `${where}: ${problem ? `Atlas's voice didn't work (${problem})` : 'Atlas has no voice to say it with'}, and the backup voice, Daniel, isn't downloaded (Me → Voice).`
+    : `${where}: no voice could say it. Me → Voice → Test Each Voice shows why.`;
+};
+/** The offer of Daniel, once, when he is first needed; and the warning before he is deleted. */
+export const DANIEL_OFFER = { title: 'Download a Backup Voice?', body: "Atlas couldn't say that aloud. Daniel, a free British voice that runs on this device, can speak whenever Atlas's own voice can't, even offline. He speaks English only." };
+export const DANIEL_DELETE = "Daniel is Atlas's backup voice. Without him Atlas has none: when its own voice can't speak, answers stay on the screen.";
