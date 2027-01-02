@@ -84,3 +84,13 @@ test('a very long answer is not worked through again at every word (R34-R10)', (
   for (const w of text.match(/[\s\S]{1,4}/g)) r.part(`data: ${JSON.stringify({ choices: [{ delta: { content: w } }] })}\n\n`); const ms = performance.now() - t0;
   assert.ok(ms < 1500, `${Math.round(ms)} ms of work for ${text.length} characters`); r.part('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'); assert.equal(r.done().answer.choices[0].message.content, text); void seen;
 });
+
+// ---- R42: the next question finds the line still there (the end of the transmission comes a moment after the last word)
+import http from 'node:http';
+test('the line is still there for the next question after a streamed answer', async () => {
+  let lines = 0; const s = http.createServer((q, r) => { q.resume(); r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write('data: {"a":1}\n\n'); r.write('data: [DONE]\n\n'); setTimeout(() => r.end(), 20); });
+  s.on('connection', () => lines++); await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${s.address().port}/`, pause = () => new Promise((r) => setTimeout(r, 60));
+  try { for (let i = 0; i < 3; i++) { const r = await netStream(at, { body: '{}' }); assert.ok(r.streamed && r.at.head >= 0, JSON.stringify(r)); await pause(); } } finally { s.closeAllConnections(); s.close(); }
+  assert.equal(lines, 1);
+});

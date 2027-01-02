@@ -22,9 +22,9 @@ async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFet
     wait(opts.timeout || 120000);
     const asked = Date.now();
     const r = await doFetch(url, { method: opts.method || 'POST', headers: opts.headers || {}, body: opts.body, signal: ctrl.signal });
-    const at = { head: Date.now() - asked };   // how long until the service said anything, and until the first part of its answer (R42)
+    const took = { head: Date.now() - asked };   // how long until the service said anything, and until the first part of its answer (R42)
     const type = r.headers.get('content-type') || '', sse = type.includes('event-stream');
-    const base = { status: r.status, ok: r.ok, type, retryAfter: r.headers.get('retry-after'), at };
+    const base = { status: r.status, ok: r.ok, type, retryAfter: r.headers.get('retry-after'), at: took };
     if (!r.ok || !(opts.binary || sse) || !r.body) {
       const text = Buffer.from(await r.arrayBuffer()).toString('utf8');
       return { ...base, text: r.ok ? maskExact(text, secrets) : mask(text, secrets) };
@@ -34,7 +34,7 @@ async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFet
     const parts = r.body[Symbol.asyncIterator]();
     for (;;) {
       const { value: part, done } = await parts.next(); if (done) break;
-      if (at.first == null) at.first = Date.now() - asked;
+      if (took.first == null) took.first = Date.now() - asked;
       if (!sse) { alive(); onPart(new Uint8Array(part)); continue; }
       held += dec.decode(part, { stream: true });
       const at = held.lastIndexOf('\n') + 1; if (!at) continue;

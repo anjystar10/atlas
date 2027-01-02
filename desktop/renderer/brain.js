@@ -233,7 +233,7 @@ async function ask(p, url, headers, body, service, timeout, onText, to = null, o
 function params(f) { return f.parameters || { type: 'object', properties: {} }; }
 
 /** One conversation with a service for one request. call() → {text, calls:[{name,args,id}]}; results(list) answers the calls. */
-export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink, keep = null } = {}) {
+export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink, keep: kept = null } = {}) {
   // [keep] (fast.js policy): what this service is documented to remember of a request, and the fields it wants for that
   const model = modelOf(p), base = baseOf(p);
   if (p.style === 'gemini') {
@@ -279,12 +279,12 @@ export function session(p, key, history, user, media, tools = TOOLS, { spoken = 
     };
     // (said to remember everything up to here: the tools and instructions, and the chat before this message)
     const mark = { cache_control: { type: 'ephemeral' } }, before = messages.length - 2;
-    const marked = (list) => (keep && keep.marks && before >= 0 ? list.map((m, i) => (i === before && typeof m.content === 'string' ? { ...m, content: [{ type: 'text', text: m.content, ...mark }] } : m)) : list);
+    const marked = (list) => (kept && kept.marks && before >= 0 ? list.map((m, i) => (i === before && typeof m.content === 'string' ? { ...m, content: [{ type: 'text', text: m.content, ...mark }] } : m)) : list);
     return {
       key, messages, set tools(t) { tools = t; },
       async call(system, onText) {
         const go = () => ask(p, `${base}/messages`, { 'x-api-key': this.key, 'anthropic-version': '2023-06-01' },
-          { model, max_tokens: 4096, system: keep && keep.marks ? [{ type: 'text', text: system, ...mark }] : system, messages: marked(trimScreens(unbound ? messages.map(bare) : messages)), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude', undefined, onText, null, onThink);
+          { model, max_tokens: 4096, system: kept && kept.marks ? [{ type: 'text', text: system, ...mark }] : system, messages: marked(trimScreens(unbound ? messages.map(bare) : messages)), tools: tools.map((f) => ({ name: f.name, description: f.description, input_schema: params(f) })) }, 'Claude', undefined, onText, null, onThink);
         let r;
         try { r = await go(); }
         catch (e) {
@@ -313,7 +313,7 @@ export function session(p, key, history, user, media, tools = TOOLS, { spoken = 
     async call(system, onText) {
       if (!base) throw new Failure(`Set the address of ${p.name} in Me.`);
       if (!model) throw new Failure(`Choose a model for ${p.name} in Me.`);
-      const body = { model, messages: [{ role: 'system', content: system }, ...trimScreens(messages)], tools: tools.map((f) => ({ type: 'function', function: { name: f.name, description: f.description, parameters: params(f) } })), ...(keep && keep.extra) };
+      const body = { model, messages: [{ role: 'system', content: system }, ...trimScreens(messages)], tools: tools.map((f) => ({ type: 'function', function: { name: f.name, description: f.description, parameters: params(f) } })), ...(kept && kept.extra) };
       if (p.id === 'openai' && model.startsWith('gpt-6')) body.reasoning_effort = 'none';
       const headers = p.local ? {} : { Authorization: `Bearer ${this.key}` };
       if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/anjystar10/atlas'; headers['X-Title'] = 'Atlas'; }

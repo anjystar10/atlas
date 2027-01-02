@@ -3,7 +3,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import * as sim from './voicesim.mjs';
 const { brain, aware, world, router, store } = sim;
@@ -97,7 +96,7 @@ test('he begins to type or speak: the line is opened once, with the address alon
 });
 
 // ---- the line itself
-const { make } = require('../fastnet.js'), { netStream } = require('../netstream.js');
+const { make } = require('../fastnet.js');
 const pretend = () => { const log = []; const ses = { setUserAgent() {}, preconnect: (o) => log.push(['preconnect', o]), fetch: async (u, i) => { log.push(['fetch', u, i]); if (ses.fail) throw new Error(ses.fail); return 'chromium'; } }; return { log, ses, session: { fromPartition: (...a) => { log.push(['partition', ...a]); return ses; } } }; };
 test('a line opened ahead carries no request, and only to a service on the internet', () => {
   const { log, session } = pretend(), l = make(session, async () => 'node');
@@ -110,11 +109,4 @@ test('a failure is named as before, and only one that never got a line is tried 
   assert.equal(await l.fetch('https://a.example/'), 'chromium'); assert.equal(await l.fetch('http://localhost:1/'), 'node'); old = 0;
   for (const [n, code] of [['NAME_NOT_RESOLVED', 'ENOTFOUND'], ['CONNECTION_RESET', 'ECONNRESET'], ['TIMED_OUT', 'ETIMEDOUT']]) { ses.fail = 'net::ERR_' + n; await assert.rejects(l.fetch('https://a.example/'), (e) => e.cause.code === code); }
   assert.equal(old, 0, 'never sent twice'); ses.fail = 'net::ERR_CERT_AUTHORITY_INVALID'; assert.equal(await l.fetch('https://a.example/'), 'node');
-});
-test('the line is still there for the next question after a streamed answer', async () => {
-  let lines = 0; const s = http.createServer((q, r) => { q.resume(); r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write('data: {"a":1}\n\n'); r.write('data: [DONE]\n\n'); setImmediate(() => setImmediate(() => r.end())); });
-  s.on('connection', () => lines++); await new Promise((r) => s.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${s.address().port}/`, tick = () => new Promise((r) => setImmediate(r));
-  try { for (let i = 0; i < 3; i++) { const r = await netStream(url, { body: '{}' }); assert.ok(r.streamed && r.at.head >= 0); for (let k = 0; k < 40; k++) await tick(); } } finally { s.closeAllConnections(); s.close(); }
-  assert.equal(lines, 1);
 });
