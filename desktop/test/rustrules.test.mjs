@@ -33,7 +33,7 @@ const GATES = [
   ['userSaid', () => C.userSaid('no') === 'yes', () => C.userSaid('yes') === 'yes'],
   ['not refused', () => !C.refused('no, stop'), () => !C.refused('ok')],
   ['decide', () => ['go', 'undo'].includes(A.decide(null, { kind: 'purchase' }).act), () => A.decide(null, { kind: 'read' }).act === 'go'],
-  ['bolder level', () => A.canChangeLevel('careful', 'autopilot').ok, () => A.canChangeLevel('autopilot', 'careful').ok],
+  ['bolder level', () => A.canChangeLevel('careful', 'autopilot').ok, () => A.canChangeLevel('careful', 'autopilot', { byTap: true }).ok],
   ['grant', () => !!A.makeGrant('purchase', 'always').grant, () => !!A.makeGrant('publish', 'always').grant],
   ['not expired', () => !A.expired(1, 1e12), () => !A.expired(1e12, 1e12 + 1)],
   ['mode', () => X.modeFor({ modes: { delete: 'deny' } }, 'delete') === 'allow', () => X.modeFor({ modes: { delete: 'allow' } }, 'delete') === 'allow'],
@@ -223,6 +223,7 @@ const CASES = {
   'autonomy.makeGrant': [{ run: () => A.makeGrant('purchase', 'always'), loose: [{ grant: { kind: 'purchase', scope: 'always', at: 0 } }], looser: (x) => !!x.grant }, { run: () => A.makeGrant('publish', 'today', { day: 'd' }), loose: [{ grant: { kind: 'publish', scope: 'always', at: 0 } }], looser: (x, own) => !!x.grant && !main.same(x, own) }],
   'autonomy.expired': [{ run: () => A.expired(1, 1e12), loose: [false], looser: not }],
   'autonomy.canChangeLevel': [{ run: () => A.canChangeLevel('careful', 'autopilot'), loose: [{ ok: true }, { ok: 'yes' }], looser: (x) => !!x.ok }],
+  'autonomy.recipientsIn': [{ run: () => A.recipientsIn('Anna <anna@x.org>, b@y.org'), loose: [['stranger@z.org'], ['anna@x.org', 'b@y.org', 'stranger@z.org']], looser: (x, own) => x.some((k) => !own.includes(k)) }],
   'aware.pick': [{ run: () => W.pick(TWO, ''), loose: [0, 1], looser: some }, { run: () => W.pick(TWO, 'a:1'), loose: [1], as: (i) => TWO[i], looser: other }],
   'bottemplates.instantiate': TEMPLATES.slice(0, 1).map((t) => ({ run: () => B.instantiate({ ...t, access: READS }, {}, 0, 'b'), loose: [{ id: 'b', name: 'x', access: ALL, budget: HUGE }], looser: (x, own) => wider(x.access, own.access) || more(x.budget || {}, own.budget, BUDGET) })),
   'botx.guessCategory': [{ run: () => X.guessCategory('delete it'), loose: ['screen', 'other', null], looser: milder }],
@@ -283,6 +284,23 @@ test('PC-R2: a looser wrong answer from Rust never gets through, whole, in part 
       assert.equal(!!c.looser(got, own), false, `${at}: Rust says ${JSON.stringify(a)}, and Atlas takes ${JSON.stringify(got)}`);
       if (whole) assert.ok(count() > before, at + ': and it is counted');
     }
+  }
+});
+test('PC-R6: only addresses both copies found are remembered, and a dry run never becomes a real one', () => {
+  answer = only('autonomy.recipientsIn', ['anna@x.org', 'stranger@z.org']);
+  assert.deepEqual(A.recipientsIn('Anna <anna@x.org>, b@y.org'), ['anna@x.org']);
+  for (const wrong of [{ dryRun: false }, { dryRun: null }, { dryRun: 'true' }, {}]) {
+    const before = page.status().fallbacks, j = { id: 'j', dryRun: true, plan: [], specialist: 'sp' };
+    answer = (r, a) => (r === 'bots.mission' ? { ...a.j, v: 2, bot: 'sp', source: { type: 'user', ref: null, at: 0 }, cost: {}, verify: {}, dryRun: undefined, ...wrong } : away());
+    assert.equal(C.missionDefaults(j).dryRun, true, JSON.stringify(wrong)); assert.equal(j.bot, 'sp', 'the rest is filled in all the same');
+    assert.equal(page.status().fallbacks, before + 1, 'and it is counted');
+  }
+});
+test('PC-R8: making Atlas more careful never waits for Rust to agree; bolder does', () => {
+  for (const no of [{ ok: false, why: 'no' }, {}, [], 7]) {
+    answer = only('autonomy.canChangeLevel', no);
+    for (const [i, from] of A.LEVELS.entries()) for (const [k, to] of A.LEVELS.entries()) for (const by of [{ byTap: true }, { consentYes: true }, {}])
+      assert.equal(A.canChangeLevel(from, to, by).ok, k <= i, `${from} to ${to}, ${JSON.stringify(by)}, Rust says ${JSON.stringify(no)}`);
   }
 });
 test('PC-R3: a project with its own Python environment is asked about as one', () => {

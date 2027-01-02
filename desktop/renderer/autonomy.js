@@ -297,7 +297,8 @@ const TIER = (kind) => TIERS.indexOf(tierOf(kind));
 /** What the rules look at in a policy (not who he has messaged, nor his own rules in words). */
 const held = (p) => (p ? { level: p.level, botLevels: p.botLevels, grants: p.grants, modes: p.modes } : null);
 const normRecipientR = (r) => rule('autonomy.normRecipient', () => ({ r: String(r || '') }), () => normRecipient(r));
-const recipientsInR = (to) => rule('autonomy.recipientsIn', () => ({ to: String(to || '') }), () => recipientsIn(to));
+/** (Who he may write to without a question is remembered from this: only whom both copies found.) */
+const recipientsInR = (to) => strict('autonomy.recipientsIn', () => ({ to: String(to || '') }), () => recipientsIn(to), (r, own) => own.filter((x) => Array.isArray(r) && r.includes(x)));
 const kindForR = (tool, args = {}, category = null, ctx = {}) => strict('autonomy.kindFor', () => {
   const a = args || {};
   return { tool: tool ?? null, category: category ?? null, args: { to: words(a.to), url: words(a.url), action: typeof a.action === 'string' ? a.action : undefined },
@@ -316,6 +317,7 @@ const addGrantR = (grants, g, today = null) => rule('autonomy.addGrant', () => (
   (out) => out.map((o) => { const k = (x) => JSON.stringify([x.kind, x.scope, x.botId || '', x.missionId || '', x.day || '', x.at || 0]); const x = [g, ...(grants || [])].find((y) => k(y) === k(o)); if (!x) throw new Error('a grant came back changed'); return x; }));
 const afterApprovalR = (counts, suggested, kind) => rule('autonomy.afterApproval', () => ({ count: (counts && counts[kind]) || 0, suggested: suggested || [], kind }), () => afterApproval(counts, suggested, kind));
 const expiredR = (askedAt, now, where = 'bot') => strict('autonomy.expired', () => ({ at: whole(askedAt || 0), now: whole(now), where }), () => expired(askedAt, now, where), () => true);
-const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (!own.ok || r.ok === true ? own : { ok: false, why: String(r.why || "Atlas couldn't settle that change") }));
+/** Bolder needs both; making Atlas more careful (or leaving it as it is) needs only the JavaScript's yes. */
+const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (!own.ok || rank(to) <= rank(from) || r.ok === true ? own : { ok: false, why: String(r.why || "Atlas couldn't settle that change") }));
 const briefLineR = (policy) => rule('autonomy.briefLine', () => ({ policy: held(policy) }), () => briefLine(policy));
 export { normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };
