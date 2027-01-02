@@ -41,7 +41,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, StyledText, Timer, Ti
 
 use self::blocks::Block;
 use self::view::{RowCtx, RowView};
-use crate::services::{Event, Message};
+use crate::services::{Event, Message, Whose};
 use crate::shell::{Ctx, Screen};
 use crate::{AppWindow, ChatBlock, ChatCells, ChatData, ChatKV, ChatMsg, Motion, Shell};
 
@@ -128,8 +128,10 @@ impl Screen for ChatScreen {
         data.set_messages(ModelRc::from(self.state.borrow().model.clone()));
         let s = &ctx.services;
 
-        let (chat, state) = (s.chat.clone(), Rc::downgrade(&self.state));
-        data.on_send(move |text| {
+        let (chat, state, weak) = (s.chat.clone(), Rc::downgrade(&self.state), ui.as_weak());
+        data.on_send(move |text, how| {
+            // asked about the words as the box holds them
+            let whose = weak.upgrade().map(|ui| crate::steady::whose(&ui, "ask", &text, &how)).unwrap_or_default();
             let text = text.trim().to_owned();
             if text.is_empty() {
                 return;
@@ -141,7 +143,7 @@ impl Screen for ChatScreen {
             }
             // the ask bar lets go of the words when the conversation has them (`sync`), not before
             st.borrow_mut().sent = Some(Sent { text: text.clone(), before: chat.messages().len(), at: now });
-            if !chat.send(&text, false) {
+            if !chat.send(&text, whose) {
                 st.borrow_mut().sent = None;
             }
         });
@@ -184,7 +186,8 @@ impl Screen for ChatScreen {
                 toast(&weak, "Atlas is still answering.");
                 return;
             }
-            chat.send(&question, false);
+            // your words of before, but a button sends them: never a yes
+            chat.send(&question, Whose::Unproven);
         });
 
         let (weak, state) = (ui.as_weak(), Rc::downgrade(&self.state));

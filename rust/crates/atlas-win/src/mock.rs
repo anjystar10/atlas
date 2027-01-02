@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::services::{
     Bot, Bots, Chat, Commands, Device, Event, Hub, Inbox, Job, Link, Log, LogEntry, Mail, Message, Position, Project,
-    Projects, Services, TermKind, TermOut, Trade, Upcoming, Voice,
+    Projects, Services, TermKind, TermOut, Trade, Upcoming, Voice, Whose,
 };
 
 /// A bot job as the mock keeps it (the real one lives in `atlas-agents`).
@@ -216,7 +216,7 @@ impl Chat for MockAtlas {
         self.lock().messages.clone()
     }
 
-    fn send(&self, text: &str, _spoken: bool) -> bool {
+    fn send(&self, text: &str, _whose: Whose) -> bool {
         let text = text.trim().to_owned();
         if text.is_empty() {
             return true;
@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn sending_replies_and_says_it_is_a_stand_in() {
         let (m, rx) = world(Scenario::Fresh);
-        m.send("hello", false);
+        m.send("hello", Whose::default());
         assert!(m.busy());
         let deadline = Instant::now() + Duration::from_secs(5);
         while m.busy() && Instant::now() < deadline {

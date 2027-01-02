@@ -8,6 +8,7 @@ import { Theme, Hud, Motion } from "theme.slint";
 import { HudCore } from "orb.slint";
 import { HudCard, TermLine } from "types.slint";
 import { YesArea, FocusRing } from "widgets.slint";
+import { Steady } from "globals.slint";
 import { TerminalBody } from "@generated/screens.slint";
 
 // .hud-btn: a squared, hairline button in the HUD's mono type. `lit` while its panel is open; `alert` for what
@@ -285,6 +286,11 @@ export component Terminal inherits Rectangle {
     background: #03060CFB;
     accessible-role: groupbox;
     accessible-label: "Terminal";
+    Timer {
+        interval: 200ms;
+        running: Motion.live && term-in.has-focus;
+        triggered => { Steady.box-at("line", term-in.absolute-position.x, term-in.absolute-position.y, term-in.width, term-in.height); }
+    }
     // border-top and the shadow above it
     Rectangle {
         y: 0;
@@ -361,6 +367,7 @@ export component Terminal inherits Rectangle {
                 color: Hud.ice;
             }
             term-in := TextInput {
+                init => { Steady.box-went("line"); }
                 horizontal-stretch: 1;
                 text <=> root.input;
                 single-line: true;
@@ -370,6 +377,19 @@ export component Terminal inherits Rectangle {
                 color: Hud.fg;
                 selection-background-color: #A0ACFF40;
                 accessible-label: "Type to Atlas";
+                key-pressed(e) => {
+                    Steady.box-key("line", self.text, e.text, e.modifiers.control && !e.modifiers.alt && (e.text == "v" || e.text == "V"));
+                    return reject;
+                }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        Steady.box-came("line", self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                    } else {
+                        Steady.box-went("line");
+                    }
+                }
+                changed text => { Steady.box-seen("line", self.text); }
+                edited => { Steady.box-changed("line", self.text); }
                 accepted => {
                     if (root.submit(self.text)) {
                         self.text = "";
