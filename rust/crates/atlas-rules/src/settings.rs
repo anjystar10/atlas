@@ -1,8 +1,9 @@
 //! Atlas's own settings: the one list of them (`settings.json`), finding one from his words, and deciding a change.
 //!
 //! When King Anjy says "turn on dark mode", the AI asks for a change and this module decides it. The AI's word is never
-//! enough: a web page or an email it has just read could have put the idea there. So a change is made at once only when
-//! the setting is one he lets Atlas change, and **his own latest message** names it. Everything else either waits for
+//! enough: a web page or an email it has just read could have put the idea there, or the value. So a change is made at
+//! once only when the setting is one he lets Atlas change, and **his own latest message** asks for it: the request, the
+//! setting and the new value are all in his words. Everything else either waits for
 //! his yes (the apps ask it their usual way) or is his to do by hand. A setting this list doesn't know can't be changed.
 //!
 //! The PC's JavaScript (`desktop/renderer/settingsrules.js`) and the phone's fallback (`SettingsRules.kt`) give the same
@@ -30,6 +31,49 @@ const STOP: &[&str] = &[
 /// A message that starts with one of these asks something; it doesn't tell Atlas to change anything.
 const ASKS: &[&str] =
     &["is", "are", "what", "whats", "which", "how", "hows", "why", "does", "did", "when", "who", "where", "wheres"];
+/// Small words that change nothing about a request.
+const FILL: &[&str] = &[
+    "please", "can", "could", "would", "will", "you", "hey", "atlas", "ok", "okay", "now", "just", "i", "id", "im",
+    "like", "want", "need", "to", "the", "a", "an", "my", "your", "it", "its", "be", "me", "for", "in", "into", "so",
+    "lets", "let", "again", "thanks", "thank", "kindly", "mode", "setting", "settings", "go", "back", "this", "app",
+    "one", "too", "abeg",
+];
+/// A request to change something has one of these.
+const VERBS: &[&str] = &[
+    "turn", "switch", "change", "set", "make", "put", "use", "enable", "disable", "start", "stop", "keep", "give",
+    "get", "want", "need", "please",
+];
+/// Beside a request, one of these may take it back or put it off, so Atlas asks.
+const HOLD: &[&str] = &[
+    "dont",
+    "never",
+    "not",
+    "no",
+    "cancel",
+    "wait",
+    "nevermind",
+    "mind",
+    "actually",
+    "unless",
+    "if",
+    "when",
+    "whenever",
+    "except",
+    "but",
+    "later",
+    "tomorrow",
+    "tonight",
+    "until",
+    "after",
+    "before",
+    "once",
+    "every",
+];
+/// The words "put it back" and its like are made of.
+const UNDO_WORDS: &[&str] = &[
+    "undo", "revert", "restore", "put", "change", "go", "turn", "switch", "set", "bring", "back", "as", "was", "how",
+    "like", "before", "that", "what", "last",
+];
 /// What he says to get the old value back. All the words of one line, in any order.
 const UNDO: &[&str] = &[
     "undo",
@@ -85,8 +129,8 @@ fn cut_between(line: &str, open: char, close: char) -> String {
     out
 }
 
-/// His own words in a message: its first line, without code, quoted text and `>` lines, which may be pasted.
-/// Nothing when that line is long enough to be pasted itself.
+/// His own words in a message, without code, quoted text and `>` lines, which may be pasted. Nothing when it has more
+/// than one line, or one long enough to be pasted itself.
 pub fn own_words(text: &str) -> String {
     let mut t = String::new();
     let mut rest = text;
@@ -98,10 +142,9 @@ pub fn own_words(text: &str) -> String {
     }
     t.push_str(rest);
     let blank = [' ', '\t', '\r'];
-    let Some(line) = t.split('\n').map(|l| l.trim_matches(blank)).find(|l| !l.is_empty() && !l.starts_with('>')) else {
-        return String::new();
-    };
-    if line.encode_utf16().count() > MAX_OWN {
+    let mut lines = t.split('\n').map(|l| l.trim_matches(blank)).filter(|l| !l.is_empty());
+    let Some(line) = lines.next().filter(|l| !l.starts_with('>')) else { return String::new() };
+    if lines.next().is_some() || line.encode_utf16().count() > MAX_OWN {
         return String::new();
     }
     let mut own = line.to_owned();
@@ -109,6 +152,45 @@ pub fn own_words(text: &str) -> String {
         own = cut_between(&own, open, close);
     }
     own.trim_matches(blank).to_owned()
+}
+
+/// His words cut into single requests: at punctuation, "and", "then" and "also".
+fn clauses(own: &str) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    for part in own.split(['.', ',', ';', ':', '!', '?', '…', '—', '–']) {
+        let mut raw = Vec::new();
+        for w in part.split([' ', '\t']).filter(|w| !w.is_empty()).chain(std::iter::once("and")) {
+            if ["and", "then", "also"].contains(&w.to_ascii_lowercase().as_str()) {
+                let text = raw.join(" ");
+                let t = tokens(&text);
+                if !text.is_empty() {
+                    out.push((text, t));
+                }
+                raw.clear();
+            } else {
+                raw.push(w);
+            }
+        }
+    }
+    out
+}
+
+/// Letters these rules can't read (another script, an emoji): then they can't say what was asked either.
+fn unreadable(text: &str) -> bool {
+    text.chars().any(|c| !c.is_ascii() && c != '’' && c != '‘')
+}
+
+/// Where `phrase` stands in `t`, word for word.
+fn place_in(t: &[String], phrase: &str) -> Option<(usize, usize)> {
+    let p = tokens(phrase);
+    if p.is_empty() {
+        return None;
+    }
+    t.windows(p.len()).position(|w| w == p.as_slice()).map(|i| (i, i + p.len()))
+}
+
+fn fill(t: &[String]) -> bool {
+    t.iter().all(|w| FILL.contains(&w.as_str()))
 }
 
 // ---------------------------------------------------------------------------------------------------- the list
@@ -279,43 +361,136 @@ fn allowed(s: &Value, choices: &[String]) -> String {
 
 // ---------------------------------------------------------------------------------------------------- deciding
 
-/// Whether his own words ask for this change: they name the setting or the value, aren't a question, and don't say
-/// the opposite.
-fn asked_for(s: &Value, v: &str, own: &str) -> bool {
-    let t = tokens(own);
-    if t.first().is_none_or(|w| ASKS.contains(&w.as_str())) {
-        return false;
-    }
-    let said: HashSet<String> = t.into_iter().collect();
-    let has = |w: &str| said.contains(w);
-    let by_value = match text(s, "kind") {
-        "choice" | "language" => s["values"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|x| text(x, "id") == v)
-            .any(|x| value_phrases(x).iter().any(|p| holds(&said, p) > 0)),
-        "pick" => holds(&said, v) > 0,
-        _ => false,
-    };
-    if score(s, &said) == 0 && !by_value {
-        return false;
-    }
-    if s["inverse"] == true {
-        return true;
-    }
-    if ["dont", "never", "not"].iter().any(|w| has(w)) && v != "off" {
-        return false;
-    }
-    if text(s, "kind") == "flag" {
-        let turn = has("turn") || has("switch");
-        let on = (turn && has("on")) || has("enable");
-        let off = (turn && has("off")) || has("disable");
-        if on != off && on != (v == "on") {
-            return false;
+/// Whether one of these whole requests is all that `t` says.
+fn says(t: &[String], phrases: &Value) -> bool {
+    strs(phrases).any(|p| place_in(t, p).is_some_and(|(i, j)| fill(&t[..i]) && fill(&t[j..])))
+}
+
+/// The direction in a request, without the words of the setting's own name ("Atlas On Screen" has an "on").
+fn direction(s: &Value, t: &[String]) -> Option<&'static str> {
+    let said: HashSet<String> = t.iter().cloned().collect();
+    let mut name = Vec::new();
+    let mut best = 0;
+    for p in phrases(s) {
+        let n = holds(&said, &p);
+        if n > best {
+            best = n;
+            name = tokens(&p);
         }
     }
-    true
+    let mut rest = t.to_vec();
+    for w in name {
+        if let Some(i) = rest.iter().position(|x| *x == w) {
+            rest.remove(i);
+        }
+    }
+    let has = |words: &[&str]| rest.iter().any(|w| words.contains(&w.as_str()));
+    if has(&["off", "disable", "stop", "dont", "never", "no"]) {
+        Some("off")
+    } else if has(&["on", "enable", "start"]) {
+        Some("on")
+    } else {
+        None
+    }
+}
+
+/// The words of the value that are his own, or `None` when the value isn't in his words.
+fn value_said(s: &Value, v: &str, text: &str, t: &[String], x: &Value) -> Option<Vec<String>> {
+    let said: HashSet<String> = t.iter().cloned().collect();
+    let whole = |v: &str| (!unreadable(v) || text.contains(v)) && holds(&said, v) > 0;
+    match self::text(s, "kind") {
+        "flag" => (direction(s, t) == Some(v)).then(|| {
+            ["on", "off", "enable", "disable", "start", "stop", "dont", "never", "no"].map(str::to_owned).to_vec()
+        }),
+        "choice" | "language" => {
+            let known = s["values"].as_array().into_iter().flatten().find(|y| self::text(y, "id") == v);
+            let words = known.map_or_else(|| vec![v], value_phrases);
+            words.into_iter().filter(|p| holds(&said, p) > 0).max_by_key(|p| holds(&said, p)).map(tokens)
+        }
+        "pick" => {
+            // a word only this one of the names has, and that isn't about the setting itself
+            let about: HashSet<String> = phrases(s).iter().flat_map(|p| tokens(p)).collect();
+            let choices: Vec<Vec<String>> = strs(&x["choices"]).map(tokens).collect();
+            let hits: Vec<String> = tokens(v)
+                .into_iter()
+                .filter(|w| said.contains(w) && !STOP.contains(&w.as_str()) && !about.contains(w))
+                .filter(|w| choices.iter().filter(|c| c.contains(w)).count() == 1)
+                .collect();
+            (!hits.is_empty()).then(|| tokens(v))
+        }
+        "text" => whole(v).then(|| tokens(v)),
+        "list" => {
+            // what is added and what is taken out must both be his words
+            let had: Vec<&str> = x["current"].as_str().unwrap_or("").split('\n').filter(|i| !i.is_empty()).collect();
+            let want: Vec<&str> = v.split('\n').collect();
+            let moved: Vec<&str> = want
+                .iter()
+                .filter(|i| !had.contains(i))
+                .chain(had.iter().filter(|i| !want.contains(i)))
+                .copied()
+                .collect();
+            (!moved.is_empty() && moved.iter().all(|i| whole(i)))
+                .then(|| moved.iter().flat_map(|i| tokens(i)).collect())
+        }
+        _ => None,
+    }
+}
+
+/// Whether his own words are a request for this very change. One clause must ask for a change, name the setting and
+/// hold the new value, with no word left over: "read this page about voice" names Voice, but asks for something else.
+/// And nothing beside it may take it back, put it off or hang it on something.
+fn asked_for(s: &Value, v: &str, own: &str, x: &Value) -> bool {
+    let all = clauses(own);
+    let is_it = |(text, t): &(String, Vec<String>)| -> bool {
+        if t.first().is_none_or(|w| ASKS.contains(&w.as_str())) {
+            return false;
+        }
+        let odd = if self::text(s, "kind") == "text" { text.replace(v, "") } else { text.clone() };
+        if self::text(s, "kind") != "list" && unreadable(&odd) {
+            return false;
+        }
+        if let Some(known) = s["says"].as_object() {
+            if says(t, &s["says"][v]) {
+                return true;
+            }
+            if known.iter().any(|(k, p)| k != v && says(t, p)) {
+                return false;
+            }
+        }
+        let start = strs(&s["starts"]).find_map(|p| place_in(t, p).filter(|(i, _)| fill(&t[..*i])));
+        let rest = start.map_or(&t[..], |(_, j)| &t[j..]);
+        let said: HashSet<String> = t.iter().cloned().collect();
+        if start.is_none() && (score(s, &said) == 0 || !t.iter().any(|w| VERBS.contains(&w.as_str()))) {
+            return false;
+        }
+        let Some(value) = value_said(s, v, text, rest, x) else { return false };
+        let name: HashSet<String> = phrases(s).iter().flat_map(|p| tokens(p)).collect();
+        rest.iter().all(|w| {
+            name.contains(w)
+                || value.contains(w)
+                || FILL.contains(&w.as_str())
+                || (w == "on" && self::text(s, "kind") == "choice") // "turn on dark mode"
+                || (VERBS.contains(&w.as_str()) && (w != "stop" || self::text(s, "kind") == "flag"))
+        })
+    };
+    all.iter().any(is_it)
+        && all.iter().filter(|c| !is_it(c)).all(|(_, t)| !t.iter().any(|w| HOLD.contains(&w.as_str())))
+}
+
+/// The setting he wants back as it was, in the history of Atlas's own changes: whether his words ask for that and
+/// nothing else ("put it back", "change my name back").
+fn undo_asked(s: &Value, own: &str) -> bool {
+    let all = clauses(own);
+    let name: HashSet<String> = phrases(s).iter().flat_map(|p| tokens(p)).collect();
+    let is_it = |(text, t): &(String, Vec<String>)| -> bool {
+        let said: HashSet<String> = t.iter().cloned().collect();
+        !unreadable(text)
+            && t.first().is_some_and(|w| !ASKS.contains(&w.as_str()))
+            && UNDO.iter().any(|p| holds(&said, p) > 0)
+            && t.iter().all(|w| name.contains(w) || [FILL, UNDO_WORDS].iter().any(|l| l.contains(&w.as_str())))
+    };
+    all.iter().any(is_it)
+        && all.iter().filter(|c| !is_it(c)).all(|(_, t)| !t.iter().any(|w| HOLD.contains(&w.as_str())))
 }
 
 fn where_of<'a>(s: &'a Value, device: &str) -> &'a str {
@@ -356,16 +531,22 @@ fn wish(s: &Value, v: &str) -> String {
     if text(s, "kind") == "flag" { format!("Turn {name} {v}") } else { format!("Change {name} to {}", shown(s, v)) }
 }
 
-/// "Speak Replies is now on."
-fn done(s: &Value, v: &str) -> String {
-    format!("{} is now {}.", text(s, "name"), if v.is_empty() { "empty".to_owned() } else { shown(s, v) })
+/// "Speak Replies is now on." Where this device has no page that shows it, it says so: his only way to see it is to ask.
+fn done(s: &Value, v: &str, device: &str) -> String {
+    let now = if v.is_empty() { "empty".to_owned() } else { shown(s, v) };
+    let unseen = if where_of(s, device) == "by asking Atlas" {
+        " No page here shows it, so ask me to see or change it."
+    } else {
+        ""
+    };
+    format!("{} is now {now}.{unseen}", text(s, "name"))
 }
 
 /// Decides one change the AI asked for.
 ///
 /// `x`: `{device, setting, value, current, choices, said, hand, sure, approved}`. `said` is his latest message, `hand`
-/// whether his own hand wrote it (or he said it), `sure` whether it was heard surely enough, `approved` that he said yes
-/// to this very change. Missing facts count against the change.
+/// whether his own hand wrote it (or he said it), `sure` whether it was typed or heard with a good score, `approved`
+/// that he said yes to this very change. Missing facts count against the change.
 ///
 /// Answers `{do, id, value, why, where, say}`, `do` being `change`, `ask`, `same`, `bad` or `refuse`.
 pub fn decide(x: &Value) -> Value {
@@ -395,13 +576,13 @@ pub fn decide(x: &Value) -> Value {
         "hand"
     } else if x["sure"] != true {
         "unsure"
-    } else if asked_for(s, &v, &own_words(text(x, "said"))) {
+    } else if asked_for(s, &v, &own_words(text(x, "said")), x) {
         ""
     } else {
         "words"
     };
     if why.is_empty() {
-        return answer("change", Some(s), &v, "", place, &done(s, &v));
+        return answer("change", Some(s), &v, "", place, &done(s, &v, device));
     }
     answer("ask", Some(s), &v, why, place, &wish(s, &v))
 }
@@ -443,7 +624,7 @@ pub fn undo(x: &Value) -> Value {
         "hand"
     } else if x["sure"] != true {
         "unsure"
-    } else if !UNDO.iter().any(|p| holds(&said, p) > 0) || ["dont", "never", "not"].iter().any(|w| said.contains(*w)) {
+    } else if !undo_asked(s, &own) {
         "words"
     } else if now != Some(text(e, "to")) {
         "moved"
@@ -451,7 +632,7 @@ pub fn undo(x: &Value) -> Value {
         ""
     };
     if why.is_empty() {
-        return answer("change", Some(s), v, "", place, &done(s, v));
+        return answer("change", Some(s), v, "", place, &done(s, v, device));
     }
     answer("ask", Some(s), v, why, place, &wish(s, v))
 }

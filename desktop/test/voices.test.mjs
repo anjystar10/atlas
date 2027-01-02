@@ -468,7 +468,10 @@ test("when all his own voices fail, Windows' voice speaks, never a downloaded on
   host.fetch = async () => ({ status: 500, text: '{}' }); const s = speaker(() => null);
   const fake = host.voices; for (const used of [false, true]) { start('gemini', true); here('one'); host.voices = fake; if (used) { voice.useDevice('one'); voice.stopDevice(); } windows.length = 0; s.ops.length = 0; assert.deepEqual(voice.engines(), ['elevenlabs', 'gemini'], 'nor does it count as one of his'); await s.speak('Done.'); assert.deepEqual(windows, ['Done.']); assert.deepEqual(s.ops, []); }
   voice.useDevice('one'); await s.speak('Done.'); assert.ok(s.ops.includes('say'), '(and this test would see it)'); voice.stopDevice(); s.ops.length = 0;
-  voice.warmUp(); assert.ok(!s.ops.includes('warm')); assert.match(src('renderer/app.js'), /if \(eng === 'device'\) return 'Error: a downloaded voice is speaking, and only the user chooses those/);
+  voice.warmUp(); assert.ok(!s.ops.includes('warm')); 
+  // and while one speaks, Atlas's own settings tool has no voice to choose and can't move to another service: only he chooses those
+  const { wire } = await import('../renderer/settingswire.js'); const { MAP } = wire({ voice, host: { autostart: async () => false }, brain: {}, aware: {}, store: {}, hud: {}, themes: {} });
+  assert.ok(MAP.voice.names().length > 1, '(one of his own services speaks: there is a choice)'); voice.useDevice('one'); for (const id of ['voice', 'voice_service', 'natural_voice']) assert.match(MAP[id].blocked(), /downloaded voice is in use. You choose those by hand/); assert.deepEqual(MAP.voice.names(), []); assert.ok(voice.deviceInUse()); voice.stopDevice(); assert.equal(MAP.natural_voice.blocked(), '');
 }));
 test('hushing while a long text is still being cut stops the cutting', async () => {
   const s = speaker(() => null); let cut; const was = host.voices; host.voices = (op, ...a) => (op === 'parts' ? new Promise((r) => { cut = () => r({ error: 'stopped' }); }) : was(op, ...a)); voice.speak(REPLY); await settle(); voice.hush(); assert.ok(s.ops.includes('stop')); cut(); await settle(); assert.deepEqual(windows, []); assert.deepEqual(s.said, []);

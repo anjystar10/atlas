@@ -18,7 +18,11 @@ fn what_counts_as_his_own_request() {
     for c in cases(&fx, "said") {
         r.eq(&c["x"].to_string(), &c["want"], &settings::decide(&c["x"])["do"]);
     }
-    assert!(r.total > 70);
+    assert!(r.total > 110);
+    for c in cases(&fx, "back") {
+        let d = settings::undo(&c["x"]);
+        r.eq(&format!("back {}", c["x"]), &json!([c["want"], c["id"]]), &json!([d["do"], d["id"]]));
+    }
     r.done("his own request");
 }
 
@@ -70,7 +74,7 @@ fn what_is_his_alone_stays_his_alone() {
     for s in list().iter().filter(|s| s["who"] == "never") {
         for device in ["phone", "pc"] {
             for value in ["on", "off", "live", "5"] {
-                let x = json!({ "device": device, "setting": s["id"], "value": value, "said": format!("turn on {}", s["name"]), "hand": true, "sure": true, "approved": true });
+                let x = json!({ "device": device, "setting": s["id"], "value": value, "said": format!("turn on {}", s["name"]), "hand": true, "sure": true, "yes_to": format!("Turn {} on", s["name"]) });
                 let d = settings::decide(&x);
                 assert_eq!((d["do"].as_str(), d["why"].as_str()), (Some("refuse"), Some("never")), "{x}");
                 n += 1;
@@ -127,7 +131,67 @@ fn someone_elses_words_change_nothing() {
 #[test]
 fn a_setting_nobody_listed_cannot_be_changed() {
     for name in ["", "brand_new_switch", "trading", "theme2"] {
-        let x = json!({ "device": "pc", "setting": name, "value": "on", "said": format!("turn on {name}"), "hand": true, "sure": true, "approved": true });
+        let x = json!({ "device": "pc", "setting": name, "value": "on", "said": format!("turn on {name}"), "hand": true, "sure": true, "yes_to": "x" });
         assert_eq!(settings::decide(&x)["do"], "refuse", "{x}");
     }
+}
+
+/// These start sending his words or his voice to a cloud service, or to another one: his yes every time, however plainly
+/// he asks, and also when it is only put back.
+#[test]
+fn what_goes_to_the_cloud_always_asks() {
+    for (id, value, other) in [
+        ("speak_replies", "on", "off"),
+        ("natural_voice", "on", "off"),
+        ("mute", "off", "on"),
+        ("keep_listening", "on", "off"),
+        ("hey_atlas", "on", "off"),
+        ("wake_easily", "on", "off"),
+        ("hearing", "auto", "phone"),
+        ("laptop_hearing", "off", "on"),
+        ("laptop_voice", "off", "on"),
+        ("other_languages", "on", "off"),
+        ("listen_language", "ha", "en"),
+        ("listen_language", "yo", "en"),
+        ("listen_language", "ig", "en"),
+        ("listen_language", "sw", "en"),
+        ("listen_language", "auto", "en"),
+        ("dont_switch", "off", "on"),
+        ("voice_service", "Gemini", "OpenAI"),
+        ("ai_service", "Gemini", "OpenAI"),
+        ("ai_model", "m1", "m2"),
+        ("known_words", "Ada", "Bola"),
+        ("brain_kotlin", "all", "off"),
+    ] {
+        let s = list().into_iter().find(|s| s["id"] == id).unwrap_or_default();
+        let device = if s["where"]["pc"].is_string() { "pc" } else { "phone" };
+        let name = s["name"].as_str().unwrap_or("");
+        let x = json!({ "device": device, "setting": id, "value": value, "current": other, "choices": ["Gemini", "OpenAI"], "of": "Gemini",
+            "said": format!("set {name} to {value}"), "hand": true, "sure": true });
+        let d = settings::decide(&x);
+        assert_eq!((d["do"].as_str(), d["why"].as_str()), (Some("ask"), Some("choice")), "{x}");
+        let x = json!({ "device": device, "history": [{ "id": id, "from": value, "to": other, "of": "Gemini" }], "now": { id: other },
+            "of": { id: "Gemini" }, "said": "put it back", "hand": true, "sure": true });
+        let u = settings::undo(&x);
+        assert_eq!((u["do"].as_str(), u["why"].as_str()), (Some("ask"), Some("choice")), "{x}");
+    }
+}
+
+/// His yes is for the very words he was shown: another old value, new value or service, and it is a no.
+#[test]
+fn a_yes_is_for_what_he_was_shown() {
+    let x = |current: &str, of: &str, yes: &str| {
+        settings::decide(
+            &json!({ "device": "pc", "setting": "ai_model", "value": "m2", "current": current, "of": of, "said": "yes", "hand": true, "sure": true, "yes_to": yes }),
+        )
+    };
+    let shown = x("m1", "Gemini", "")["say"].as_str().unwrap_or("").to_owned();
+    assert_eq!(shown, "Change Model (Gemini) from m1 to m2");
+    assert_eq!(x("m1", "Gemini", &shown)["do"], "change");
+    for d in
+        [x("m0", "Gemini", &shown), x("m1", "OpenAI", &shown), x("m1", "Gemini", "Change Model (Gemini) from m1 to m3")]
+    {
+        assert_eq!((d["do"].as_str(), d["why"].as_str()), (Some("refuse"), Some("moved")), "{d}");
+    }
+    assert_eq!(x("m1", "", "")["why"], "service");
 }

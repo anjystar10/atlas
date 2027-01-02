@@ -29,6 +29,8 @@ class SettingsRulesTest {
         val fx = fixtures()
         each(fx.getJSONArray("said")) { c -> val x = c.getJSONObject("x"); val want = c.getString("want")   // written by hand: what counts as his own request
             eq("his request $x in Rust", want, SettingsRules.decide(x).optString("do")); eq("his request $x in Kotlin", want, SettingsRules.decideKt(x).optString("do")) }
+        each(fx.getJSONArray("back")) { c -> val x = c.getJSONObject("x"); val want = c.getString("want") + " " + c.getString("id")   // and by hand: what "put it back" takes
+            eq("back $x in Rust", want, SettingsRules.undo(x).let { it.optString("do") + " " + it.optString("id") }); eq("back $x in Kotlin", want, SettingsRules.undoKt(x).let { it.optString("do") + " " + it.optString("id") }) }
         each(fx.getJSONArray("find")) { c ->
             val w = c.getString("words"); val d = c.getString("device"); val want = RustCore.strings(c.getJSONArray("out"))
             eq("find $w $d in Rust", want, SettingsRules.find(w, d)); eq("find $w $d in Kotlin", want, SettingsRules.findKt(w, d))

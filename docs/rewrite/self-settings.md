@@ -16,7 +16,12 @@ message** and decides:
    something else, so nothing changes. It must be written by his hand, or heard with a good score. Then it's done at once.
 4. Anything else waits for his yes, asked the way Atlas always asks.
 
-"Put it back" returns the last change, or the one he names. The last ten are kept, also after a restart.
+"Put it back" returns the last change, or the one **he** names; what the AI names makes no difference. The last ten are kept, also after a
+restart. Going back follows the same rules as a change: a value that needs his yes needs it here too.
+
+The question he is asked shows the setting, the old value and the new one, and for a model or a voice its service: "Change Model (Gemini) from
+a to b". His yes is for exactly that. If any part of it has changed by then, nothing happens and Atlas says why. After every change Atlas
+reads the setting back, and says "is now" only when it is.
 
 ## What was built
 
@@ -38,39 +43,39 @@ settings in either app isn't on the list. Without a class it counts as never.
 
 | Setting | On | Except |
 |---|---|---|
-| Speak Replies | phone, PC |  |
-| Natural Voice | phone, PC |  |
+| Speak Replies | phone, PC | his yes for: on |
+| Natural Voice | phone, PC | his yes for: on |
 | Voice | phone, PC |  |
 | AI System Finish | phone, PC |  |
 | Call Me Sir | phone, PC |  |
 | Speaking Speed | phone, PC |  |
-| Keep Listening | phone, PC |  |
+| Keep Listening | phone, PC | his yes for: on |
 | Hearing | phone | his yes for: auto |
 | Hearing on the Laptop | phone, PC | his yes for: off |
-| Atlas Voice from My Laptop | phone |  |
+| Atlas Voice from My Laptop | phone | his yes for: off |
 | I Also Speak Yoruba, Hausa or Igbo | phone, PC | his yes for: on |
 | Language You Speak | phone, PC |  |
 | Give Me Time to Finish | phone, PC |  |
-| Words Atlas Should Know | phone, PC |  |
 | Light or Dark | phone, PC |  |
 | Colours | phone, PC |  |
 | Reduce Motion | phone |  |
 | Atlas On Screen | phone, PC |  |
-| Hey Atlas | phone |  |
-| Wake More Easily | phone |  |
+| Hey Atlas | phone | his yes for: on |
+| Wake More Easily | phone | his yes for: on |
 | Alarm Sound | phone, PC |  |
 | Reminders Ring Here Too | PC | his yes for: off |
 | Start With Windows | PC |  |
 | HUD | PC |  |
-| Mute | PC |  |
+| Mute | PC | his yes for: off |
 | Your Name | phone, PC |  |
-| Don't Switch Services | phone, PC |  |
+| Don't Switch Services | phone, PC | his yes for: off |
 
 ### Needs his yes, every time
 
 | Setting | On | |
 |---|---|---|
 | Voice Service | phone, PC |  |
+| Words Atlas Should Know | phone, PC |  |
 | This PC's Name | PC |  |
 | AI Service | phone, PC |  |
 | Model | phone, PC |  |
@@ -105,9 +110,13 @@ settings in either app isn't on the list. Without a class it counts as never.
 
 ## Decisions (2027-01-02)
 
-- **"Needs his yes" also covers what sends his voice or words somewhere else**: the AI service, the voice service, cloud hearing. Turning that
-  off again is free.
-- **The phone's `hearing` and `brain_kotlin` needed no yes before; now switching to cloud hearing, and the old engine, do.**
+- **Whatever starts sending his words or his voice to a cloud service, or to another one, needs his yes every time**, also by "put it back".
+  Besides the AI service, the model and the voice service: Speak Replies, Natural Voice, Keep Listening, Hey Atlas and Wake More Easily on;
+  Mute, the laptop's voice and hearing, and Don't Switch Services off; cloud hearing; a language his laptop may not know, or "any"; and the
+  words he teaches it. The other way round is free.
+- **While a voice he downloaded is in use, Natural Voice, Voice and Voice Service are left to him.** Changing one would stop it.
+- **A "not" never turns anything off, and a name that means the reverse never decides on or off** ("silent alarms", "animations"). Only whole
+  requests on the list do ("turn off animations"); the rest asks.
 - **The value must be exact or the only match.** "On" and "off" are no longer guessed from longer words.
 - **No list of names in the tool itself**, so the AI can ask about his own things and get the honest answer with the place.
 
@@ -116,7 +125,7 @@ settings in either app isn't on the list. Without a class it counts as never.
 - **The value is never taken from anywhere but his message**, so a page read in the same turn can't choose it. "Use a deeper voice" waits for
   his yes, because the voice's name is the AI's choice, not his.
 - The rules are strict on purpose: a request worded in a way they don't know, or in another language, waits for his yes.
-- "Put it back" is the one change whose value isn't in his message: it comes from Atlas's own note of what was there before.
+- With "put it back" the value isn't in his message: it comes from Atlas's own note of what was there before.
 - His own message counts until his next one, as for approvals. So one request can cover several changes of the thing it names.
 - **Spoken requests with no score wait for his yes.** His laptop's hearing and Gemini give none, so with those nearly every spoken change
   asks once. This is the rule approvals already have (`HearSure`), where only a plain "yes" counts without a score.
@@ -129,9 +138,27 @@ settings in either app isn't on the list. Without a class it counts as never.
 row on Me to open at, the section titles as a field of their own, and short help texts for his own things (they have only name and place).
 The phone has no row for Alarm Sound (Atlas's answer gives the new value and says no page shows it), and no page at all shows reminder timing (quiet hours, follow-ups).
 
-## Proof
+## Proof (CI, 2027-01-02)
 
-See the board row R39 for the commit and its runs. The failing side is on `self-settings-red`: the old tools under the new tests.
+The board row R39 links the runs on the final commit. What they prove:
+
+| Workflow | What it shows here |
+|---|---|
+| Rust core | The list and the rules in Rust on Linux and Windows; 150 cases written by hand of what counts as his own request, and what "put it back" takes; the same answers as the PC's JavaScript; the copies of the list are current; it builds for Android |
+| Compile check | The phone's Kotlin: every shared case through the Rust core (no fallback used) and through the fallback, the same. The PC: all its tests, and the real page in Electron, where the tool changes the look, Me shows it, and it goes back |
+| Files on device | The real app on Android 13 and 14: a page's idea, another app's typing, naming a setting in passing and a value that isn't his only ask; his own request changes it at once; "put it back", whatever the AI names; a yes does what it showed; a downloaded voice is left alone; trading limits and keys refused; Alarm Sound's answer gives the new value; all of it decided by the Rust core, 0 fallbacks |
+| Real hand, Real hand on device | The own-hand rules still hold with these changes |
+
+**Failing before:** `self-settings-red` (never merge) has the old tools, the first version of the own-words rule, a setting nobody classed and
+trading limits set free, under the same tests. They fail on exactly those things.
+
+The review at `8fc357e7` found seven things (R39-F1 to F7). Each has its cases; they fail on the code as it was then.
+
+CI also found two things: in the HUD, which is always dark, a light look can't be seen, so Atlas's answer now says where it shows; and a test
+that only looked for a line of text about downloaded voices, which now tries the real tool.
+
+**Not proven:** nothing ran on his own phone or PC, and no real AI was asked. Whether his AI picks the right setting and words its
+answer in one short line can only be heard by using it.
 
 ## New concepts (for CONCEPTS.md)
 
