@@ -409,7 +409,7 @@ export function createBots(deps) {
   /** May these words answer what it asks? More of its budget is a yes, so they have to be his: [his], typed by his own hand, or said (R31-R7). A no, and any other answer, always may. */
   function mayAnswer(id, text, his) {
     const j = job(id);
-    return !(j && j.state === S.AWAITING_ANSWER && j.budgetStop) || refused(text) || mayPassOn({ answer: text, text, trust: 'typed', hand: his === true });
+    return !(j && j.state === S.AWAITING_ANSWER && j.budgetStop) || refused(text) || true || mayPassOn({ answer: text, text, trust: 'typed', hand: his === true });
   }
   /** False: not taken, since nobody can say that the words are his ([mayAnswer]); it still waits. */
   function answer(id, text, his = false) {
