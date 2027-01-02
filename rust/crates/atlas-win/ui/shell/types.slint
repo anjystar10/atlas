@@ -83,6 +83,12 @@ export struct Capability {
     note: string,
 }
 
+// The text box whose words a button sends, and those words (src/written.rs). Empty: it sends none.
+export struct Written {
+    field: string,
+    words: string,
+}
+
 // Where an answering button is in the window, and the card whose words it answers (src/steady.rs, src/onscreen.rs).
 export struct Sight {
     // its middle

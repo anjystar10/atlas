@@ -3,7 +3,7 @@
 // A screen never reaches into the window: it reads these globals, uses the kit (widgets.slint, kit.slint, orb.slint)
 // and its own `<Name>Data` global, and reports what you did through callbacks that Rust handles.
 
-import { Swatch, Capability, TermLine, Sight } from "types.slint";
+import { Swatch, Capability, TermLine, Sight, Written } from "types.slint";
 
 // The shell itself: which page is up, how to go elsewhere, and the settings the shell owns (look, motion, start-up).
 export global Shell {
@@ -48,16 +48,28 @@ export global Steady {
     callback look(string, Sight);
     // the mouse went down on it
     callback down(string, Sight);
-    // it was pressed. The second value: the id of what it answers. The fourth: with the mouse. The last: it says yes, so it has to have been seen long enough.
+    // it was pressed. The second value: the id of what it answers. The fourth: with the mouse. The fifth: it says yes, so it has to have been seen long
+    // enough. The last: the words it sends from a text box, which then have to be yours (src/written.rs).
     // Does that count?
-    callback press(string, string, Sight, bool, bool) -> bool;
+    callback press(string, string, Sight, bool, bool, Written) -> bool;
     // the keyboard came to an answering button. The first: from one thing to the next (Tab). The second: it says yes.
     // Did your own press bring it there?
     callback keyboard-came(bool, bool) -> bool;
     // it left again
     callback keyboard-went();
-    // Enter in the text box that belongs to the button: on while it answers
-    callback box-answers(bool);
+    // Enter in the text box that belongs to the button: that box while it answers, then ""
+    callback box-answers(string);
+    // a text box that answers something (by its name) got the keyboard, or has it, and is here: x, y, width, height
+    callback box-came(string, length, length, length, length);
+    callback box-at(string, length, length, length, length);
+    // the keyboard left it, or it is new
+    callback box-went(string);
+    // a key is about to reach it: what it holds, what the key writes, and whether the key may bring a whole text (Ctrl+V)
+    callback box-key(string, string, string, bool);
+    // and what it holds after a change
+    callback box-changed(string, string);
+    // only the click test sets this: then a yes button takes the keyboard from anything that asks, so that Atlas's own rule is what sends it back
+    in property <bool> any-focus;
     // what followed from a press that counted has been done
     callback done();
     // counts how often an answering button had the focus when another window took the keyboard, or got it by something else

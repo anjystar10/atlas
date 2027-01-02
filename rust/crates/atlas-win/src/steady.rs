@@ -16,6 +16,9 @@
 //! **By key**, a yes also needs the keyboard to have come to the button by your own Tab (ONE-R1). Anything else that puts the
 //! focus there, another program included, gives it straight back to the window, and until it has an Enter says nothing.
 //!
+//! **An answer in words** can be a yes too (ONE-R5). Enter in its box counts only if your own click or Tab brought the keyboard
+//! to the box, and with Enter or with a click on Send the words have to be yours: `src/written.rs`.
+//!
 //! **A no** needs no waiting, but it too answers only what it was pressed on: if the request changed while the button
 //! was held, nothing is answered.
 //!
@@ -40,8 +43,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+use crate::written::{Area, Boxes, Brings};
 
 /// How long a yes button has to have been in its place.
 pub const WAIT: Duration = Duration::from_millis(700);
@@ -98,6 +103,10 @@ pub enum Verdict {
     TooSoon,
     /// The button answers something else now than when it was pressed.
     Changed,
+    /// The keyboard wasn't brought there by you.
+    NotBrought,
+    /// The words it would send aren't all yours.
+    NotYourWords,
 }
 
 /// Remembers how long each yes button has been where it is. Times are given, so it can be tested alone.
@@ -234,7 +243,14 @@ impl Tracker {
 
     /// It was pressed with a key, but nobody knows who brought the keyboard there.
     pub fn uninvited(&mut self) -> Verdict {
-        self.judged(Some("the keyboard wasn't brought there by your own Tab".into()))
+        self.why = "the keyboard wasn't brought there by your own press".into();
+        Verdict::NotBrought
+    }
+
+    /// It would send words that aren't all yours.
+    pub fn unwritten(&mut self) -> Verdict {
+        self.why = "the words weren't all typed by you".into();
+        Verdict::NotYourWords
     }
 
     /// The button for `key`, now at `at`, was pressed with a key of the keyboard, at `made`.
@@ -287,6 +303,22 @@ thread_local! {
     static YES: RefCell<Option<String>> = const { RefCell::new(None) };
     /// Your own Tab brought the keyboard to the yes button that has it now (or its own text box is answering for it).
     static INVITED: Cell<bool> = const { Cell::new(false) };
+    /// The text boxes that answer something.
+    static BOXES: RefCell<Boxes> = RefCell::default();
+}
+
+/// The click test says that its made-up presses bring the keyboard as yours would.
+static BROUGHT: AtomicBool = AtomicBool::new(false);
+
+/// For the click test: as if you had brought the keyboard where it goes from now on, so that what comes after can be judged
+/// by itself. It changes nothing about whose press an Enter is. **Without effect in a build that is given to anybody** (a
+/// release build).
+pub fn pretend_brought(on: bool) {
+    BROUGHT.store(on, Ordering::Relaxed);
+}
+
+fn pretending() -> bool {
+    cfg!(debug_assertions) && BROUGHT.load(Ordering::Relaxed)
 }
 
 static DROPPED: AtomicU64 = AtomicU64::new(0);
@@ -337,12 +369,16 @@ pub fn loop_began() {
 
 /// The pass is over. UI thread only.
 pub fn loop_ended() {
-    let mut p = PASSES.get();
-    p.ended = Some(Instant::now());
-    PASSES.set(p);
     YES.set(None); // whatever happened, a yes never outlives its press
     #[cfg(windows)]
     crate::presses::over();
+    // the toolkit tells a text box that it has the keyboard only when it is asked to catch up: now, while it is known which
+    // press of this pass can have brought it there, and not at the start of the next, when that could be anybody's
+    slint::platform::update_timers_and_animations();
+    BOXES.with_borrow_mut(Boxes::over);
+    let mut p = PASSES.get();
+    p.ended = Some(Instant::now());
+    PASSES.set(p);
 }
 
 /// When the input now being handled was made; at the latest now, and rather too early than too late.
@@ -359,6 +395,25 @@ fn made(now: Instant) -> Instant {
 pub fn pointer_down(at: Place) {
     let now = Instant::now();
     TRACKER.with_borrow_mut(|t| t.pointer_down(at, made(now), now));
+    BOXES.with_borrow_mut(|b| b.pressed(Brings::Click(at), his_press()));
+}
+
+/// Tab went down; from winit's events, before Slint hands it out. UI thread only.
+pub fn tab_down() {
+    BOXES.with_borrow_mut(|b| b.pressed(Brings::Tab, his_press()));
+}
+
+/// Is the press that winit has just reported yours, as far as the system can say? (`None` is a window of the tests, which
+/// has no winit: `app.rs` tells `presses` of every event first.)
+fn his_press() -> bool {
+    #[cfg(windows)]
+    {
+        crate::presses::hand() != Some(crate::presses::Hand::Unproven)
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 /// Is a press on a yes button being handled right now that this rule has accepted, and was it a yes to this? `to`: the id
@@ -442,7 +497,7 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
         TRACKER.with_borrow_mut(|t| t.down(&key, at));
     });
     let weak = ui.as_weak();
-    s.on_press(move |key, answers, s, by_mouse, waits| {
+    s.on_press(move |key, answers, s, by_mouse, waits, written| {
         let at = see(&s);
         let verdict = TRACKER.with_borrow_mut(|t| {
             if by_mouse {
@@ -453,6 +508,12 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
                 t.key(&key, at, waits, made(Instant::now()))
             }
         });
+        let yours = || written.field.is_empty() || BOXES.with_borrow(|b| b.yours(&written.field, &written.words));
+        let verdict = if waits && verdict == Verdict::Counts && !yours() {
+            TRACKER.with_borrow_mut(Tracker::unwritten)
+        } else {
+            verdict
+        };
         if verdict != Verdict::Counts {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             say(verdict);
@@ -465,7 +526,7 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     s.on_done(|| YES.set(None));
     let weak = ui.as_weak();
     s.on_keyboard_came(move |by_tab, says_yes| {
-        let his = weak.upgrade().is_some_and(|ui| invited(&ui, by_tab));
+        let his = weak.upgrade().is_some_and(|ui| invited(&ui, by_tab)) || (by_tab && pretending());
         INVITED.set(his);
         if !his && says_yes {
             SENT_BACK.fetch_add(1, Ordering::Relaxed);
@@ -473,7 +534,19 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
         his
     });
     s.on_keyboard_went(|| INVITED.set(false));
-    s.on_box_answers(|on| INVITED.set(on));
+    // the button has no keyboard then: its box has it
+    s.on_box_answers(|field| INVITED.set(BOXES.with_borrow(|b| b.invited(&field))));
+    s.on_box_came(|field, x, y, w, h| {
+        BOXES.with_borrow_mut(|b| b.came(&field, Area { x, y, w, h }, pretending()));
+    });
+    s.on_box_at(|field, x, y, w, h| BOXES.with_borrow_mut(|b| b.at(&field, Area { x, y, w, h })));
+    s.on_box_went(|field| BOXES.with_borrow_mut(|b| b.went(&field)));
+    s.on_box_key(|field, text, key, whole| BOXES.with_borrow_mut(|b| b.key(&field, &text, &key, whole)));
+    let weak = ui.as_weak();
+    s.on_box_changed(move |field, text| {
+        let yours = weak.upgrade().is_some_and(|ui| by_a_device(&ui));
+        BOXES.with_borrow_mut(|b| b.changed(&field, &text, yours));
+    });
 }
 
 #[cfg(test)]

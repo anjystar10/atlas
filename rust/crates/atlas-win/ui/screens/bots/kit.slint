@@ -8,7 +8,7 @@
 
 import { Theme, Motion } from "../../shell/theme.slint";
 import { Glass, Btn, Switch, YesArea } from "../../shell/widgets.slint";
-import { Shell } from "../../shell/globals.slint";
+import { Shell, Steady } from "../../shell/globals.slint";
 // shared with every other screen, so they live in the shell
 export { Sheet, Undim, Tag, SecretField } from "../../shell/kit.slint";
 
@@ -268,6 +268,20 @@ export component TextArea inherits Rectangle {
     // Enter (without Shift) when `send-on-enter`: the conversation's composer sends instead of a new line
     in property <bool> send-on-enter: false;
     callback enter();
+    // its name, if what is written here can answer something: then it is followed who brought the keyboard and who writes (src/written.rs)
+    in property <string> field;
+    init => {
+        if (root.field != "") {
+            Steady.box-went(root.field);
+        }
+    }
+    Timer {
+        interval: 200ms;
+        running: Motion.live && input.has-focus && root.field != "";
+        triggered => {
+            Steady.box-at(root.field, input.absolute-position.x, input.absolute-position.y, input.width, input.height);
+        }
+    }
     border-radius: Theme.r-field;
     background: Theme.field;
     border-width: 1px;
@@ -301,6 +315,9 @@ export component TextArea inherits Rectangle {
                 }
                 return accept;
             }
+            if (root.field != "") {
+                Steady.box-key(root.field, input.text, e.text, e.modifiers.control && !e.modifiers.alt && (e.text == "v" || e.text == "V"));
+            }
             return reject;
         }
         input := TextInput {
@@ -315,7 +332,21 @@ export component TextArea inherits Rectangle {
             font-size: Theme.t-read;
             selection-background-color: Theme.select;
             accessible-label: root.placeholder;
-            edited => { root.edited(self.text); }
+            changed has-focus => {
+                if (root.field != "") {
+                    if (self.has-focus) {
+                        Steady.box-came(root.field, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+                    } else {
+                        Steady.box-went(root.field);
+                    }
+                }
+            }
+            edited => {
+                if (root.field != "") {
+                    Steady.box-changed(root.field, self.text);
+                }
+                root.edited(self.text);
+            }
         }
     }
     public function focus-input() {
