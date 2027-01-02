@@ -117,6 +117,15 @@ object ConversationOnDevice {
             waited("yes" to false, "yes, go ahead" to true).let { check("chat: nor does it borrow his hand from what he typed after it", it == false, it) }
             waited("yes" to true, "and the tyres" to false).let { check("chat: and his own yes doesn't vouch for what another app added to it", it == false, it) }
 
+            // ---- words another app put in stay "not his", also when his own next message takes them along, or they're read while Atlas works (V127-R2)
+            fresh(); g.next(listOf(text(100, "The car is due for a service in May. "), text(1800, "It has done forty thousand miles.")), listOf(text(900, "All right.")), listOf(text(100, "Ten past six."))); ask("When is the car due?")
+            until(10_000) { said.isNotEmpty() }; main { Conversation.interject(ctx, "fifty", typed = true, byHand = false); Conversation.stop(); Conversation.send(ctx, "How are the tyres?", byHand = true) }
+            check("chat: another app's words, taken along by his own message, answer no bot", main { Situation.unsureAnswer("fifty") } && until(8_000) { g.asked.size == 2 } && "fifty" in g.words(1), null); idle()
+            main { Conversation.send(ctx, "What time is it?", byHand = true) }; check("chat: his next message by itself is his again", main { !Situation.unsureAnswer("fifty") }, null); idle()
+            fresh(); g.next(listOf(text(700, "I'll do it now. "), call(300, "remember", JSONObject().put("text", "The saw is in the shed"))), listOf(text(1500, "Saved."))); ask("Remember that the saw is in the shed."); SystemClock.sleep(250)
+            main { Conversation.interject(ctx, "fifty", typed = true, byHand = false); Conversation.interject(ctx, "What time is it?", typed = true, byHand = true) }
+            check("chat: the same when Atlas read them while it worked", until(8_000) { g.asked.size == 2 } && "fifty" in g.words(1) && main { Situation.unsureAnswer("fifty") }, g.asked.size); idle(); quiet()
+
             // ---- it asks for his OK (R35-R1)
             fresh(); val ref = ChatAsk.add("Pay the gym £20") { "paid" }; val token = ChatAsk.list().last().token; first = 1500
             g.next(listOf(text(100, "I wrote to Bob. "), text(300, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); idle()
@@ -138,7 +147,9 @@ object ConversationOnDevice {
             // spoken: what the microphone can answer is fixed when it opens
             fun aloud(cut: Boolean): List<String> { fresh(); g.next(listOf(text(100, "Shall I pay the gym? [$ref]"))); ask("Is there anything left to do?"); if (cut) until(15_000) { Voice.speaking } else quiet(); SystemClock.sleep(200)
                 return main { Conversation.hush(); Situation.listening(); Situation.heard("yes", spoken = true, trust = HearSure.Trust.SURE) } }
-            first = 100; check("chat: cut off before it had asked, with no screen in front of him, a spoken yes answers nothing", aloud(true).isEmpty(), said.toList())
+            first = 100; fresh(); val web = ChatAsk.add("Open https://example.com/bill") { "opened" }; g.next(listOf(text(100, "Shall I open it? [$web]"))); ask("Is there anything left to do?"); quiet(); SystemClock.sleep(300)
+            check("chat: the voice said \"a link\", not which, and no screen showed it: a yes answers nothing", main { Situation.heard("yes", trust = HearSure.Trust.TYPED) }.isEmpty(), said.toList()); ChatAsk.take(web)
+            check("chat: cut off before it had asked, with no screen in front of him, a spoken yes answers nothing", aloud(true).isEmpty(), said.toList())
             check("chat: heard to its end, a spoken yes answers it", aloud(false) == listOf(token), said.toList()); first = 1500
             // floating Atlas: the panel over other apps, the same view the app opens
             ins.uiAutomation.executeShellCommand("appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow").close(); until(5_000) { android.provider.Settings.canDrawOverlays(ctx) }

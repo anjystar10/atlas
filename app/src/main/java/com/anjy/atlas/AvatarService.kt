@@ -46,7 +46,7 @@ class AvatarService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val onChat: () -> Unit = { updatePill(); conversationMoved() }
     /** What a message asks is in front of him, in the panel or whole in the caption beside the Mind (which cuts a long one off). */
-    private val shows: (Conversation.Msg) -> Boolean = { m -> panel?.holds(m.text, m.asksFrom) ?: (caption?.isShown == true && captionBody?.let { it.text.toString() == Plain.spoken(m.text) && OnScreen.uncut(it) } == true) }
+    private val shows: (Conversation.Msg) -> Boolean = { m -> panel?.holds(m.text, m.asksFrom) ?: (caption?.isShown == true && captionBody?.let { Plain.saysAll(m.text) && it.text.toString() == Plain.spoken(m.text) && OnScreen.uncut(it) } == true) }
 
     // the spoken conversation in place
     private var talking = false
