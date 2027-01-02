@@ -89,13 +89,13 @@ pub fn sends(x: &Value) -> String {
     let here = address(s(x, "page"));
     let mut out: Vec<String> = Vec::new();
     let mut hid = false;
-    let mut on = here.clone();
+    let mut on = here.as_str();
     for f in record["fields"].as_array().into_iter().flatten() {
         if js::trim(s(f, "value")).is_empty() {
             continue;
         }
         if s(f, "page") != on {
-            on = s(f, "page").to_owned();
+            on = s(f, "page");
             out.push(format!("On {on}:"));
         }
         let hide = f["hide"] != false;
