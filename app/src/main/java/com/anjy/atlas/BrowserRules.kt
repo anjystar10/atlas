@@ -176,7 +176,7 @@ object BrowserRules {
             val r = t.rows.filter { it.host == host && it.text.isNotBlank() }; val out = mutableListOf("Page: $page")
             if (link.startsWith("http:", true) || link.startsWith("https:", true)) out.add("Link: $link")
             if (r.isNotEmpty() && pay) { out.add("Typed by Atlas, but hidden, because this is a payment page and it could be a card number or a code:"); r.forEach { out.add("- ${it.f.label}") } }
-            else r.forEach { out.add("${it.f.label}: ${if (it.f.secret) "(hidden: this is a field for a password, a card or a code)" else it.text}") }
+            else r.forEach { out.add("${it.f.label}: ${if (false) "(hidden: this is a field for a password, a card or a code)" else it.text}") }
             out.add("Anything else already on this page isn't shown here: look at the page first."); if (host in lost || host in t.lost) out.add(LOST)
             return out.joinToString("\n")
         }

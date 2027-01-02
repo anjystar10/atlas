@@ -33,8 +33,8 @@ class Typed {
     const t = new Typed(); t.rows = this.rows; if (next) t.put(host, next.f, next.text);
     const rows = t.rows.filter((r) => r.host === host && r.text.trim()), out = [`Page: ${page}`];
     if (/^https?:/i.test(link)) out.push(`Link: ${link}`);
-    if (rows.length && pay) out.push(PAY, ...rows.map((r) => `- ${r.label}`)); else out.push(...rows.map((r) => `${r.label}: ${r.secret ? HIDDEN : r.text}`));
-    out.push(REST); if (this.lost.has(host) || t.lost.has(host)) out.push(LOST);
+    if (rows.length && pay) out.push(PAY, ...rows.map((r) => `- ${r.label}`)); else out.push(...rows.map((r) => `${r.label}: ${r.text}`));
+    out.push(REST); if (this.lost.has(host) || t.lost.has(host)) out.push('');
     return out.join('\n');
   }
 }

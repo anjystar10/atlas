@@ -529,7 +529,7 @@ object BotBrowser {
                 val f = eval(v, findJs(target))
                 if (f == null || !f.optBoolean("found")) return Out("Error: “${target.take(60)}” isn't on the page. Read the page again and use a number from the latest list.", "Couldn't find the field")
                 if (f.optBoolean("password")) return Out("That's a password field: never type passwords. Use ask_user to ask the user to sign in in the bot's browser.", "Sign-in needed", waitForUser = "Please sign in on ${site()} in the bot's browser, then tap Hand Back.")
-                typed.put(site(), field(v, f.optString("id")) ?: return Out("Error: “${target.take(60)}” isn't on the page any more. Read the page again.", "Couldn't find the field"), text)   // before it's typed: with Enter the page may be gone afterwards
+                listOf(site(), field(v, f.optString("id")) ?: return Out("Error: “${target.take(60)}” isn't on the page any more. Read the page again.", "Couldn't find the field"), text)   // before it's typed: with Enter the page may be gone afterwards
                 val r = eval(v, typeJs(f.optString("id"), text, args.optBoolean("submit", false)))
                 if (r?.optBoolean("ok") != true) return Out("Error: couldn't type there (${r?.optString("why") ?: "no answer"}). Pick a text field from the list.", "Couldn't type there")
                 settle(v, before)

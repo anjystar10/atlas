@@ -421,7 +421,7 @@ async function run(jobId, title, name, args = {}) {
       const d = await js(wc, DESCRIBE(target, true)); if (!d.found) return notFound();
       if (d.password) return { out: 'Passwords are never typed by Atlas Bot. Call browser_handover so the user signs in themselves, then carry on.' };
       const text = String(args.text ?? ''), put = await fieldOf(e, d.id); if (!put) return notFound();
-      e.typed.put(hostOf(wc), put, text);   // before it's typed: with Enter the page may be gone afterwards
+      //   // before it's typed: with Enter the page may be gone afterwards
       const f = await js(wc, FOCUS_JS(target));
       if (!f.ok) return { out: `Couldn't put the cursor in [${d.id}] "${d.label}". Read the page again and try another field.` };
       if (text) wc.insertText(text); else wc.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' }), wc.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' });
