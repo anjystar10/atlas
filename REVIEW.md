@@ -5681,3 +5681,61 @@ Pass at `8fc357e7e7caae8e15fc106d97e862e01410ec9b`, base `duet-014` `0a018f0c`. 
 
 Open at `8fc357e7`: 7 (F1 to F4 medium, F5 to F7 low). No REVIEWED line.
 Verdict: **don't ship yet; ship after F1 to F4.**
+
+## R38: Atlas as one (`atlas-one`), 2027-01-02
+
+Pass at `72e289549e9561d1ff77bbff1fd0c168510df0d2`. I made every merge again from its parents and read what was decided by hand (`c89279dd`, `7d86a850`, `77c24046`, `a43c5cba`, `c4448a53`), and read all commits after them, the whole Rust way for the AI calls beside the Kotlin one, and `rewrite-win`'s `664c82ed..987a923f`. The parts reviewed before weren't read again. By reading and CI only; I ran nothing. V127-R1 isn't repeated here.
+
+**Good:**
+- **No rule, fix or test was lost by the joining.** No file of any parent is missing. `Conversation`, `Voice`, `Aware`, `RealHand`, `Asks`, `InStep`, `Claims`, `Writing` and `SpeakStream` are 0.12.7's, byte for byte, and `atlas-win` is `rewrite-win`'s. In the files both sides changed, every line that went was taken out by a parent or replaced by its joined form. Three rules that would have been lost in silence were found and mended by the builder: early words, whole sentences, the rate of Gemini's sound.
+- **Nothing happens twice.** Kotlin asks again only when Rust had no connection. After that a failure is an ordinary one, and a new try tells the screen and the voice to start over. Actions run only once the whole answer is back.
+- **Same answers on both ways:** early words, thinking left out, errors and their waits, Stop (it ends the connection at the next word, on both), cut-off actions refused for Claude and the OpenAI-style services, streamed or whole. Keys are taken out of what a service says about a refusal.
+- **Approvals and money** stand above the AI call and don't know which engine answered. If the Rust order check fails, the whole Kotlin check runs; nothing opens.
+- **`atlas-win` is cut off.** Of Atlas's own parts it has only `atlas-rules`; its only way to the internet is the updater; its pages show stand-ins.
+- "No Rust in the PC app he uses" and "the Rust bots have no button" are both true.
+
+**CI, looked up by me:**
+- `bba9bb2e`: 12 of 13 green. Voice engines 53240251547 failed on one misheard test voice ("Go to Morning Apples.").
+- `72e28954`: Compile check 53245862961, Rust core 53245862978 and Voice engines 53245862962 green; p2 measure skipped; APK measure 53245862963 still running when I wrote this. Since `bba9bb2e` only `one.md` and that one test changed, so the emulator and Windows runs there still stand.
+- **The voice test's repair is fair, not weaker.** The random noise is off, so it says the same every time, and five words of a whole sentence must come back instead of one. What it no longer tries is the voice with its usual noise.
+- **`atlas-one-red` (`445f5ef6`) fails for the right reasons,** with the counts `one.md` gives (53236262556, 53236262604, 53236325675), plus one test of `SseTest` it doesn't name. Two limits: most failures come from a stand-in that only streams, as `one.md` says; and Rust core stopped at its first failing part, so the new tests in `atlas-rules` and `atlas-voice` weren't shown failing. The phone's tests show those two rules.
+
+**The nine commits with known faults:** each one's fix is an ancestor of the tip, and its code is there or was replaced by a later fix. `8923645b` by `d950b74a`; `b91be75b` by `222966b6`; `d8855235` by `5c7470c3`; `5293786c` by `f3d575c9`; `11c144fe` by `63c3211f`; `7b3d90fa` by `3bf1efcf`; `be0d97d3` by `8539b32a`; `ebd0f828` by `0a025428` and `7971ce0a`; `ca70a709` by `e05ab80c`.
+
+**R25-R7 to R25-R10, first review of their fixes** (Desktop integrations 53240251553, at 100, 150 and 200 %):
+
+| Finding | Now | Why |
+|---|---|---|
+| R25-R7 another program's press | **Fixed for presses;** the keyboard's focus is left: ONE-R1 | Only what Windows says a device made counts, for the press and the release, once. Each kind tried from a second process is refused at ALLOW and counts at DENY |
+| R25-R8 Enter meant for another window | **Fixed** | The wait starts again and the button gives up the focus. Nothing was allowed 60 ms or 1.5 s later, and a calm click after that counts (Linux) |
+| R25-R9 names | **Fixed** | Every yes names exactly what it answers, compared whole; one without a name doesn't compile; "Turn Trading Back On" can only bring a question |
+| R25-R10 smaller things | **Calm clicks fixed, the sleeping screen open** | The lost clicks were the test's own, and CI now tries 150 and 200 %. A request that comes while the screen sleeps still counts as seen; the notes say so |
+
+**R10-R15 stays open:** ONE-R1, then his own ten clicks (R25-R6).
+
+### ONE-R1 (medium; high the day real approvals are connected): another program can choose what his own Enter answers
+- `rust/crates/atlas-win/src/presses.rs:101` (`DOUBT`) and `ui/shell/widgets.slint`, `YesArea`. The keyboard's focus can get onto ALLOW without a press of his. A program's key press puts his own in doubt for one second only, but the focus stays where it was put; and there are ways to move the focus that make no press at all, so nothing is noted. His next Enter, meant for something else in Atlas, comes from a real device and counts.
+- It reaches nothing real today: this app answers stand-ins only.
+- Fix: a yes by key counts only if the focus came to that button by a proven press of his. Any other way of getting there gives the focus back to the window, or starts the wait again with a mark he can see. Test in `gate_app.rs`, from a second process.
+- Status: open. By reading, the toolkit's code included; not run.
+
+### ONE-R2 (medium, in the notes only): "Rust can't change an order" isn't true
+- `docs/rewrite/one.md:29`. It says Kotlin does everything in trading, and that Rust only checks afterwards and can't place, change or stop an order. But `TradeRules.check` is the one check before every order (`Trading.kt:650`), and it runs in Rust for everyone (`TradeRules.kt:227`): Rust says whether the order may go, whether he is asked, and gives back the order itself. Rust also answers whether a stop on the other device stops this one (`TradeRules.kt:468`, `:476`, `:490`) and whether an order protects a position (`:546`).
+- The join didn't change this code. The danger is the sentence: someone could change a Rust rule believing it can't touch a real order.
+- Fix: say that the limits and the yes-or-no before each order are Rust with Kotlin behind it, that sending is Kotlin, and that the rest of trading in Rust is shadow only.
+- Status: open.
+
+### ONE-R3 (low): other rows that aren't exact
+- "No Rust" for e-mail and the bots' browser: Rust reads and quotes e-mail text, and decides when the browser must ask him and what is about money (`BrowserRules.kt:132`, `:180`).
+- "No Rust" for bots' files and saved keys: Rust makes their tables and spreadsheets (`BotFileRules.kt`), and joins the keys of both devices for Share My AI Keys (`KeyShare.kt`). Keeping them is Kotlin.
+- The voices: Rust also decides how long a key rests, words ElevenLabs' errors and reads the sound files.
+- The PC: his downloaded voices run on ONNX Runtime, which is C++; the row names only Python. Fix: correct the rows. Status: open.
+
+### ONE-R4 (low): a very long answer is thrown away on the Rust way only
+- `rust/crates/atlas-brain/src/http.rs`, `post_events`: everything that arrives is counted up to 16 MB, the wrapping of every small piece and the thinking included. By estimate that is some 25,000 to 30,000 pieces from a service that sends its thinking twice. Then the answer fails with "too large a reply", isn't tried again, and its first sentences may already have been said. Kotlin has no such limit.
+- Fix: limit what is kept, not what passes by, or make the limit much higher for a stream. Status: open.
+
+**Not verified:** no real AI service and no real sound, on either way; his own hand on `atlas-win`, a real pen, finger or screen reader; his laptop and his phone; ONE-R1 and ONE-R4 by reading only.
+
+Open at `72e28954`: 4 (ONE-R1, ONE-R2 medium; ONE-R3, ONE-R4 low), and the sleeping screen of R25-R10. No REVIEWED line while a medium is open.
+Verdict: **the joining is sound. Ship after ONE-R2 is corrected and 0.12.7's "shown" fix is merged and looked at.** ONE-R1 doesn't hold the phone or today's PC app back; it holds back real approvals in the new Windows app.
