@@ -1,0 +1,44 @@
+# The copy Atlas keeps, and whether he is told (branch `atlas-one-kept`)
+
+`RustPartsTest.whatAnImportWouldDropIsKept` failed once on CI (commit `49c26cdc`, run 53278964971): no message where "Put Back What Was
+Kept" should be. It was a real fault, not only the test's.
+
+## What happened
+
+1. `atlas-state.json` is damaged and the database can't be opened. The phone keeps the damaged file as `unopened/atlas-state.json.<time 1>`.
+   Sync then brings a record, so that message is put away: `state-notes.json` notes "told: time 1".
+2. At the next start the database opens again. The newer file lacks things, so the store first keeps its own copy,
+   `atlas-state.store-<time 2>.json`, and takes the file in.
+3. He is told about a copy only if its time is **later** than the one he was told about. Both times came from the clock. With time 2 the
+   same as time 1, or earlier, there was no message.
+
+The test had already checked that the copy was there, so the copy was kept and only the message was missing.
+
+## On his phone
+
+Nothing was lost in that case, and the button in Me still worked, but he wasn't told. It needs a clock that goes back between the two
+copies. Reading the code for it showed three more faults with the same cause:
+
+| Fault | Now |
+|---|---|
+| A copy made while the clock was far behind looked older than a week once the clock was right, so no message | The message stays until he taps it away, puts the copy back, or the records come back |
+| After a restore, Put Back could offer an older copy from when the clock was ahead, not what the restore replaced | The newest copy is always the newest by name |
+| The store wrote over a copy that had the same time in its name | It never uses a name that is taken |
+
+## The rule
+
+`rust/crates/atlas-rules/src/kept.rs`: a new copy's time is the clock's, or one more than the newest copy's, whichever is later. The store
+(`kept_name` in `atlas-core/src/store.rs`) and the phone (`Store.keptTime`, rule `kept.time`) both ask it. One line of Kotlin stands in
+while Rust can't answer.
+
+## The PC
+
+Today's PC app doesn't have this fault: it shows its message at the moment it keeps a copy, without comparing times, and it
+doesn't write over a copy (`asideCopies` in `desktop/sealedfile.js`, `setAside` in `settingsfile.js`). It has no database copy and no Put Back yet.
+When it gets the store, it gets the rule with it.
+
+## Not done / Next
+
+- Nobody has seen the message or the button on a real phone.
+- `keep_aside` in `atlas-agents/src/host.rs` (damaged bots' files) names its copy by the clock alone. Two different damaged files in the same
+  millisecond would share a name. Nothing compares those times.

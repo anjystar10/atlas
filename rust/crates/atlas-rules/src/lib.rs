@@ -26,6 +26,7 @@
 //! | [`link`] | `linkcore.js` / `LinkCore.kt` | `tools/link-fixtures.json` (`inputs`) |
 //! | [`updates`] | `updates.js` / `core/Updates.kt` | `tools/updates-fixtures.json` |
 //! | [`around`] | `around.js` / `core/Around.kt`, `aware.js` / `Situation` | `tools/around-fixtures.json` |
+//! | [`kept`] | (new, in Rust only) the time in the name of a copy kept before something is replaced | its own tests |
 //! | [`mail`] | `mailtext.js` / `MailText.kt` | `tools/mail-fixtures.json` |
 //! | [`templates`] | `bottemplates.js` / `BotTemplates.kt` (instantiate, match, validation) | the phone's asset |
 //! | [`browser`] | `BrowserRules.kt` (the phone's; the PC's browser asks on the same money signals) | `BrowserRulesTest.kt` |
@@ -63,6 +64,7 @@ pub mod consent;
 pub mod dispatch;
 pub mod home;
 mod js;
+pub mod kept;
 pub mod link;
 pub mod mail;
 pub mod mind;

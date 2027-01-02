@@ -39,6 +39,7 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 |---|---|---|
 | JSON | everywhere; stores, sync records, fixtures | `tools/*-fixtures.json` |
 | Atomic writes (no half-saved files) | `📱 Store.kt` (AtomicFile), `SecretStore.kt` (one `commit()` replaces a value), `💻 renderer/store.js`, `secrets.js` | write to a temp file, then rename; a write either fully happens or not at all, so a crash can't leave an older copy that wins later |
+| A clock doesn't give an order | `🦀 kept.rs`, `📱 Store.kt` (`keptTime`), `🦀 atlas-core/src/store.rs` (`kept_name`) | a clock can be set back, and two things can happen in one millisecond; so a new copy's time is the clock's or one more than the newest copy's, whichever is later |
 | SQLite (coming in phase 2) | `docs/rewrite/ARCHITECTURE.md` storage section | why a database beats rewriting one JSON file per edit |
 | Time zones, DST, Unix time | `🦀 when.rs`, `schedule.rs`; `📱 core/When.kt`; `💻 renderer/when.js` | Africa/Lagos has no DST; tests also run New York, London, Lord Howe to catch DST bugs |
 
