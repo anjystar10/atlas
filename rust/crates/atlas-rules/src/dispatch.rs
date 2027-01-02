@@ -791,6 +791,8 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
                 .unwrap_or_default()
         )),
         "sync.untouched" => json!(sync::untouched_profile(&x["p"])),
+        "sync.sameRecords" => json!(sync::same_records(int(x, "place"), int(x, "records"))),
+        "sync.nextMark" => json!(sync::next_mark(int(x, "place"), int(x, "records"), int(x, "now"))),
         "sync.presenceDue" => {
             json!(sync::presence_due(x["last"].as_f64().unwrap_or(0.0), x["now"].as_f64().unwrap_or(0.0)))
         }

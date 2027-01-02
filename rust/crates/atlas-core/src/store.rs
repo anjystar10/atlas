@@ -443,8 +443,11 @@ impl Store {
                     if imported
                         && (meta_get(&conn, "mirror_dirty")?.as_deref() == Some("1") || would_drop(&conn, &doc)?)
                     {
-                        let aside = kept_name(path, "store", now);
-                        write_atomic(&aside, export_doc(&conn)?.to_string().as_bytes())?;
+                        // (the newest copy may hold just this: the import after it failed last time)
+                        let held = export_doc(&conn)?.to_string();
+                        if newest_store_copy(path).is_none_or(|b| b != held.as_bytes()) {
+                            write_atomic(&kept_name(path, "store", now), held.as_bytes())?;
+                        }
                         tracing::warn!(target: "atlas::store", "someone else wrote the state file, and the store had things it lacks: the store's copy was kept aside");
                     }
                     import(&mut conn, &doc, &hash, path, now)?;
@@ -565,6 +568,7 @@ impl Store {
         meta_set(&tx, "mirror_next", "")?;
         meta_set(&tx, "mirror_earlier", &earlier)?;
         meta_set(&tx, "mirror_dirty", "0")?;
+        meta_set(&tx, "unreadable_hash", "")?; // a good file is there again: the same damage after this is a new one
         tx.commit().map_err(|e| bug("commit the mirror", e))?;
         Ok(Mirror::Written(bytes.len()))
     }
@@ -1078,6 +1082,7 @@ fn import(conn: &mut Connection, doc: &Value, file_hash: &str, path: &Path, now:
     meta_set(&tx, "mirror_next", "")?;
     meta_set(&tx, "mirror_earlier", "")?;
     meta_set(&tx, "mirror_dirty", "0")?;
+    meta_set(&tx, "unreadable_hash", "")?;
     tx.commit().map_err(|e| bug("commit import", e))
 }
 
@@ -1156,8 +1161,15 @@ fn kept_name(path: &Path, what: &str, now: i64) -> PathBuf {
 /// Copies a damaged file aside (`atlas-state.unreadable-<ms>.json`); never moves it. No copy, no write: when it can't
 /// be copied, the caller stops, and the file stays as it is (the rule of the phone's `SettingsFile`, R13).
 fn copy_aside(path: &Path, now: i64) -> Result<(), Failure> {
-    let dest = kept_name(path, "unreadable", now);
-    std::fs::copy(path, &dest).map(|_| ()).map_err(|e| bug("couldn't copy the damaged legacy file aside", e))
+    let bytes = std::fs::read(path).map_err(|e| bug("couldn't read the damaged legacy file", e))?;
+    write_atomic(&kept_name(path, "unreadable", now), &bytes).map(|_| ())
+}
+
+/// What the newest copy of the store beside `path` holds, if there is one that can be read.
+fn newest_store_copy(path: &Path) -> Option<Vec<u8>> {
+    let names = std::fs::read_dir(path.parent()?).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    let newest = names.filter(|n| n.starts_with("atlas-state.store-")).max_by_key(|n| atlas_rules::kept::time_of(n))?;
+    std::fs::read(path.with_file_name(newest)).ok()
 }
 
 /// Writes through a temporary file, fsync, rename: a crash leaves the old file or the new one, never half of one.
@@ -1166,9 +1178,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<bool, Failure> {
     use std::io::Write as _;
     let tmp = path.with_extension("json.tmp");
     let mut f = std::fs::File::create(&tmp).map_err(|e| bug("mirror temp file", e))?;
-    f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| bug("mirror write", e))?;
+    let written = f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| bug("mirror write", e));
     drop(f);
-    std::fs::rename(&tmp, path).map_err(|e| bug("mirror rename", e))?;
+    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, path).map_err(|e| bug("mirror rename", e))) {
+        let _ = std::fs::remove_file(&tmp); // a part of a file on a full disk only makes it fuller
+        return Err(e);
+    }
     path.parent().map_or(Ok(false), crate::disk::sync_folder).map_err(|e| bug("mirror folder sync", e))
 }
 
@@ -1396,6 +1411,41 @@ mod tests {
         }
         let held: Vec<String> = kept("atlas-state.unreadable-").into_iter().map(|(_, t)| t).collect();
         assert_eq!(held, ["{\"tasks\": [1", "{\"tasks\": [2"]);
+    }
+
+    /// KEPT-R4, KEPT-R5: an import that keeps failing makes one copy, not one at every start; and the same damage a second
+    /// time, with a good file in between, is kept again.
+    #[test]
+    fn one_copy_for_each_time_something_happened() {
+        let dir = tmp("again");
+        let file = dir.join("atlas-state.json");
+        let count = |what: &str| {
+            let all = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+            all.filter(|n| n.starts_with(what)).count()
+        };
+        std::fs::write(&file, with_tasks(3).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        let other = Connection::open(dir.join("atlas.db")).unwrap();
+        other
+            .execute_batch(
+                "CREATE TRIGGER full_u BEFORE UPDATE ON meta WHEN NEW.key = 'imported_at' BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+                 CREATE TRIGGER full_i BEFORE INSERT ON meta WHEN NEW.key = 'imported_at' BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+            .unwrap();
+        std::fs::write(&file, with_tasks(1).to_string()).unwrap();
+        for now in [7, 8, 9] {
+            assert!(s.attach_legacy(&file, now).is_err());
+        }
+        assert_eq!(count("atlas-state.store-"), 1);
+        other.execute_batch("DROP TRIGGER full_u; DROP TRIGGER full_i;").unwrap();
+        assert_eq!(s.attach_legacy(&file, 10).unwrap().action, Attach::Reimported);
+        assert_eq!(count("atlas-state.store-"), 1);
+        for now in [11, 12] {
+            std::fs::write(&file, b"").unwrap();
+            assert_eq!(s.attach_legacy(&file, now).unwrap().action, Attach::KeptStoreFileUnreadable);
+        }
+        assert_eq!(count("atlas-state.unreadable-"), 2);
     }
 
     /// A full Log drops its oldest entries by itself: that is no loss, and he isn't told of one.

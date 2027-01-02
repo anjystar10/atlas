@@ -295,6 +295,26 @@ pub fn fresh_start(last_device: Option<&str>, me: &str) -> bool {
     last_device.is_some_and(|d| !d.is_empty() && d != me)
 }
 
+// ---------------------------------------------------------------- where the records come from
+
+/// May sync's place be used with the records that are here now?
+///
+/// The place says "this device has these", so what is missing reads as deleted by him, on every device. That is only true while
+/// the records are the ones the place was saved for, or later ones. They can come from somewhere else: an older database that
+/// opens again, a backup, a file that was put back. So both carry a mark: the records get a higher one, on the disk, before the
+/// place that describes them is saved with the same. Records with a lower mark than the place are older than it: sync starts over,
+/// and nothing that is missing counts as deleted (KEPT-R1).
+///
+/// 0 is no mark. Neither has one: both are from an Atlas before the marks. Only one has: they aren't from the same hand.
+pub fn same_records(place: i64, records: i64) -> bool {
+    records >= place && (place > 0 || records <= 0)
+}
+
+/// The next mark: higher than both, and higher than any given before (by the clock), also by records or a place that are gone.
+pub fn next_mark(place: i64, records: i64, now: i64) -> i64 {
+    now.max(place.saturating_add(1)).max(records.saturating_add(1))
+}
+
 // ---------------------------------------------------------------- the record fingerprint
 
 /// The same fingerprint text whatever order a record's fields are in (`canonical`): keys sorted as JavaScript sorts

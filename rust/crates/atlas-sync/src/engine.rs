@@ -96,7 +96,8 @@ pub trait Host {
     /// [`Host::records`], but they aren't lost either. Asked at most once per sync.
     fn older(&self) -> Result<HashSet<String>, String>;
     /// Sync's place as last saved (`sync-state.json`'s text), or an empty string when there is none or it was reset. With
-    /// no place, nothing missing here reads as deleted.
+    /// no place, nothing missing here reads as deleted. Also empty when the records here now aren't the ones it was saved for
+    /// (`rules::same_records`: an older database, a backup): the host marks both, since only it knows where they come from.
     fn place(&self) -> String;
     /// Saves sync's place, which says which records this device has. **First** everything [`Host::records`] gave and
     /// [`Host::apply`] took in must be on the disk, everywhere this device could start from next time (the phone's store

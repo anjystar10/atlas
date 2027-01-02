@@ -197,6 +197,17 @@ object SyncPlan {
         return out
     }
 
+    // ------------------------------------------------------------------ where the records come from
+
+    /** May sync's place, with the mark [place], be used with records that carry the mark [records]? If not they are older than it, or from somewhere else, and nothing missing may read as deleted (sync.rs, KEPT-R1). */
+    fun sameRecords(place: Long, records: Long): Boolean =
+        RustCore.rule("sync.sameRecords", RustCore.args("place" to place, "records" to records), { RustCore.bool(it) }) { sameRecordsKt(place, records) }
+    internal fun sameRecordsKt(place: Long, records: Long) = records >= place && (place > 0 || records <= 0)
+    /** The mark the records get before the place that describes them is saved with the same one. */
+    fun nextMark(place: Long, records: Long, now: Long): Long =
+        RustCore.rule("sync.nextMark", RustCore.args("place" to place, "records" to records, "now" to now), { (RustCore.value(it) as Number).toLong() }) { nextMarkKt(place, records, now) }
+    internal fun nextMarkKt(place: Long, records: Long, now: Long) = maxOf(now, place + 1, records + 1)
+
     // ------------------------------------------------------------------ the devices
 
     /** The sync rules this version follows; a device on a lower number is told to update. */

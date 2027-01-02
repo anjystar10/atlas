@@ -61,6 +61,8 @@ class AtlasState(val deviceId: String = UUID.randomUUID().toString()) {
     val log = mutableListOf<LogEntry>()
     val memories = mutableListOf<Memory>()
     var settings = Settings()
+    /** Sync's mark ([com.anjy.atlas.SyncPlan.sameRecords]): which of sync's places these records are at least as new as. 0: none yet. */
+    var mark = 0L
 }
 
 data class Event(val type: String, val task: Task, val late: Boolean, val quiet: Boolean)

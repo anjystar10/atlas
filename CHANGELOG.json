@@ -14,7 +14,8 @@
       "**The new engine now checks trading, but only by comparing.** After each trading action on your phone, it works out what it would have done and counts any difference, which you can see in Me → About. It can't place, change or stop an order.",
       "**Restoring a backup on your phone keeps a copy first** of the reminders, memories and Log you have now. If something is missing afterwards, Me → Put Back What Was Kept adds it again. It asks first, because it can also bring back things you deleted.",
       "If your phone can't open the database and the old file is missing too, Atlas says so and changes nothing, instead of starting empty.",
-      "Fixed: Atlas on your phone could crash when a second finger touched the screen while you swiped between pages."
+      "Fixed: Atlas on your phone could crash when a second finger touched the screen while you swiped between pages.",
+      "Fixed: if your phone's file of conversations with your bots was damaged or couldn't be read, those conversations were lost on your phone and then on your PC too. Now the file is kept, and they come back from your PC."
     ],
     "abilities": [
       "On the phone, the user's reminders, memories, Log and settings are kept in a database, and the old file is kept up to date as a safety copy. Chats and bots are still in files of their own.",

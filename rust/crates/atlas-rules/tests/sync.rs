@@ -157,3 +157,18 @@ fn deep_or_lenient_json_text_is_not_json() {
         assert!(s::canonical_text(t).is_some(), "{t:?} is JSON");
     }
 }
+
+/// KEPT-R1: sync's place is only used with the records it was saved for, or later ones.
+#[test]
+fn a_place_is_never_used_with_older_records() {
+    use atlas_rules::sync::{next_mark, same_records};
+    assert!(same_records(0, 0), "both from before the marks");
+    assert!(same_records(5, 5) && same_records(5, 9));
+    assert!(!same_records(5, 4), "an older database, or a backup");
+    assert!(!same_records(5, 0) && !same_records(0, 5), "only one has a mark");
+    for (place, records, now) in [(0, 0, 7), (9, 3, 7), (3, 9, 7), (9, 9, 9), (i64::MAX, 0, 1)] {
+        let next = next_mark(place, records, now);
+        assert!(next >= now && (next > place || place == i64::MAX) && next > records);
+        assert!(same_records(next, next) && (place == 0 || same_records(place, next)));
+    }
+}

@@ -122,8 +122,17 @@ object Sync {
     /** Where the last sync got to; empty (nothing here then reads as deleted) when there's none, or when it should have been reset. */
     internal fun place(ctx: Context): JSONObject {
         if (owed || !gone(owedFile(ctx))) { resetPlace(ctx); return JSONObject() }
-        return try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { JSONObject() }
+        // records that are older than this place, or from somewhere else (a database that opens again, a file that was put back): what
+        // they lack wasn't deleted, so sync starts over (KEPT-R1). Not known just now: nothing may read as deleted either.
+        val here = try { Store.mark(ctx) } catch (e: Exception) { Log.w(TAG, "the records can't be read just now"); return JSONObject() }
+        val place = try { JSONObject(stateFile(ctx).readText()) } catch (_: Exception) { return JSONObject() }   // (after that: a load that finds damage takes the place away)
+        if (SyncPlan.sameRecords(place.optLong("mark"), here)) return place
+        Log.w(TAG, "the records here are older than sync's place: starting over")
+        synchronized(placeLock) { resetPlace(ctx) }
+        return JSONObject()
     }
+    /** The mark of the place that is saved now; 0: none. */
+    private fun placeMark(ctx: Context): Long = try { JSONObject(stateFile(ctx).readText()).optLong("mark") } catch (_: Exception) { 0L }
 
     fun unlink(ctx: Context) {
         Secrets.put(ctx, "sync_code", ""); resetPlace(ctx); lastResult = null; SyncJob.cancel(ctx)
@@ -322,9 +331,12 @@ object Sync {
      */
     internal fun saveAll(ctx: Context, began: Int, text: () -> String) {
         onDisk { saveData(ctx) }
-        try { Store.settle(ctx) } catch (e: Store.Unread) { throw e } catch (e: Exception) { throw IllegalStateException(NOT_SAVED, e) }
-        onDisk { savePlace(ctx, began, text) }
+        val mark = try { Store.settle(ctx, placeMark(ctx)) } catch (e: Store.Unread) { throw e } catch (e: Exception) { throw IllegalStateException(NOT_SAVED, e) }
+        if (mark == null) { forgetProgress(ctx); return }   // other records since this sync began: its place would read what they lack as deleted
+        onDisk { savePlace(ctx, began) { marked(text(), mark) } }
     }
+    /** [place] (a JSON object's text, from either engine) with the mark its records carry. */
+    private fun marked(place: String, mark: Long): String = place.trimEnd().dropLast(1).trimEnd().let { if (it.endsWith("{")) it else "$it," } + "\"mark\":$mark}"
     /** The chat, and every kind that keeps a file of its own, is on the disk when this returns; it throws when it isn't. */
     internal fun saveData(ctx: Context) { Conversation.saved(ctx); kinds.values.forEach { it.saved?.invoke(ctx) } }
     /** Every chat message and Log entry here ("kind:id"), the ones too old for the synced part included. */

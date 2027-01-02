@@ -5,6 +5,13 @@ Newest first. Each entry is short on purpose; the linked files have the detail.
 
 ---
 
+### 2027-01-02 · Records carry a mark, so sync never takes older ones for the newest (KEPT-R1)
+- **Decision:** before sync notes which records the phone has, the records get a higher number on the disk, and the note gets the same. When the
+  records here have a lower number than the note, sync starts over and deletes nothing. **Why:** every way the records could change under sync
+  had to remember to reset it, and one didn't: an older database that opened again had what was newer deleted on the PC too. **Alternatives:** one more
+  reset at that place, which leaves the next forgotten one; or only deleting what he was seen to delete, a change to the rules on both devices.
+  **Cost:** one number in the file, and after going back to an older Atlas and forward again, one sync that takes everything in again. Detail: `docs/rewrite/kept.md`.
+
 ### 2027-01-02 · A kept copy is always the newest by name, and news until he has read it
 - **Decision:** before Atlas replaces reminders and memories it keeps a copy with a time in its name. That time is now the clock's, or one
   more than the newest copy's, whichever is later. And the message about a copy no longer ends by itself after a week. **Why:** "was he told?"

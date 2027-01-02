@@ -93,6 +93,7 @@ Legend for where: 📱 phone (Kotlin, `app/src/main/java/com/anjy/atlas/`) · �
 |---|---|---|
 | Sync & conflict resolution | `🦀 sync.rs`, `📱 SyncPlan.kt`, `💻 renderer/sync.js` | last-writer-wins, tombstones (deleted items stay deleted), clock skew |
 | Idempotency & dedupe | `🦀 triggers.rs` (claim keys) | why a price trigger fires on one device, not both |
+| Is this still the same data? | `🦀 sync.rs` (`same_records`, `next_mark`), `📱 Store.kt` (`mark`), `Sync.kt` (`place`) | sync remembers what a device has, so what's missing reads as deleted. That only holds for the records it was written for. Both carry a number, and records with a lower one (an older database, a backup) make sync start over |
 | Message relay | `📱 Link.kt`, `💻 renderer/linkwire.js` | Device Link: your phone asks your PC to do things through a cloud relay |
 
 ## 8. Testing & quality

@@ -44,11 +44,14 @@ class SettingsFile(private val disk: SealedFile.Disk, val name: String, private 
         if (!same) throw java.io.IOException("the new file isn't there")
     }
 
-    /** Copies the file as it is now, byte for byte, out of the way (once, however often it's asked). Returns the copy's name; throws when it can't. */
-    fun keepAside(): String {
+    /**
+     * Copies the file as it is now, byte for byte, out of the way (once, however often it's asked). Returns the copy's name; throws
+     * when it can't. [same] false: a good file was there since the last copy, so this damage is a new one, and so is its copy.
+     */
+    fun keepAside(same: Boolean = true): String {
         val raw = disk.read(name) ?: ByteArray(0)
         val kept = aside()
-        kept.firstOrNull { n -> try { disk.read("${SealedFile.PARKED_DIR}/$n")?.contentEquals(raw) == true } catch (_: Exception) { false } }?.let { return it }
+        if (same) kept.firstOrNull { n -> try { disk.read("${SealedFile.PARKED_DIR}/$n")?.contentEquals(raw) == true } catch (_: Exception) { false } }?.let { return it }
         var t = now(); while ("$name.$t" in kept) t++
         disk.write("${SealedFile.PARKED_DIR}/$name.$t", raw)
         return "$name.$t"
