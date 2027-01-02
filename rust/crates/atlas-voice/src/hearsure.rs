@@ -9,35 +9,7 @@ use crate::speech::{Transcript, iso_name};
 use crate::text::{is_word_char, strip_ascii_ci_prefix};
 use serde_json::Value;
 
-/// How sure it is that the words are his, from the most trusted to the least (`HearSure.Trust`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Trust {
-    /// He typed it or tapped a button.
-    Typed,
-    /// The speech engine scored its own words, and every part scored well.
-    Sure,
-    /// The engine gives no score, so nobody knows: only a short, plain yes counts.
-    None,
-    /// Some part scored badly, two engines disagreed, or it's an old recording written down late.
-    Unsure,
-}
-
-impl Trust {
-    /// Its name, as the fixtures and both apps write it.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Trust::Typed => "typed",
-            Trust::Sure => "sure",
-            Trust::None => "none",
-            Trust::Unsure => "unsure",
-        }
-    }
-
-    /// The one with this name. A name nobody knows is the least trusted.
-    pub fn named(name: &str) -> Self {
-        [Trust::Typed, Trust::Sure, Trust::None].into_iter().find(|t| t.as_str() == name).unwrap_or(Trust::Unsure)
-    }
-}
+pub use atlas_rules::yes::Trust; // what a yes is judged by, so it's kept with that
 
 /// Whisper's and OpenAI's scores are log-probabilities: -0.7 is about an even chance that the words are right.
 pub const LOW: f64 = -0.7;

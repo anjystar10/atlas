@@ -22,6 +22,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | Device Link: messages between phone and PC | **Rust** carries them | same switch. What a message does, and approvals, are Kotlin |
 | Calls to the AI services (Gemini, OpenAI-style, Claude) for the chat and bots | **Kotlin**, unless he turns on "New Engine for Thinking" | its own switch in Me, About, **off** by default. With it on: Rust, words as they're written |
 | Choosing a key, waiting, moving to the next service | Kotlin | with that switch on, Rust answers the small questions inside it (how long to wait, whose fault it was) |
+| Whose yes it is, what it can answer, what counts as seen or heard (`YesRules`) | **Rust, and nothing behind it** | without Rust the answer is no |
 | Tools Atlas uses, its instructions, deciding what may be said early (`InStep`, `Claims`, `Asks`) | Kotlin | no Rust |
 | The model on the phone itself (offline) | C++ (llama.cpp) | never meant to be Rust |
 | Web search, pictures, connections (MCP) | Kotlin | no Rust |
@@ -73,7 +74,7 @@ Every step keeps the old copy behind Rust, and for anything about consent a miss
 
 | # | Logic, and where it is now | What it takes |
 |---|---|---|
-| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes (`Conversation.kt`, `Aware.kt`, `RealHand.kt`; `aware.js`, `realhand.js`, `brain.js`) | New rules in `atlas-rules`, one set of shared cases from 0.12.7's tests. Reading the hand and the screen stays with each app. With the final 0.12.7 |
+| 1 | **Whose yes it is:** his hand on joined waiting messages, what counts as shown or heard, when something newer ends a yes | **Done on the phone** (`yes.rs`, `tools/yes-fixtures.json`). The PC asks the same source as soon as its Rust part is joined here (`aware.js`, `onscreen.js`, `approvalid.js`). Reading the hand and the screen stays with each app |
 | 2 | **Atlas's own settings** (R39, `settings.rs` has the rules) | The PC asks it through `desktop/rules.js`; the JavaScript copy no longer decides |
 | 3 | **What may be said early, and when** (`InStep`, `Claims`, `Asks`, the speaking queue; `instep.js`, `asks.js`, `speech.js`) | Rules to `atlas-voice`, and that crate into the PC's part: it isn't there yet. Playing sound stays with each app |
 | 4 | **When he has finished talking** (`Voice.kt`, `VoiceNumbers.kt`; `voice.js`) | Rust has a copy from 0.12.6: bring it up to date, compare both on recordings, then switch |
@@ -106,10 +107,12 @@ The old code stays behind everything as the fallback. If Rust can't connect, not
 did send and then failed, nobody asks again by itself in secret: it's an ordinary failure with the ordinary retry.
 
 **What a yes needs is untouched.** 0.12.7's rules (no mark means not his hand; joined waiting messages are his only if every part was; nothing newer
-below the request, and all of it shown) live in `Conversation.kt`, `Aware.kt` and `RealHand.kt`, which are 0.12.7's files unchanged. They stand above
+below the request, and all of it shown) come from `Conversation.kt`, `Aware.kt` and `RealHand.kt`, which gather the facts. They stand above
 the AI call, so they can't tell which engine answered, and the emulator checks them both ways.
-**Still open on the PC (review of 0.12.7, medium):** a yes counts although the HUD's closed terminal shows only a cut line of the request. It is being fixed on
-`v127-release`; until that commit is merged here, "all of it shown" is not settled for the PC.
+**Since 0.12.7's final commit (`c0e1d3ff`) the PC has the same rule:** a request counts as shown only when all of it was in view in Atlas's own focused window, or was said to its end.
+**And the rules are one source now:** `rust/crates/atlas-rules/src/yes.rs` decides whose yes it is, what it can answer, what counts as seen or heard, and how joined messages count. The phone asks it
+(`YesRules.kt`) and has no copy of its own: **without Rust nothing is a yes**, and he can still tap Allow. The PC keeps its JavaScript until its Rust part is joined here.
+A request is written into the chat whole, however long; if it can't be (over 20,000 letters, or cut before it came), a yes to it doesn't count (V127-R4).
 
 Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
 

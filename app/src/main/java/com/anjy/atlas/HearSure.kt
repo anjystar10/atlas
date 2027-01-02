@@ -74,20 +74,7 @@ object HearSure {
         else -> Trust.NONE
     }
 
-    private val YES_WORDS = Regex("""\b(yes|yeah|yep|yup|go ahead|approved?|confirm(?:ed)?|allow it|do it|send it|proceed|do am|send am|carry go|oya)\b""")
-    private val POLITE = Regex("""\b(atlas|please|okay|ok|sure|now|thanks|thank you|of course|definitely|absolutely|alright|sir|abeg|oh?)\b""")
-    /** The whole message is a short plain yes and nothing else. */
-    fun plainYes(text: String): Boolean {
-        val t = text.lowercase().replace('’', '\'').replace(Regex("""[.,!…\s]+"""), " ").trim()
-        return YES_WORDS.containsMatchIn(t) && POLITE.replace(YES_WORDS.replace(t, " "), " ").isBlank()
-    }
-    /** May a yes in [text] count, heard with [trust]? (Whether it says yes at all is [Crew.consent]'s business.) */
-    fun mayApprove(trust: Trust, text: String): Boolean = trust == Trust.TYPED || trust == Trust.SURE || (trust == Trust.NONE && plainYes(text))
-    /** May it also grant "always"? */
-    fun mayAlways(trust: Trust): Boolean = trust == Trust.TYPED || trust == Trust.SURE
-    /** Why it didn't count, for the brain. */
-    fun whyNot(trust: Trust): String = if (trust == Trust.UNSURE) "their message was spoken and the speech engine wasn't sure it heard it right"
-        else "their message was spoken through a speech engine that can't say how sure it is, so only a short, plain yes counts"
+    // (May a yes count, heard this way? That is YesRules, in Rust.)
 
     /** The least trusted of several (messages sent together, pieces of one recording). */
     fun worst(list: List<Trust>): Trust = list.maxByOrNull { it.ordinal } ?: Trust.TYPED

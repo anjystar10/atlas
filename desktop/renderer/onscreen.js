@@ -57,6 +57,7 @@ export function look() {
   const a = asking;
   if (a && !done.has(a.m)) {
     if (!a.still()) { asking = null; return look(); }
+    if (!document.hidden && !document.hasFocus()) a.behind = true;
     if (heard(a.m)) done.add(a.m);
     for (const el of document.querySelectorAll(`[data-mid="${CSS.escape(a.m.id)}"]`)) {
       if (!el.getBoundingClientRect().height) continue;
@@ -68,12 +69,21 @@ export function look() {
     }
   }
   for (const [k, x] of lines) { if (!x.el.isConnected) lines.delete(k); else if (!x.all && inFront()) { const v = view(x.el); x.all = x.seen.add(v.r.width, v.r.height, 0, v.sees); } }
-  if (!(asking && !done.has(asking.m)) && ![...lines.values()].some((x) => !x.all)) { clearInterval(timer); timer = 0; }
+  // nothing to look for; or he is elsewhere, and nothing counts until he's back: no work till then (V127-R7). Not before it has been brought into view
+  if (!waits() || (!inFront() && Date.now() > settled)) { clearInterval(timer); timer = 0; }
 }
 const inFront = () => !document.hidden && document.hasFocus();
+const waits = () => !!(asking && !done.has(asking.m)) || [...lines.values()].some((x) => !x.all);
+let settled = 0;   // until then it looks also while another app has the keyboard, to bring the question into view
+const back = () => { if (waits() && !timer) { timer = setInterval(look, 120); look(); } };
+/** Is it looking now? (For the tests.) */
+export const looking = () => !!timer;
+/** Atlas was in view while another app had the keyboard: what he read then didn't count. */
+export const behind = () => !!(asking && asking.behind && !done.has(asking.m));
 function start() {
+  settled = Date.now() + 3000;
   if (!timer) timer = setInterval(look, 120);
-  if (!start.on) { start.on = true; document.addEventListener('scroll', look, { capture: true, passive: true });
+  if (!start.on) { start.on = true; window.addEventListener('focus', back); document.addEventListener('visibilitychange', back); document.addEventListener('scroll', look, { capture: true, passive: true });
     for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) document.addEventListener(ev, () => { if (asking) asking.his = true; }, { capture: true, passive: true }); }
 }
 /** The finished reply [m] asks him something: from now on it's watched. [still]: is it still the newest? [placed]: called as it's first brought into view somewhere. */

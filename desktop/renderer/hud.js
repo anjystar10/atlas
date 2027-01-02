@@ -145,7 +145,8 @@ function onKey(e) {
   if (document.querySelector('.overlay')) return;   // a sheet is open: its keys
   if (e.key === 'Escape') {
     if (!$('#hudbox').hidden) { e.preventDefault(); closeBox(); return; }
-    if (termOpen) { e.preventDefault(); term(false); return; }
+    // (a terminal that opened by itself waits its turn: Esc first takes back what he is saying, or quiets the voice; V127-R5)
+    if (termOpen && !(byItself && (listenCtl || voice.state.speaking))) { e.preventDefault(); term(false); return; }
     if (listenCtl) { e.preventDefault(); listenCtl.cancel(); return; }
     if (brain.convo.busy) { e.preventDefault(); brain.stop(); return; }
     if (voice.state.speaking) { e.preventDefault(); voice.hush(); return; }
