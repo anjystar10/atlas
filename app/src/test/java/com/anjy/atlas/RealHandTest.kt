@@ -47,7 +47,7 @@ class RealHandTest {
     /** Written while Atlas was busy, and read only afterwards: whose hand it was goes along, as what it may answer does. */
     @Test fun aLateMessageKeepsWhoseHandItWas() {
         val c = src.getValue("Conversation.kt")
-        assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand, m))")); assertTrue(c.contains("hand = late.all { it.hand }"))
+        assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand, m))")); assertTrue(c.contains("YesRules.join(late.map { YesRules.Added(it.hand, it.trust, it.can) })"))
         assertTrue("what was settled then isn't settled again", c.contains("hand = hand ?: (spoken || can != null || byHand)"))
         Situation.heard("yes", spoken = true, can = listOf("x"), trust = HearSure.Trust.TYPED, hand = false); assertFalse(Situation.consent().yes); Situation.heard("")
         assertTrue("says why", Situation.unsureAnswer("50").let { Situation.heard("50", hand = false); Situation.notPassedOn().contains("their own hand") }); Situation.heard("")
@@ -62,9 +62,23 @@ class RealHandTest {
         } finally { Situation.reached = was; Situation.told = emptyList(); Situation.heard("") }
         // the tool that gives the yes asks for both, and each way a message comes in says whose hand it was
         val tool = src.getValue("Aware.kt").substringAfter("private suspend fun approve(", "").substringBefore("private suspend fun web("); assertTrue(tool.contains("Situation.consent()")); assertTrue(tool.contains("Situation.notTold("))
-        assertTrue("what waited goes with its own proof", Regex("send\\(app, late\\.joinToString[^}]*\\}[\\s\\S]{0,300}hand = late\\.all \\{ it\\.hand \\}, added = ").containsMatchIn(src.getValue("Conversation.kt")))
+        assertTrue("what waited goes with its own proof", Regex("send\\(app, late\\.joinToString[^}]*\\}[\\s\\S]{0,300}can = all\\.can, trust = all\\.trust, hand = all\\.hand, added = ").containsMatchIn(src.getValue("Conversation.kt")))
         fun count(re: String) = src.mapValues { (_, s) -> Regex(re).findAll(s).count() }.filterValues { it > 0 }
         assertEquals(mapOf("Conversation.kt" to 2), count("Situation\\.heard\\(")); assertEquals(mapOf("AssistActivity.kt" to 1, "AvatarService.kt" to 5, "HearKept.kt" to 1, "MainActivity.kt" to 1), count("Conversation\\.(?:send|interject)\\("))
+    }
+    /** V127-R2: what another app added stays "not his" for the whole request it goes along with, though his own message took it along. */
+    @Test fun wordsTakenAlongKeepWhoseTheyWere() {
+        try {
+            Situation.heard("What time is it?", hand = true); Situation.othersWords = true
+            assertTrue(Situation.unsureAnswer("fifty")); assertTrue(Situation.notPassedOn().contains("their own hand")); assertFalse("a no always counts", Situation.unsureAnswer("no"))
+            Situation.othersWords = false; assertFalse(Situation.unsureAnswer("fifty"))
+        } finally { Situation.othersWords = false; Situation.heard("") }
+        val c = src.getValue("Conversation.kt"); assertEquals("taken along, and read mid-work", 2, Regex("Situation\\.othersWords = ").findAll(c).count())
+    }
+    /** "Heard" needs every word said; for code and an address the voice says something else. The PC's onscreen.test.mjs. */
+    @Test fun heardOnlyWhenTheVoiceSaysEveryWord() {
+        for (t in listOf("Pay Bob 50 dollars", "**Waiting for your OK:** Send “hi”\nTo: bob@example.com")) assertTrue(t, Plain.saysAll(t))
+        for (t in listOf("Run ```rm```", "Open https://a.example/x", "Open www.example.com", "See [this](https://a.example)")) assertFalse(t, Plain.saysAll(t))
     }
     /** Not only a yes to one request: whatever lets Atlas, or another device, do more from now on (on the PC, all of Me). */
     @Test fun lettingAtlasDoMoreNeedsHisHandToo() {

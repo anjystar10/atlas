@@ -30,12 +30,12 @@ class ApprovalIdTest {
         each("answers") { c -> val w = c.optJSONObject("waiting"); assertEquals(c.toString(), c.getString("out").uppercase(), ApprovalId.judge(w?.getString("req"), w?.getString("fp"), c.getJSONObject("m")).name) }
         each("closing") { c -> val (text, told) = ApprovalId.closing(c.getString("reply"), items(c.getJSONArray("items")), c.orNull("must"))
             assertEquals(c.getJSONObject("out").getString("text"), text); assertEquals(strs(c.getJSONObject("out").getJSONArray("told")), told) }
-        each("answered") { assertEquals(it.orNull("out"), ApprovalId.answered(strs(it.getJSONArray("told")), strs(it.getJSONArray("waiting")))) }
+        each("answered") { assertEquals(it.orNull("out"), YesRules.answers(strs(it.getJSONArray("told")), strs(it.getJSONArray("waiting")))) }
         each("words") { assertEquals(it.toString(), it.getBoolean("level") to it.getBoolean("budget"), it.getString("text").let { t -> ApprovalId.aboutLevel(t) to ApprovalId.aboutBudget(t) }) }
     }
 
     @Test fun oneRequestIsNeverFoundInsideAnother() {
-        assertFalse(ApprovalId.saysWhole("Shall I pay 500 dollars?", "Pay 50")); assertTrue(ApprovalId.saysWhole("Next:\n- Pay 50?", "Pay 50"))
+        assertEquals("found as a line", listOf("x"), ApprovalId.closing("Next:\n- Pay 50?", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).second)
         assertTrue(ApprovalId.closing("Pay 500 dollars", listOf(ApprovalId.Item("x", "chat1", "Pay 50", "")), null).second.isEmpty())
     }
 
@@ -43,7 +43,7 @@ class ApprovalIdTest {
     @Test fun aLateOrTappedYesAnswersOnlyWhatItWasGivenFor() {
         assertEquals(listOf("shown"), Situation.heard("Yes, allow it.", can = listOf("shown")))
         assertEquals("said while Atlas worked, sent once it had finished", emptyList<String>(), Situation.heard("yes", spoken = true, can = emptyList()))
-        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand, m))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can, trust, ")); assertTrue(c.contains("can = late.map { it.can }.reduce"))
+        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand, m))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can, trust, ")); assertTrue(c.contains("YesRules.Added(it.hand, it.trust, it.can)") && c.contains("can = all.can"))
         assertTrue(src("AvatarService.kt").contains("spoken = talking, can = listOfNotNull(panelShows))")); assertTrue(src("Hear.kt").contains("Situation.listening()"))
     }
 

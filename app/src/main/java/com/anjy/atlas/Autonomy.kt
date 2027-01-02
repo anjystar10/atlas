@@ -193,17 +193,27 @@ object Autonomy {
     }
     fun recent(ctx: Context): List<JSONObject> = try { JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("recent", "[]") ?: "[]").let { a -> List(a.length()) { a.getJSONObject(it) } } } catch (_: Exception) { emptyList() }
 
+    /** What [chatGate] let go ahead while one of the chat's tools ran. */
+    private class Doing : kotlin.coroutines.AbstractCoroutineContextElement(Doing) { companion object Key : kotlin.coroutines.CoroutineContext.Key<Doing>; val what = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>() }
+    /** Runs one of the chat's tools. What went ahead in it without asking is listed as done when it's back, and only if it worked: the tool itself says what it did (its step). */
+    suspend fun noting(ctx: Context, run: suspend () -> Tools.Result): Tools.Result {
+        val doing = Doing(); val r = kotlinx.coroutines.withContext(doing) { run() }
+        if (r.step != null && AutonomyRules.worked(r.out)) doing.what.forEach { (what, kind) -> noteDone(ctx, what, kind) }
+        return r
+    }
+
     /**
      * The chat's gate: decides, and does the countdown when it's "undo". Returns null when the action should go ahead
      * now, or the result to give the model instead ([ask]: how this caller asks, e.g. ChatAsk).
      */
     suspend fun chatGate(ctx: Context, kind: String, what: String, mustAsk: Boolean = false, ask: () -> Tools.Result): Tools.Result? {
-        val d = decide(ctx, kind, mustAsk)
+        val d = decide(ctx, kind, mustAsk); val doing = kotlin.coroutines.coroutineContext[Doing]
+        fun going() { if (d.tier != "free") doing?.what?.add(what to kind) }   // noted once it's done ([noting])
         return when (d.act) {
-            "go" -> { if (d.tier != "free") noteDone(ctx, what, kind); null }
+            "go" -> { going(); null }
             "deny" -> Tools.Result("Error: the user's standing choice is never to allow this kind of action (${what.take(80)}). Tell them; they can change it in Me → Permissions.")
             "undo" -> when (countdown(ctx, what)) {
-                true -> { noteDone(ctx, what, kind); null }
+                true -> { going(); null }
                 false -> Tools.Result("The user tapped Undo, so it was NOT done: ${what.take(120)}. Don't try it again unless they ask.", "You tapped Undo")
                 null -> ask()
             }

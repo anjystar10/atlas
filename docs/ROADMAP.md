@@ -126,6 +126,10 @@ you still say yes to each release.
 fixes something also writes, connects and tests the Rust for the part it touches: one job, one branch, one release. It is done only when
 the new behaviour really runs through the Rust on that device, or the notes say why that part can't yet (today's Windows app is Electron
 until M7 replaces it, so there both sides must pass the same shared cases). Jobs that don't touch the same files run at the same time.
+**Write it in Rust as we go (your words, 2027-01-02).** This covers everything we work on, not only fixes. Whatever part a job touches, its
+logic is rewritten in Rust in that same job, and nothing new is first written in the old code. Once `atlas-one` is in, a new rule is written once, in Rust,
+and the phone and the PC app both call it. The old code keeps only what has to live there (screens, Android and Windows calls) and, for now,
+a stand-in where losing Rust would stop Atlas. If Rust can't answer, anything about money or approvals says no.
 The branch `atlas-one` is the one-time catch-up that joins the Rust already written with the newest features. 0.12.7 goes out first, and
 you still say yes to each release.
 

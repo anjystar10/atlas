@@ -265,8 +265,27 @@ test('a typed yes needs both: his own hand sent it, and the request was put to h
   let r = await yes({ hand: false }); assert.equal(r.got, 0, 'shown, but not his hand'); assert.match(r.why, /own hand/);
   r = await yes({ unfinished: true }); assert.equal(r.got, 0, 'his hand, but the answer above it is not finished');
   r = await yes({ before: async () => { sim.store.db.chat.push({ id: 'x', user: false, text: 'Shall I pay the gym?', source: 'Atlas', at: Date.now(), steps: [] }); } }); assert.equal(r.got, 0, 'his hand, but something newer stands below the request'); assert.match(r.why, /something newer stands below/);
-  // the app hands over both
-  assert.match(fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8'), /brain\.send\(text, \{ spoken, attachments: att, can, hand, live \}\)/);
+  // (that the app hands over both, the hand and the voice: in the real app, test/seen.e2e.js and test/page.e2e.js)
+});
+test('in the chat is not enough: with nothing of it in view, a yes counts only once the voice said all of it to its end', async () => {
+  const LETTER = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of the letter says something he has to know.`).join(' '); let n = 0;
+  const after = async ({ detail = LETTER, aloud = true, then = async () => {}, spoken = false }) => {
+    sim.fresh(); await nothingWaits(); let sent = 0; const ref = aware.addAsk(`Send the letter number ${++n}`, async () => { sent++; return 'sent'; }, detail);
+    sim.set({ ai: { turns: [{ text: `Shall I? [${ref}]` }, { text: '', tool: 'answer_approval', args: { ref, yes: true } }, { text: 'Right.' }] } });
+    if (aloud) { await sim.runTo(sim.ask('Anything waiting?')); await then(); } else await sim.runTo(brain.send('Anything waiting?', { hand: true }));
+    if (spoken) { aware.listening(); aware.hearing(); Object.assign(voice.lastHeard, { text: 'yes', trust: 'sure', at: Date.now() }); }
+    const r = await sim.runTo(brain.send('yes', spoken ? { spoken: true } : { hand: true })); return { sent, why: aware.consent().yes && !sent ? r.text : '' };
+  };
+  const was = brain.ui.asks, brought = []; brain.ui.asks = (m) => brought.push(m.text); sim.screen.on = false;
+  try {
+    for (const spoken of [false, true]) {
+      assert.equal((await after({ spoken, then: () => sim.pass(200_000) })).sent, 1, 'heard to its end');
+      brought.length = 0; const cut = await after({ spoken, then: async () => { await sim.pass(3000); voice.hush(); } }); assert.equal(cut.sent, 0, 'the voice was cut short');
+      assert.match(cut.why, /^You haven't seen or heard all of that request yet/, 'he is told why, in words the app chose'); assert.match(cut.why, /Waiting for your OK:\*\* Send the letter/, 'it is asked again'); assert.equal(brought.length, 2, 'and brought into view again');
+      assert.equal((await after({ spoken, aloud: false })).sent, 0, 'muted: nothing was said');
+      assert.equal((await after({ spoken, detail: 'Pay at https://example.com/bill', then: () => sim.pass(60_000) })).sent, 0, 'the voice says "a link", not which');
+    }
+  } finally { brain.ui.asks = was; sim.screen.on = true; }
 });
 // (last: this service is asked for whole answers from here on)
 test('a service that sends its answer whole: what waits for his OK is on screen at once, not as the voice gets to it', async () => {

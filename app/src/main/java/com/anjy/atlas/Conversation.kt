@@ -298,7 +298,7 @@ object Conversation {
         ScreenGate.stops.cleared("chat")   // a new request: a Stop on the screen was for the last one
         if (busy) stop()
         // said while Atlas worked, and not read yet: it goes with this
-        val also = (waiting + generateSequence { live.poll() }).map { it.text }; waiting.clear(); thenListen = null; goes = null
+        val taken = waiting + generateSequence { live.poll() }; val also = taken.map { it.text }; Situation.othersWords = taken.any { !it.hand }; waiting.clear(); thenListen = null; goes = null
         val whole = if (also.isEmpty()) q else "$q\n(Before this I also said, and you haven't answered it yet: ${also.joinToString(" / ") { "“$it”" }})"
         // what's in the chat already stays the same message, so the other device doesn't get a second one; of several, the last takes the words of all (R35-R10)
         val asked = added.lastOrNull()?.also { it.text = q } ?: Msg(true, q, "You", System.currentTimeMillis(), media = media)
@@ -352,14 +352,14 @@ object Conversation {
     private val waiting = mutableListOf<Said>(); private var thenListen: (() -> Unit)? = null
     /** They go by themselves once the voice and the microphone are free; null: only with his next message. */
     private var goes: Context? = null
-    private fun left(reply: Msg, say: Voice.Reply) { if (say.saidAll) reply.reached = true; if (reply.voice === say) reply.voice = null }
+    private fun left(reply: Msg, say: Voice.Reply) { if (YesRules.reached(false, say.saidAll, reply.text)) reply.reached = true; if (reply.voice === say) reply.voice = null }
     /** Sends them now, as one message; not while something else is being answered (it takes them along, [send]). */
     private fun sendWaiting() {
         val app = goes ?: return
         if (busy || waiting.isEmpty()) return
         val late = waiting.toList(); val then = thenListen; waiting.clear(); thenListen = null; goes = null
-        send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = then,
-            can = late.map { it.can }.reduce { a, b -> a.filter { it in b } }, trust = HearSure.worst(late.map { it.trust }), hand = late.all { it.hand }, added = late.map { it.msg })
+        val all = YesRules.join(late.map { YesRules.Added(it.hand, it.trust, it.can) })   // his only if every part was, as sure as the worst, and for what all could answer
+        send(app, late.joinToString(". ") { it.text }, spoken = true, onSpoken = then, can = all.can, trust = all.trust, hand = all.hand, added = late.map { it.msg })
     }
     /** The microphone closed: if he said nothing to take them along, they go now. */
     internal fun micClosed() { mainHandler.postDelayed({ if (!Hear.listening) sendWaiting() }, 400) }
@@ -369,7 +369,7 @@ object Conversation {
     private val screens = mutableListOf<(Msg) -> Boolean>()
     internal fun showsOn(s: (Msg) -> Boolean) { if (s !in screens) screens.add(s) }
     internal fun gone(s: (Msg) -> Boolean) { screens.remove(s) }
-    private fun look(m: Msg) { if (!m.reached && (m.voice?.saidAll == true || (m.shown == m.text && screens.toList().any { try { it(m) } catch (_: Exception) { false } }))) m.reached = true }
+    private fun look(m: Msg) { if (!m.reached && YesRules.reached(m.shown == m.text && screens.toList().any { try { it(m) } catch (_: Exception) { false } }, m.voice?.saidAll == true, m.text)) m.reached = true }
     private var asking: Msg? = null
     /** The chat scrolled, or its size changed: more of what was asked may have been seen by now (R35-R9). */
     internal fun looked() { asking?.let { if (messages.lastOrNull() === it) look(it) } }
@@ -378,7 +378,7 @@ object Conversation {
         m.voice?.open(); asking = m
         // by letters or by lines, whichever begins higher up: short lines take more room than their letters say
         m.asksFrom = m.text.lastIndexOf("**Waiting for your OK:**").let { at -> if (at <= 0) 0f else 0.9f * minOf(at.toFloat() / m.text.length, m.text.take(at).count { it == '\n' }.toFloat() / (m.text.count { it == '\n' } + 1)) }
-        Situation.reached = { if (Looper.myLooper() == Looper.getMainLooper()) look(m); m.reached && messages.lastOrNull() === m }
+        Situation.newest = { messages.lastOrNull() === m }; Situation.reached = { if (Looper.myLooper() == Looper.getMainLooper()) look(m); m.reached }
         for (ms in longArrayOf(150, 600, 2_000)) mainHandler.postDelayed({ look(m) }, ms)
     }
 
@@ -523,7 +523,7 @@ ${Tools.logContext(ctx)}
             steps++
             // what's going on right now (bots, approvals, the laptop…), fresh each step so a finished action shows
             val brief = withContext(Dispatchers.IO) { try { Situation.brief(ctx, markSeen = steps == 1) } catch (e: Exception) { "" } }
-            generateSequence { live.poll() }.forEach { heard.add(it.text); if (Asks.action(it.text, q)) writing.held = true }
+            generateSequence { live.poll() }.forEach { heard.add(it.text); if (!it.hand) Situation.othersWords = true; if (Asks.action(it.text, q)) writing.held = true }
             val system = withContext(Dispatchers.IO) { systemPrompt(ctx, spoken, brief) } + saidMeanwhile(heard, newFrom)
             newFrom = heard.size
             asks = Situation.mayAsk(); if (asks) say?.open()
@@ -559,7 +559,7 @@ ${Tools.logContext(ctx)}
                     continue
                 }
                 status = label(c); changed()
-                val r = Tools.run(ctx, c)
+                val r = Autonomy.noting(ctx) { Tools.run(ctx, c) }
                 if (r.phone && !usingPhone) usingPhone = true
                 r.step?.let { reply.steps.add(it) }
                 if (r.media.isNotEmpty()) reply.media = reply.media + r.media   // pictures Atlas made, shown with its reply

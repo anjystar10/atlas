@@ -12,8 +12,8 @@ use crate::approvals::guess_category;
 use crate::autonomy::{self as a, Ctx, Grant, Policy, Where};
 use crate::when::{self, Clock, Minutes, Zone};
 use crate::{
-    around, attach, bot_files, bots, browser, link, mail, plain, projects, schedule, sync, templates, threads, trade,
-    triggers, uishape, updates,
+    around, attach, bot_files, bots, browser, home, link, mail, mind, plain, projects, schedule, settings, sync,
+    templates, threads, trade, triggers, uishape, updates, yes,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -131,14 +131,19 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
             };
             json!(a::plan_kinds_of(&steps, Some(&g)))
         }
+        "settings.find" => json!(settings::find(&text(x, "words"), &text(x, "device"))),
+        "settings.labels" => json!(settings::labels(&x["list"])),
+        "settings.decide" => settings::decide(x),
+        "settings.undo" => settings::undo(x),
+        "settings.describe" => json!(settings::describe(x)),
         "schedule.parse" => schedule::parse(x["text"].as_str().unwrap_or_default(), x["now"].as_i64().unwrap_or_default(), local).unwrap_or(Value::Null),
         "schedule.describe" => json!(schedule::describe(Some(&x["s"]))),
         "schedule.nextRun" => json!(schedule::next_run(Some(&x["s"]), x["after"].as_i64().unwrap_or_default(), local)),
         "triggers.clean" => triggers::clean_trigger(&x["t"], x["i"].as_u64().unwrap_or(0) as usize, int(x, "now"), local),
         "triggers.summary" => json!(triggers::summary(&x["t"])),
         "triggers.goal" => {
-            let id = x["t"]["id"].as_str().unwrap_or("");
-            json!({ "goal": triggers::goal_for(&x["bot"], &x["t"], &x["ev"]), "key": triggers::event_key("b1", id, &x["ev"]), "claim": triggers::claim_key("b1", id, &x["ev"]) })
+            let (id, bot) = (x["t"]["id"].as_str().unwrap_or(""), x["botId"].as_str().unwrap_or("b1"));
+            json!({ "goal": triggers::goal_for(&x["bot"], &x["t"], &x["ev"]), "key": triggers::event_key(bot, id, &x["ev"]), "claim": triggers::claim_key(bot, id, &x["ev"]) })
         }
         "triggers.notification" => {
             let at = x["at"].as_i64().unwrap_or_default();
@@ -282,7 +287,7 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         }
         "mail.split" => json!(mail::split_addresses(x["addrs"].as_str().unwrap_or_default())),
         "mail.preset" => mail::preset_for(x["email"].as_str().unwrap_or_default()),
-        "projects.check" => match projects::check_command(x["cmd"].as_str().unwrap_or_default(), false) {
+        "projects.check" => match projects::check_command(x["cmd"].as_str().unwrap_or_default(), x["venv"].as_bool().unwrap_or(false)) {
             None => json!({ "ask": false }),
             Some(q) => json!({ "ask": true, "why": q.why, "category": q.category }),
         },
@@ -367,6 +372,134 @@ fn sheets_of(v: &Value) -> Vec<(String, Vec<Vec<String>>)> {
     v.as_array().map(|a| a.iter().map(|s| (text(s, "name"), rows_of(&s["rows"]))).collect()).unwrap_or_default()
 }
 
+fn trust_of(x: &Value) -> yes::Trust {
+    yes::Trust::named(x["trust"].as_str().unwrap_or(""))
+}
+fn put_of(x: &Value) -> yes::Put {
+    yes::Put { can: strs(&x["can"]), missed: x["missed"] == true }
+}
+fn put_json(p: &yes::Put) -> Value {
+    json!({ "can": p.can, "missed": p.missed })
+}
+
+/// What he has seen of a message: `{had, id, w, h, from, slack, strips | span}` → `{seen, missing, all}`, where `seen` is what to give back
+/// as `had` the next time. Not drawn: nothing new, and not all.
+fn seen_json(x: &Value) -> Value {
+    let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+    let id = text(x, "id");
+    let had = x["had"].as_object().map(|_| {
+        let h = &x["had"];
+        let mut s = yes::Seen::nothing(&text(h, "id"), n(&h["w"]), n(&h["h"]));
+        for (strip, c) in s.strips.iter_mut().zip(h["strips"].as_str().unwrap_or("").bytes()) {
+            *strip = c == b'1';
+        }
+        s
+    });
+    let view = yes::View {
+        strips: x["strips"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .filter_map(|i| usize::try_from(i).ok())
+            .collect(),
+        span: x["span"].as_array().and_then(|s| Some((s.first()?.as_f64()?, s.get(1)?.as_f64()?))),
+    };
+    let slack = x["slack"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
+    let Some(s) = yes::seen(had, &id, (n(&x["w"]), n(&x["h"])), slack, &view) else {
+        return json!({ "seen": x["had"], "missing": [], "all": false });
+    };
+    let missing = s.missing(x["from"].as_f64().unwrap_or(0.0));
+    let strips: String = s.strips.iter().map(|b| if *b { '1' } else { '0' }).collect();
+    json!({ "seen": { "id": s.id, "w": s.w, "h": s.h, "strips": strips }, "missing": missing, "all": missing.is_empty() })
+}
+
+/// Home's list. A job: `{id, parent, who, goal, state, what, token, question, updatedAt}` (`what` and `token` of its waiting
+/// request, if it has one); a task: `{id, title, startAt}`. The note of a reminder is its time in milliseconds: the app puts
+/// it in words.
+fn home_items(x: &Value) -> Value {
+    let list = |k: &str| x[k].as_array().cloned().unwrap_or_default();
+    let jobs: Vec<home::Job> = list("jobs")
+        .iter()
+        .map(|j| home::Job {
+            id: text(j, "id"),
+            helper: j["parent"].as_bool().unwrap_or(false),
+            who: text(j, "who"),
+            goal: text(j, "goal"),
+            stand: match j["state"].as_str() {
+                Some("awaiting_approval") if j["token"].is_string() => {
+                    home::Stand::Approval { what: text(j, "what"), token: text(j, "token") }
+                }
+                Some("awaiting_answer") => home::Stand::Question(text(j, "question")),
+                Some("awaiting_approval" | "needs_review") => home::Stand::Check,
+                Some("completed") => home::Stand::Done,
+                _ => home::Stand::Other,
+            },
+            updated_at: j["updatedAt"].as_f64().unwrap_or(0.0),
+        })
+        .collect();
+    let tasks: Vec<home::Task> = list("tasks")
+        .iter()
+        .map(|t| home::Task { id: text(t, "id"), title: text(t, "title"), start_at: t["startAt"].as_f64() })
+        .collect();
+    let max = x["max"].as_u64().unwrap_or(home::MAX as u64) as usize;
+    let items = home::items(&jobs, &tasks, x["now"].as_f64().unwrap_or(0.0), max, |ms| ms.to_string());
+    items
+        .iter()
+        .map(|i| {
+            let mut v = json!({ "kind": i.kind.as_str(), "id": i.id, "title": i.title, "note": i.note });
+            if i.kind == home::Kind::Approval {
+                v["token"] = json!(i.token);
+            }
+            v
+        })
+        .collect()
+}
+
+/// What the Atlas Mind is made of: each cluster's id, its things, and whether something in it works or needs you.
+fn mind_parts(x: &Value) -> Value {
+    let list = |k: &str| x[k].as_array().cloned().unwrap_or_default();
+    let yes = |v: &Value| v.as_bool().unwrap_or(false);
+    let src = mind::Source {
+        memories: strs(&x["memories"]),
+        tasks: list("tasks")
+            .iter()
+            .map(|t| mind::Task {
+                title: text(t, "title"),
+                open: yes(&t["open"]),
+                start_at: t["startAt"].as_f64(),
+                when: text(t, "when"),
+            })
+            .collect(),
+        bots: list("bots").iter().map(|b| mind::Bot { id: text(b, "id"), name: text(b, "name") }).collect(),
+        jobs: list("jobs")
+            .iter()
+            .map(|j| mind::Job {
+                bot: text(j, "bot"),
+                helper: yes(&j["helper"]),
+                waiting: yes(&j["waiting"]),
+                running: yes(&j["running"]),
+            })
+            .collect(),
+        accounts: list("accounts")
+            .iter()
+            .map(|a| mind::Account { name: text(a, "name"), mode: text(a, "mode") })
+            .collect(),
+        devices: list("devices")
+            .iter()
+            .map(|d| mind::Device { name: text(d, "name"), online: yes(&d["online"]) })
+            .collect(),
+        apps: strs(&x["apps"]),
+    };
+    mind::parts_from(&src)
+        .iter()
+        .map(|c| {
+            let items: Value = c.items.iter().map(|i| json!({ "title": i.title, "note": i.note })).collect();
+            json!({ "id": c.part.id, "items": items, "busy": c.busy, "needs": c.needs })
+        })
+        .collect()
+}
+
 /// The rules the differential set doesn't cover: stateful steps, the phone's own rules, and helpers the apps call.
 fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
     Ok(match rule {
@@ -401,6 +534,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             Ok(()) => json!({ "ok": true }),
             Err(why) => json!({ "ok": false, "why": why }),
         },
+        "autonomy.worked" => json!(a::worked(x["result"].as_str())),
         "autonomy.briefLine" => json!(a::brief_line(policy(&x["policy"]).as_ref())),
         "approvals.connection" => {
             json!(crate::approvals::connection_category(&text(x, "tool"), &call_args(&x["args"])))
@@ -423,6 +557,69 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
                 "project": crate::approvals::project_category(&text(x, "tool"), &args),
             })
         }
+        // ---------------------------------------------------------------- what the user's own words say
+        "consent.userSaid" => json!(crate::user_said(&text(x, "text")).map(crate::Said::as_str)),
+        "consent.consent" => {
+            let c = crate::consent(&text(x, "text"));
+            json!({ "yes": c.yes, "always": c.always, "why": c.why })
+        }
+        "consent.refused" => json!(crate::refused(&text(x, "text"))),
+        // ---------------------------------------------------------------- whose yes it is, and to what (yes.rs)
+        "yes.judge" => {
+            let j = yes::judge(&text(x, "text"), x["hand"] == true, trust_of(x));
+            json!({ "yes": j.no.is_none(), "always": j.always, "no": j.no.map(yes::No::as_str), "why": j.why })
+        }
+        "yes.sure" => json!(yes::sure(trust_of(x))),
+        "yes.put" => put_json(&yes::put(&strs(&x["told"]), x["newest"] == true, x["reached"] == true)),
+        "yes.heard" => {
+            let only = x["only"].as_array().map(|_| strs(&x["only"]));
+            let listened = x["listened"].as_object().map(|_| put_of(&x["listened"]));
+            put_json(&yes::heard(only, x["spoken"] == true, listened, put_of(&x["now"])))
+        }
+        "yes.closing" => {
+            let items: Vec<yes::Item> = x["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|i| yes::Item {
+                    token: text(i, "token"),
+                    r#ref: text(i, "ref"),
+                    what: text(i, "what"),
+                    detail: text(i, "detail"),
+                })
+                .collect();
+            let reply = text(x, "reply");
+            let (out, told) = yes::closing(&reply, &items, x["must"].as_str(), x["raw"].as_str().unwrap_or(&reply));
+            json!({ "text": out, "told": told })
+        }
+        "yes.answers" => json!(yes::answers(&strs(&x["can"]), &strs(&x["waiting"]))),
+        "yes.join" => {
+            let parts: Vec<yes::Added> = x["parts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| yes::Added { hand: p["hand"] == true, trust: trust_of(p), can: strs(&p["can"]) })
+                .collect();
+            let all = yes::join(&parts);
+            json!({ "hand": all.hand, "trust": all.trust.as_str(), "can": all.can })
+        }
+        // (what isn't said about the others means that there may be some)
+        "yes.mayPassOn" => json!(yes::may_pass_on(
+            &text(x, "answer"),
+            &text(x, "text"),
+            trust_of(x),
+            x["hand"] == true,
+            x["others"] != false
+        )),
+        "yes.saysAll" => json!(x["text"].as_str().is_some_and(yes::says_all)),
+        "yes.reached" => {
+            json!(x["text"].as_str().is_some_and(|t| yes::reached(x["seen"] == true, x["saidAll"] == true, t)))
+        }
+        "yes.seen" => seen_json(x),
+        // ---------------------------------------------------------------- Home and the Mind (the PC)
+        "home.items" => home_items(x),
+        "home.countLine" => json!(home::count_line(x["n"].as_u64().unwrap_or(0) as usize)),
+        "mind.parts" => mind_parts(x),
         // ---------------------------------------------------------------- triggers and schedules (stateful steps)
         "triggers.dedupe" => {
             let (fresh, state) = triggers::dedupe(&x["state"], &text(x, "key"), int(x, "now"));
@@ -484,6 +681,11 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             "stopId": trade::stop_id_of(&x["state"]),
             "record": trade::stop_record(&x["state"]),
             "fromOther": trade::stop_from_other(&x["state"], &x["rec"]),
+        }),
+        "trade.guard" => json!(match trade::guard_of(&x["order"], &x["positions"]) {
+            trade::Guard::Yes => "yes",
+            trade::Guard::No => "no",
+            trade::Guard::Unsure => "unsure",
         }),
         "trade.protects" => json!(trade::protects_position(&x["order"], &x["positions"])),
         "trade.addStop" => json!(trade::add_stop(&x["stops"], &text(x, "id"))),

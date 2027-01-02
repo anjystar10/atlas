@@ -117,11 +117,11 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
   if (!state.account) await refresh();
   const acct = state.account;
   if (!acct) return { out: 'No email account is connected. Ask the user to connect one in Me → Email (Gmail, Yahoo, iCloud and others need an app password), or offer to send a bot to read their email in its own browser (deploy_bot).' };
-  if (acct.webmail) return { out: `${acct.providerName} doesn't let apps sign in with a password, so this tool can't reach ${acct.email}. Send a bot to ${acct.webmail} instead (deploy_bot with what to do there); the user signs in there once.` };
+  if (acct.webmail) return { out: `Error: ${acct.providerName} doesn't let apps sign in with a password, so this tool can't reach ${acct.email}. Send a bot to ${acct.webmail} instead (deploy_bot with what to do there); the user signs in there once.` };
   const need = approved ? null : approvalFor(call.name, a);
   if (need) {
-    let detail = need, to = '';
-    if (call.name === 'email_send') { const d = (await host.mail('getDraft', { id: a.draft_id })).ok; if (d) { to = [d.to, d.cc].filter(Boolean).join(','); detail = `To: ${d.to}${d.cc ? `\nCc: ${d.cc}` : ''}\nSubject: ${d.subject}\n\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '\n…' : ''}`; } }
+    let detail = need, all = need, to = '';   // all: what he is shown; detail: what the AI is told of it
+    if (call.name === 'email_send') { const d = (await host.mail('getDraft', { id: a.draft_id })).ok; if (d) { to = [d.to, d.cc].filter(Boolean).join(','); detail = `To: ${d.to}${d.cc ? `\nCc: ${d.cc}` : ''}\nSubject: ${d.subject}\n\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '\n…' : ''}`; all = `To: ${d.to}${d.cc ? `\nCc: ${d.cc}` : ''}\nSubject: ${d.subject}\n\n${d.body}`; } }
     // >>> autonomy: someone Atlas never emailed with the user's OK always asks; trashing is small (10 s to Undo); see autonomy.js
     const kind = aware.kindOf(call.name, a, need, { to });
     const g = await aware.chatGate(kind, need);
@@ -136,7 +136,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
       }, was);
       return { out: `Needs the user's OK first [${ref}]: ${need}.${call.name === 'email_send' ? `\n\n${detail}\n\n` : ' '}Show them${call.name === 'email_send' ? ' the email' : ''} and ask in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + need.slice(0, 60) };
     }
-    const yes = confirm ? await confirm(call.name === 'email_send' ? 'Send this email?' : 'Delete these emails?', detail, call.name === 'email_send' ? 'Send It' : 'Delete') : false;
+    const yes = confirm ? await confirm(call.name === 'email_send' ? 'Send this email?' : 'Delete these emails?', all, call.name === 'email_send' ? 'Send It' : 'Delete') : false;
     if (!yes) return { out: call.name === 'email_send' ? 'The user said no: the email was not sent (the draft is kept).' : 'The user said no: nothing was deleted.' };
     aware.approvedKind(kind); aware.rememberRecipients(to);
   }
@@ -152,7 +152,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
       case 'email_mark': { const n = await go('flags', { ids: a.ids, read: a.read, starred: a.starred }); refresh(true).catch(() => {}); return { out: `Done (${n} email${n === 1 ? '' : 's'}).` }; }
       case 'email_archive': { const r = await go('archive', a); refresh(true).catch(() => {}); return { out: r.dest ? `Archived ${r.moved} email${r.moved === 1 ? '' : 's'}.` : "This mailbox has no archive folder, so nothing was moved." }; }
       case 'email_move': { const r = await go('move', a); return { out: `Moved ${r.moved} email${r.moved === 1 ? '' : 's'} to ${r.dest}.` }; }
-      case 'email_delete': { const r = await go('delete', a); refresh(true).catch(() => {}); return { out: r.dest ? `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'} (they're in ${r.dest}).` : 'Nothing was deleted: there is no trash folder.', step: `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'}` }; }
+      case 'email_delete': { const r = await go('delete', a); refresh(true).catch(() => {}); return { out: r.dest ? `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'} (they're in ${r.dest}).` : 'Nothing was deleted: there is no trash folder.', step: r.dest ? `Deleted ${r.moved} email${r.moved === 1 ? '' : 's'}` : null }; }
       default: return { out: 'Error: unknown email tool' };
     }
   } catch (e) { return { out: 'Error: ' + (e.message || e) }; }

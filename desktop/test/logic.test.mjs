@@ -578,7 +578,7 @@ test('autonomy: approving a plan covers the kinds its steps name for that missio
   await w.bots.init(); const j = w.bots.deploy('Wrap up the month', ''); await settle(w);
   assert.equal(j.state, B.S.AWAITING_APPROVAL); assert.equal(j.approval.kind, 'command');
   w.bots.approve(j.id, true, false, 'plan', B.tokenOf(j.approval)); await settle(w);
-  assert.ok(j.steps.some((t) => /Did it on its own .*Post the summary/.test(t)), 'the plan approval covered posting');
+  assert.ok(j.steps.some((t) => /Going ahead on its own .*Post the summary/.test(t)), 'the plan approval covered posting');
   assert.equal(j.state, B.S.AWAITING_APPROVAL, 'paying still asks'); assert.equal(j.approval.kind, 'purchase');
   const b = w.bots.approveAll([B.tokenOf(j.approval)]);
   assert.equal(b.bulk.length, 0, 'Approve All never covers money'); assert.equal(j.state, B.S.AWAITING_APPROVAL);

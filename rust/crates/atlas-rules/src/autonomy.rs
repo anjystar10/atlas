@@ -511,6 +511,18 @@ pub fn can_change_level(from: &str, to: &str, by_tap: bool, consent_yes: bool) -
     Err("only the user's own words can make Atlas ask less")
 }
 
+js_re!(
+    NOT_DONE,
+    r"^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b|that's a password field)",
+    "i"
+);
+
+/// Did an action Atlas took without asking happen, going by what came back (`None`: it broke off)? Only then is it listed under "Done
+/// without asking": a failed one is not done.
+pub fn worked(result: Option<&str>) -> bool {
+    result.is_some_and(|r| !js::test(&NOT_DONE, r))
+}
+
 /// One short line for the brief, so Atlas knows how freely it may act.
 pub fn brief_line(p: Option<&Policy>) -> String {
     let lv = level_of(p);

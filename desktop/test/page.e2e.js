@@ -62,8 +62,27 @@ function end(why) {
     brain.removeCustom(c.id); store.setPref('speakReplies', false); return out;
   })()`); ai.close(); console.log('a question: ' + JSON.stringify(chat));
   const FULL = 'It is five now. The shop is open until eight tonight. Take the umbrella.';
-  if (chat.some((c) => c.last !== FULL) || chat[0].steps < 2 || chat[0].line || !/Daniel, isn't downloaded/.test(chat[1].line)) return end('the answer did not appear as it was written, or nobody said why it was not read aloud');
+  if (chat.some((c) => c.last !== FULL) || chat.some((c) => c.steps < 2) || chat[0].line || !/Daniel, isn't downloaded/.test(chat[1].line)) return end('the answer did not appear as it was written, or nobody said why it was not read aloud');
   // <<<
+  // Atlas changes its own settings, through the tool its AI calls, in the real page (settingswire.js): Me shows it, and it goes back
+  const own = await js(`(async () => {
+    const brain = await import('./brain.js'), aware = await import('./aware.js'), rules = await import('./settingsrules.js');
+    const tool = (args) => brain.runTool({ name: 'change_setting', args }), root = document.documentElement;
+    const row = () => [...document.querySelectorAll('#page .setting')].find((r) => /^Light Look/.test(r.textContent))?.querySelector('.switch').classList.contains('on');
+    document.querySelector('[data-tab="me"]').click();
+    aware.heard('turn on the HUD'); await tool({ action: 'change', setting: 'hud', value: 'on' });   // (on already, in a new app)
+    aware.heard('light mode please'); const inHud = (await tool({ action: 'change', setting: 'theme', value: 'light' })).out; aware.heard('put it back'); await tool({ action: 'undo' });
+    aware.heard('turn off the HUD'); await tool({ action: 'change', setting: 'hud', value: 'off' }); const left = !document.querySelector('#hudmute'); document.querySelector('[data-tab="me"]').click();
+    const was = root.dataset.theme, other = was === 'light' ? 'dark' : 'light';
+    aware.heard('summarise this page'); await tool({ action: 'change', setting: 'theme', value: other }); const kept = root.dataset.theme === was;
+    aware.heard(other + ' mode please'); const say = (await tool({ action: 'change', setting: 'theme', value: other })).out; const changed = root.dataset.theme === other && row() === (other === 'light');
+    aware.heard('put it back'); await tool({ action: 'undo' }); const back = root.dataset.theme === was && row() === (was === 'light');
+    aware.heard('turn on live trading'); const no = (await tool({ action: 'change', setting: 'live trading', value: 'on' })).out;
+    const list = (await tool({ action: 'list' })).out, missing = rules.idsOn('pc').filter((id) => !list.includes('- ' + id + ' ('));
+    return { left, toldOfHud: /HUD itself stays dark/.test(inHud), kept, changed, back, refused: /can't change LIVE Trading myself/.test(no), missing, unknown: list.split('\\n').filter((l) => l.includes('not known')), say };
+  })()`);
+  console.log('its own settings: ' + JSON.stringify(own));
+  if (!own.left || !own.toldOfHud || !own.kept || !own.changed || !own.back || !own.refused || own.missing.length || own.unknown.length) return end("Atlas's own settings don't work in the page");
   end('');
 })().catch((e) => end(String((e && e.stack) || e)));
 require('./crawl-main.js');

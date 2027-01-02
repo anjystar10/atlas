@@ -9,7 +9,7 @@
 
 import { parsePlanTree, planText, planProgress, missionDefaults, mayUse as crewMayUse, recordMissing as crewRecordMissing, accessOf, TRADING_OFF, capabilityOf, narrowAccess, budgetCheck, usageToday, dayOf, agentSlice,
   dryRunSkips, refused, emitter, MAX_AGENT_DEPTH, MAX_AGENT_CHILDREN, MAX_AGENT_TREE } from './crew.js';
-import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired } from './autonomy.js';   // >>> autonomy
+import { planKindsOf, batch as autonomyBatch, expired as autonomyExpired, worked } from './autonomy.js';   // >>> autonomy
 
 import { detailOf, actionHash, fingerprint } from './approvalid.js';   // which request a yes answers
 export const S = {
@@ -539,8 +539,7 @@ export function createBots(deps) {
       }
       if (act !== 'ask') {
         j.approval = { ...a, decision: act === 'go' ? 'approved' : act === 'deny' ? 'denied' : 'undone', auto: act !== 'undone', ok: tokenOf(a), askedAt: now() };
-        step(j, act === 'go' ? `Did it on its own${why ? ` (${why})` : ''}: ${a.what}` : act === 'deny' ? `Not done: you never allow ${ex.label(a.category).toLowerCase()}: ${a.what}` : 'You tapped Undo: ' + a.what);
-        if (act === 'go' && ex.autonomy) ex.autonomy.noteDone(a.what, a.kind);
+        step(j, act === 'go' ? `Going ahead on its own${why ? ` (${why})` : ''}: ${a.what}` : act === 'deny' ? `Not done: you never allow ${ex.label(a.category).toLowerCase()}: ${a.what}` : 'You tapped Undo: ' + a.what);
         // straight back in the queue: the decision is acted on at the start of its next turn, like a tapped one
         move(j, S.AWAITING_APPROVAL, now()); move(j, S.QUEUED, now()); j.current = null;
         await persist(); changed(); deps.setTimer(pump, 0);
@@ -661,7 +660,8 @@ export function createBots(deps) {
     }
     if (!a.auto) step(j, 'You approved: ' + a.what);
     if (!a.tool) { j.notes.push(`The user approved: ${a.what}. Go ahead with exactly that.`); persist(); return; }
-    const r = await runTool(j, { name: a.tool, args: a.args || {}, id: null }, true, a.what);
+    const r = await runTool(j, { name: a.tool, args: a.args || {}, id: null }, true, a.what), au = a.auto && ex && ex.autonomy;
+    if (au && worked(r)) au.noteDone(a.what, a.kind);   // listed as done without asking only now that it is
     j.notes.push(`Approved and done: ${a.what}. Result: ${String(r.out || '').split('\n')[0].slice(0, 300)}`);
     persist();
     if (r.handover) await handOver(j, r.handover);

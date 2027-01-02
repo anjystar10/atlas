@@ -18,6 +18,7 @@ globalThis.window = { atlasHost: {
 
 const aware = await import('../renderer/aware.js');
 const brain = await import('../renderer/brain.js');
+brain.ui.reached = () => true;   // here he has every reply in front of him (what that takes: voicelive.test.mjs, seen.e2e.js)
 const { S, LABELS, FINAL, tokenOf } = await import('../renderer/bots.js');
 const store = await import('../renderer/store.js');
 const { db } = store;

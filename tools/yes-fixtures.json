@@ -1,0 +1,79 @@
+{
+  "about": "Whose yes it is, and to what (rust/crates/atlas-rules/src/yes.rs). The phone, the PC and Rust ask the same questions here: YesRulesTest.kt, yes.test.mjs, tests/yes.rs. args and out are those of atlas_rules::dispatch.",
+  "cases": [
+    { "name": "his own hand, and a yes", "rule": "yes.judge", "args": { "text": "yes", "hand": true, "trust": "typed" }, "out": { "yes": true, "always": false, "no": null, "why": "" } },
+    { "name": "another program typed it", "rule": "yes.judge", "args": { "text": "yes", "hand": false, "trust": "typed" }, "out": { "yes": false, "always": false, "no": "hand", "why": "" } },
+    { "name": "nobody knows whose hand", "rule": "yes.judge", "args": { "text": "yes", "trust": "typed" }, "out": { "yes": false, "always": false, "no": "hand", "why": "" } },
+    { "name": "nobody knows how sure", "rule": "yes.judge", "args": { "text": "yes", "hand": true }, "out": { "yes": false, "always": false, "no": "unsure", "why": "their message was spoken and the speech engine wasn't sure it heard it right" } },
+    { "name": "always, typed", "rule": "yes.judge", "args": { "text": "yes, always", "hand": true, "trust": "typed" }, "out": { "yes": true, "always": true, "no": null, "why": "" } },
+    { "name": "a plain yes without a score counts once", "rule": "yes.judge", "args": { "text": "Yes, go ahead.", "hand": true, "trust": "none" }, "out": { "yes": true, "always": false, "no": null, "why": "" } },
+    { "name": "always without a score", "rule": "yes.judge", "args": { "text": "yes, always", "hand": true, "trust": "none" }, "out": { "yes": false, "always": false, "no": "unsure", "why": "their message was spoken through a speech engine that can't say how sure it is, so only a short, plain yes counts" } },
+    { "name": "a no", "rule": "yes.judge", "args": { "text": "no, don't", "hand": false, "trust": "unsure" }, "out": { "yes": false, "always": false, "no": "words", "why": "their message says no" } },
+
+    { "name": "typed is sure", "rule": "yes.sure", "args": { "trust": "typed" }, "out": true },
+    { "name": "a good score is", "rule": "yes.sure", "args": { "trust": "sure" }, "out": true },
+    { "name": "no score isn't", "rule": "yes.sure", "args": { "trust": "none" }, "out": false },
+    { "name": "nobody says how sure", "rule": "yes.sure", "args": {}, "out": false },
+
+    { "name": "seen, and the newest", "rule": "yes.put", "args": { "told": ["gym"], "newest": true, "reached": true }, "out": { "can": ["gym"], "missed": false } },
+    { "name": "part of it never reached him", "rule": "yes.put", "args": { "told": ["gym"], "newest": true, "reached": false }, "out": { "can": [], "missed": true } },
+    { "name": "something newer stands below it", "rule": "yes.put", "args": { "told": ["gym"], "newest": false, "reached": true }, "out": { "can": [], "missed": false } },
+    { "name": "nobody knows", "rule": "yes.put", "args": { "told": ["gym"] }, "out": { "can": [], "missed": false } },
+    { "name": "it asked nothing", "rule": "yes.put", "args": { "told": [], "newest": true, "reached": false }, "out": { "can": [], "missed": false } },
+
+    { "name": "a button that showed one request", "rule": "yes.heard", "args": { "only": ["a"], "spoken": false, "listened": null, "now": { "can": ["b"], "missed": true } }, "out": { "can": ["a"], "missed": false } },
+    { "name": "a button that can answer nothing", "rule": "yes.heard", "args": { "only": [], "spoken": true, "listened": { "can": ["b"] }, "now": { "can": ["b"] } }, "out": { "can": [], "missed": false } },
+    { "name": "said: what had reached him at his first sound", "rule": "yes.heard", "args": { "only": null, "spoken": true, "listened": { "can": [], "missed": true }, "now": { "can": ["b"], "missed": false } }, "out": { "can": [], "missed": true } },
+    { "name": "typed: what has reached him now", "rule": "yes.heard", "args": { "only": null, "spoken": false, "listened": { "can": ["old"] }, "now": { "can": ["b"], "missed": false } }, "out": { "can": ["b"], "missed": false } },
+    { "name": "said without the microphone's word", "rule": "yes.heard", "args": { "only": null, "spoken": true, "listened": null, "now": { "can": ["b"], "missed": false } }, "out": { "can": ["b"], "missed": false } },
+
+    { "name": "one thing, still waiting", "rule": "yes.answers", "args": { "can": ["a"], "waiting": ["b", "a"] }, "out": "a" },
+    { "name": "two things", "rule": "yes.answers", "args": { "can": ["a", "b"], "waiting": ["a", "b"] }, "out": null },
+    { "name": "no longer waiting", "rule": "yes.answers", "args": { "can": ["a"], "waiting": ["b"] }, "out": null },
+    { "name": "nothing", "rule": "yes.answers", "args": { "can": [], "waiting": ["a"] }, "out": null },
+
+    { "name": "all his", "rule": "yes.join", "args": { "parts": [{ "hand": true, "trust": "typed", "can": ["a", "b"] }, { "hand": true, "trust": "sure", "can": ["b", "a"] }] }, "out": { "hand": true, "trust": "sure", "can": ["a", "b"] } },
+    { "name": "one part another app typed", "rule": "yes.join", "args": { "parts": [{ "hand": true, "trust": "typed", "can": ["a"] }, { "hand": false, "trust": "typed", "can": ["a"] }, { "hand": true, "trust": "typed", "can": ["a"] }] }, "out": { "hand": false, "trust": "typed", "can": ["a"] } },
+    { "name": "one part without a mark", "rule": "yes.join", "args": { "parts": [{ "hand": true, "trust": "typed", "can": ["a"] }, { "trust": "typed", "can": ["a"] }] }, "out": { "hand": false, "trust": "typed", "can": ["a"] } },
+    { "name": "the worst hearing, and only what all could answer", "rule": "yes.join", "args": { "parts": [{ "hand": true, "trust": "none", "can": ["a"] }, { "hand": true, "trust": "unsure", "can": ["b"] }] }, "out": { "hand": true, "trust": "unsure", "can": [] } },
+    { "name": "a part whose trust nobody knows", "rule": "yes.join", "args": { "parts": [{ "hand": true, "trust": "typed", "can": ["a"] }, { "hand": true, "can": ["a"] }] }, "out": { "hand": true, "trust": "unsure", "can": ["a"] } },
+    { "name": "no parts", "rule": "yes.join", "args": { "parts": [] }, "out": { "hand": false, "trust": "unsure", "can": [] } },
+
+    { "name": "his answer to a bot", "rule": "yes.mayPassOn", "args": { "answer": "fifty", "text": "fifty", "trust": "none", "hand": true, "others": false }, "out": true },
+    { "name": "fifteen or fifty", "rule": "yes.mayPassOn", "args": { "answer": "fifty", "text": "fifty", "trust": "unsure", "hand": true, "others": false }, "out": false },
+    { "name": "another app typed it", "rule": "yes.mayPassOn", "args": { "answer": "fifty", "text": "fifty", "trust": "typed", "hand": false, "others": false }, "out": false },
+    { "name": "another app's words went along", "rule": "yes.mayPassOn", "args": { "answer": "fifty", "text": "what time is it?", "trust": "typed", "hand": true, "others": true }, "out": false },
+    { "name": "nobody says whether others went along", "rule": "yes.mayPassOn", "args": { "answer": "fifty", "text": "fifty", "trust": "typed", "hand": true }, "out": false },
+    { "name": "a no always counts", "rule": "yes.mayPassOn", "args": { "answer": "no", "text": "", "trust": "unsure", "hand": false, "others": true }, "out": true },
+
+    { "name": "every word is said", "rule": "yes.saysAll", "args": { "text": "**Waiting for your OK:** Send “hi”\nTo: bob@example.com" }, "out": true },
+    { "name": "code isn't", "rule": "yes.saysAll", "args": { "text": "Run ```rm```" }, "out": false },
+    { "name": "an address isn't", "rule": "yes.saysAll", "args": { "text": "Open HTTPS://a.example/x" }, "out": false },
+    { "name": "nor one without https", "rule": "yes.saysAll", "args": { "text": "Open www.example.com" }, "out": false },
+    { "name": "nor a link's", "rule": "yes.saysAll", "args": { "text": "See [this](https://a.example)" }, "out": false },
+
+    { "name": "seen", "rule": "yes.reached", "args": { "seen": true, "saidAll": false, "text": "Run ```rm```" }, "out": true },
+    { "name": "said to its end", "rule": "yes.reached", "args": { "seen": false, "saidAll": true, "text": "Pay Bob?" }, "out": true },
+    { "name": "said, but it has code in it", "rule": "yes.reached", "args": { "seen": false, "saidAll": true, "text": "Run ```rm```?" }, "out": false },
+    { "name": "neither", "rule": "yes.reached", "args": { "text": "Pay Bob?" }, "out": false }
+  ],
+  "worked": [
+    { "result": "Sent “Rent” to ada@example.com.", "out": true }, { "result": "", "out": true }, { "result": "Saved. No error.", "out": true },
+    { "result": null, "out": false }, { "result": "Error: that phone number doesn't look right.", "out": false }, { "result": "Nothing was deleted: there is no trash folder.", "out": false },
+    { "result": "The page changed while waiting, so I didn't do it. Read it again.", "out": false }, { "result": "The user said no to that.", "out": false },
+    { "result": "This mailbox has no archive folder, so nothing was moved.", "out": false }, { "result": "Not done: this needs the user's OK", "out": false },
+    { "result": "That's a password field: the user signs in themselves.", "out": false }, { "result": "The page is open.", "out": true }
+  ],
+  "views": [
+    { "name": "taller than the window, in any order", "from": 0.2, "steps": [
+      { "w": 500, "h": 1000, "span": [0, 300], "all": false }, { "w": 500, "h": 1000, "span": [700, 1000], "all": false },
+      { "w": 500, "h": 1000, "span": [250, 550], "all": false }, { "w": 500, "h": 1000, "span": [450, 750], "all": true }] },
+    { "name": "one that fits", "from": 0, "steps": [{ "w": 500, "h": 200, "span": [0, 200], "all": true }] },
+    { "name": "only from where the question begins", "from": 0.8, "steps": [{ "w": 500, "h": 1000, "span": [800, 1000], "all": true }] },
+    { "name": "its very end, at least", "from": 1, "steps": [{ "w": 500, "h": 1000, "span": [0, 900], "all": false }, { "w": 500, "h": 1000, "span": [900, 1000], "all": true }] },
+    { "name": "not drawn", "from": 0, "steps": [{ "w": 500, "h": 0, "span": [0, 1000], "all": false }] },
+    { "name": "drawn anew in another size", "from": 0, "steps": [{ "w": 500, "h": 1000, "span": [0, 600], "all": false }, { "w": 400, "h": 1200, "span": [600, 1200], "all": false }, { "w": 400, "h": 1200, "span": [0, 600], "all": true }] },
+    { "name": "another message", "from": 0, "steps": [{ "id": "a", "w": 500, "h": 1000, "span": [0, 600], "all": false }, { "id": "b", "w": 500, "h": 1000, "span": [500, 1000], "all": false }] },
+    { "name": "nothing in view", "from": 0, "steps": [{ "w": 500, "h": 100, "all": false }] }
+  ]
+}

@@ -7,8 +7,9 @@
 //
 // Pure: no imports from the app except the shared model and the schedule reader, so the tests run in plain Node.
 
-import { normalizeBot, CAP_IDS, CAP_LABELS, DEFAULT_BUDGET } from './crew.js';
+import { narrowAccess, normalizeBot, CAP_IDS, CAP_LABELS, DEFAULT_BUDGET } from './crew.js';
 import { parseSchedule, describeSchedule } from './botx.js';
+import { rule, strict, whole, zone } from './rules.js';
 
 export const TEMPLATES_V = 1;
 
@@ -166,7 +167,7 @@ export const template = (id) => BY_ID.get(String(id || '').toLowerCase()) || TEM
 
 const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9#@ ]+/g, ' ').split(/\s+/).filter(Boolean);
 /** Templates that fit a request, best first: [{template, score}]. Phrases count most, then words. */
-export function matchTemplates(request) {
+function matchTemplates(request) {
   const text = ' ' + String(request || '').toLowerCase().replace(/[^a-z0-9#@ ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
   const w = new Set(words(request));
   const out = [];
@@ -181,7 +182,7 @@ export function matchTemplates(request) {
 
 const hasTime = (s) => /\d|\b(am|pm|noon|midday|midnight|morning|afternoon|evening|night|tonight)\b/.test(String(s || '').toLowerCase());
 /** The schedule a request asks for ("every day", "every weekday at 8am"…), or null. */
-export function scheduleIn(request, now = Date.now()) {
+function scheduleIn(request, now = Date.now()) {
   const t = String(request || '').toLowerCase();
   const m = /\b(every\s+[a-z0-9: ]+?|daily(?:\s+at\s+[a-z0-9: ]+)?|each\s+(?:day|morning|evening|night|week)[a-z0-9: ]*?)(?=$|[.,;!?]| and | to | then )/.exec(t);
   if (!m) return null;
@@ -207,7 +208,7 @@ export function accessLines(access) {
  * A standing-bot record (spec §2.1, v2) from a template. [opts]: name, schedule ({text} or a schedule text — replaces the
  * first schedule trigger's timing and turns it on), goal (the first schedule trigger's goal), extraInstructions.
  */
-export function instantiate(templateId, opts = {}, now = Date.now(), id) {
+function instantiate(templateId, opts = {}, now = Date.now(), id) {
   const t = typeof templateId === 'object' ? templateId : template(templateId);
   if (!t) return null;
   const triggers = t.triggers.map((x) => ({ ...x, config: { ...x.config } }));
@@ -232,9 +233,9 @@ export function instantiate(templateId, opts = {}, now = Date.now(), id) {
  * what the user is agreeing to. null when no template fits (Atlas then makes a custom bot or just does the job).
  */
 export function propose(request, opts = {}, now = Date.now()) {
-  const pick = opts.template ? template(opts.template) : (matchTemplates(request)[0] || {}).template;
+  const pick = opts.template ? template(opts.template) : (matchTemplatesR(request)[0] || {}).template;
   if (!pick) return null;
-  let sched = opts.schedule ? { text: opts.schedule } : scheduleIn(request, now);
+  let sched = opts.schedule ? { text: opts.schedule } : scheduleInR(request, now);
   // "every day" with no time keeps the template's own time ("every day at 6pm" for reels), when it has a daily one
   if (sched && !opts.schedule && sched.schedule.kind === 'daily' && !hasTime(sched.text)) {
     const base = pick.triggers.find((x) => x.type === 'schedule');
@@ -242,7 +243,7 @@ export function propose(request, opts = {}, now = Date.now()) {
     if (bp && !bp.error && bp.kind === 'daily') sched = { text: `${sched.text} at ${bp.time}`, schedule: { ...sched.schedule, time: bp.time } };
   }
   const asked = [opts.extraInstructions, request && String(request).trim() ? `They asked: "${String(request).trim().slice(0, 300)}"` : ''].filter(Boolean).join(' ');
-  const bot = instantiate(pick, { name: opts.name, schedule: sched && sched.text, goal: opts.goal, extraInstructions: asked }, now, opts.id || 'draft');
+  const bot = instantiateR(pick, { name: opts.name, schedule: sched && sched.text, goal: opts.goal, extraInstructions: asked }, now, opts.id || 'draft');
   const timing = bot.triggers.filter((x) => x.enabled && x.type === 'schedule' && x.config.parsed).map((x) => describeSchedule(x.config.parsed));
   return { template: pick.id, bot, access: accessLines(bot.access), asks: pick.asks, setup: pick.setup, timing, budget: bot.budget };
 }
@@ -259,3 +260,16 @@ export function proposalText(p) {
   if (p.setup.length) lines.push('You\'ll need: ' + p.setup.join('; ') + '.');
   return lines.join('\n');
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const matchTemplatesR = (request) => rule('templates.match', () => ({ r: String(request || ''), templates: TEMPLATES.map((t) => ({ id: t.id, match: t.match })) }), () => matchTemplates(request),
+  (out) => out.map(([id, score]) => { const t = TEMPLATES.find((x) => x.id === id); if (!t) throw new Error('no such template'); return { template: t, score }; }));
+const scheduleInR = (request, now = Date.now()) => rule('templates.scheduleIn', () => ({ r: String(request || ''), now: whole(now), tz: zone() }), () => scheduleIn(request, now));
+/** A new bot's record, its access included: when the copies differ, each permission is the smaller of the two. */
+const instantiateR = (templateId, opts = {}, now = Date.now(), id) => strict('templates.instantiate', () => {
+  const t = typeof templateId === 'object' ? templateId : template(templateId), o = opts || {}; if (!t) throw new Error('no such template');
+  return { template: t, now: whole(now), id: id || '', tz: zone(), opts: { name: o.name, goal: o.goal ? String(o.goal) : undefined, schedule: o.schedule ? (typeof o.schedule === 'string' ? o.schedule : o.schedule.text) : undefined, extraInstructions: o.extraInstructions ? String(o.extraInstructions) : undefined, createdBy: o.createdBy } };
+}, () => instantiate(templateId, opts, now, id), (r, own) => ({ ...own, access: narrowAccess(own.access, r.access) }));
+export { matchTemplatesR as matchTemplates, scheduleInR as scheduleIn, instantiateR as instantiate };

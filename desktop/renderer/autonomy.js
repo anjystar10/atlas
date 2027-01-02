@@ -13,6 +13,7 @@
 // The safety rules (never weakened here): only the user's own tap or own message makes a grant; the high tier always
 // asks and no grant or level covers it; money (mustAsk) always asks; content from pages, emails or bots never approves.
 
+import { rule, strict, whole } from './rules.js';
 export const LEVELS = ['careful', 'balanced', 'autopilot'];
 export const DEFAULT_LEVEL = 'balanced';
 export const LEVEL_LABELS = {
@@ -72,7 +73,7 @@ export const KIND_CATEGORY = { message_send: 'message', message_reply: 'message'
 const RISKY_SCHEMES = ['tel:', 'sms:', 'smsto:', 'mailto:', 'mms:', 'whatsapp:'];
 
 /** Normalises an email address or phone number so "Bob@X.com" and "bob@x.com", "+234 801…" and "+234801…" match. */
-export function normRecipient(r) {
+function normRecipient(r) {
   const s = String(r || '').trim().toLowerCase();
   if (!s) return '';
   const email = s.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/);
@@ -81,7 +82,7 @@ export function normRecipient(r) {
   return digits.replace(/\D/g, '').length >= 6 ? digits.replace(/(?!^)\+/g, '') : s.replace(/\s+/g, ' ');
 }
 /** Every recipient named in a "to" field (commas, semicolons, "Name <a@b.c>"). */
-export function recipientsIn(to) {
+function recipientsIn(to) {
   return String(to || '').split(/[,;]+/).map((p) => { const m = p.match(/<([^>]+)>/); return normRecipient(m ? m[1] : p); }).filter(Boolean);
 }
 /** All of them already known (sent to before with the user's OK)? An empty list is never "known". */
@@ -94,7 +95,7 @@ export function allKnown(recipients, known) {
  * The kind of an action from the tool, its arguments and what it says (category: the older guess, if already made).
  * ctx: { known: [recipients], replyThread: bool, live: bool, money: bool }
  */
-export function kindFor(tool, args = {}, category = null, ctx = {}) {
+function kindFor(tool, args = {}, category = null, ctx = {}) {
   const a = args || {};
   switch (tool) {
     case 'email_send': return ctx.replyThread ? 'message_reply' : (allKnown(recipientsIn(ctx.to || a.to), ctx.known) ? 'message_send' : 'message_new');
@@ -154,7 +155,7 @@ export function allowsMore(a, b, cat = (id) => id, bot = (id) => id) {
 }
 export const levelOf = (policy) => (LEVELS.includes(policy && policy.level) ? policy.level : DEFAULT_LEVEL);
 /** The level a bot works at: its own choice, but never bolder than the global level. */
-export function effectiveLevel(policy, botId) {
+function effectiveLevel(policy, botId) {
   const g = levelOf(policy);
   const b = botId && policy && policy.botLevels ? policy.botLevels[botId] : null;
   return LEVELS.includes(b) && rank(b) < rank(g) ? b : g;
@@ -182,7 +183,7 @@ export function coveringGrant(policy, kind, where = {}) {
  * out: { act: 'go' | 'undo' | 'ask' | 'deny', tier, kind, why }
  *   go: just do it (noted in Recent); undo: do it after UNDO_MS unless the user taps Undo; ask: wait for the user; deny: the user never allows it.
  */
-export function decide(policy, { kind, mustAsk = false, botId = null, missionId = null, day = null, planKinds = null } = {}) {
+function decide(policy, { kind, mustAsk = false, botId = null, missionId = null, day = null, planKinds = null } = {}) {
   const k = KINDS[kind] ? kind : 'other';
   const tier = mustAsk ? 'high' : tierOf(k);
   const cat = KIND_CATEGORY[k];
@@ -201,7 +202,7 @@ export function decide(policy, { kind, mustAsk = false, botId = null, missionId 
 }
 
 /** The kinds a plan's steps need (approving the plan approves these for that mission; high kinds never). */
-export function planKindsOf(steps, guess) {
+function planKindsOf(steps, guess) {
   const out = [];
   for (const s of steps || []) {
     const text = typeof s === 'string' ? s : (s && s.text) || '';
@@ -213,7 +214,7 @@ export function planKindsOf(steps, guess) {
 }
 
 /** A new grant ({grant} or {error}); scope 'always' | 'today' | 'bot' | 'mission'. High kinds can't be granted. */
-export function makeGrant(kind, scope, { botId = null, missionId = null, day = null, at = 0 } = {}) {
+function makeGrant(kind, scope, { botId = null, missionId = null, day = null, at = 0 } = {}) {
   if (!KINDS[kind]) return { error: 'unknown kind' };
   if (tierOf(kind) === 'high') return { error: `“${kindLabel(kind)}” always asks; it can't be allowed in advance.` };
   if (tierOf(kind) === 'free') return { error: 'That never needs an OK.' };
@@ -226,7 +227,7 @@ export function makeGrant(kind, scope, { botId = null, missionId = null, day = n
   return { grant: g };
 }
 /** The grants with this one added (replacing the same kind + scope + target), old "today" grants dropped, capped at 100. */
-export function addGrant(grants, g, today = null) {
+function addGrant(grants, g, today = null) {
   const same = (x) => x.kind === g.kind && x.scope === g.scope && (x.botId || null) === (g.botId || null) && (x.missionId || null) === (g.missionId || null);
   const out = (grants || []).filter((x) => !same(x) && !(x.scope === 'today' && today && x.day !== today));
   out.push(g);
@@ -248,7 +249,7 @@ export function grantText(g, botName = (id) => id) {
  * After the user approves a kind (a tap, or their own "yes"): the new count, and whether to offer "Always allow this?"
  * now (once per kind, after SUGGEST_AFTER approvals, never for high or free kinds).
  */
-export function afterApproval(counts, suggested, kind) {
+function afterApproval(counts, suggested, kind) {
   const n = ((counts && counts[kind]) || 0) + 1;
   const offer = n >= SUGGEST_AFTER && tierOf(kind) === 'medium' && !(suggested || []).includes(kind);
   return { count: n, offer };
@@ -263,7 +264,7 @@ export function batch(pending) {
 }
 
 /** Is a waiting approval too old to act on? (where: 'chat' | 'bot' | 'laptop') */
-export function expired(askedAt, now, where = 'bot') {
+function expired(askedAt, now, where = 'bot') {
   const ttl = ASK_TTL_MS[where] || ASK_TTL_MS.bot;
   return !!askedAt && now - askedAt > ttl;
 }
@@ -272,16 +273,49 @@ export function expired(askedAt, now, where = 'bot') {
  * Who may change autonomy: only the user's tap in Me, or their own message (consent.yes) for a more careful level.
  * Making Atlas BOLDER from chat needs the user's own message to say so (consent.yes); content never counts.
  */
-export function canChangeLevel(from, to, { byTap = false, consentYes = false } = {}) {
+function canChangeLevel(from, to, { byTap = false, consentYes = false } = {}) {
   if (!LEVELS.includes(to)) return { ok: false, why: 'unknown level' };
   if (byTap) return { ok: true };
   if (rank(to) <= rank(from)) return { ok: true };
   return consentYes ? { ok: true } : { ok: false, why: "only the user's own words can make Atlas ask less" };
 }
 
+/** Did an action Atlas took without asking happen, going by what came back (null: it broke off)? Only then is it listed as done. (Rust: autonomy.worked.) */
+export const worked = (r) => r != null && typeof r.out === 'string' && !/^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b|that's a password field)/i.test(r.out);
 /** One short line for the brief, so Atlas knows how freely it may act. */
-export function briefLine(policy) {
+function briefLine(policy) {
   const lv = levelOf(policy);
   const n = ((policy && policy.grants) || []).length;
   return `Autonomy: ${lv}${n ? ` (${n} standing permission${n === 1 ? '' : 's'})` : ''}. Small private actions just happen with Undo; money, deleting, new people and security always ask.`;
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const words = (v) => (v == null ? undefined : String(v));
+const TIER = (kind) => TIERS.indexOf(tierOf(kind));
+/** What the rules look at in a policy (not who he has messaged, nor his own rules in words). */
+const held = (p) => (p ? { level: p.level, botLevels: p.botLevels, grants: p.grants, modes: p.modes } : null);
+const normRecipientR = (r) => rule('autonomy.normRecipient', () => ({ r: String(r || '') }), () => normRecipient(r));
+const recipientsInR = (to) => rule('autonomy.recipientsIn', () => ({ to: String(to || '') }), () => recipientsIn(to));
+const kindForR = (tool, args = {}, category = null, ctx = {}) => strict('autonomy.kindFor', () => {
+  const a = args || {};
+  return { tool: tool ?? null, category: category ?? null, args: { to: words(a.to), url: words(a.url), action: typeof a.action === 'string' ? a.action : undefined },
+    ctx: { known: (ctx.known || []).map((x) => String(x || '')), replyThread: !!ctx.replyThread, to: ctx.to ? String(ctx.to) : undefined, live: !!ctx.live, money: !!ctx.money, what: String(ctx.what || '') } };
+}, () => kindFor(tool, args, category, ctx), (r, own) => (Object.hasOwn(KINDS, String(r)) && TIER(r) > TIER(own) ? r : own));
+const effectiveLevelR = (policy, botId) => strict('autonomy.effectiveLevel', () => ({ policy: held(policy), botId: words(botId) }), () => effectiveLevel(policy, botId), (r, own) => (LEVELS.includes(r) && rank(r) < rank(own) ? r : own));
+const BOLD = ['deny', 'ask', 'undo', 'go'];
+const decideR = (policy, x = {}) => strict('autonomy.decide', () => ({ policy: held(policy), kind: words(x.kind), where: { mustAsk: !!x.mustAsk, botId: x.botId, missionId: x.missionId, day: x.day, planKinds: Array.isArray(x.planKinds) ? x.planKinds : undefined } }),
+  () => decide(policy, x), (r, own) => (BOLD.includes(r.act) && BOLD.indexOf(r.act) < BOLD.indexOf(own.act) ? { ...own, act: r.act, why: String(r.why || own.why) } : own));   // (the kind stays the JavaScript's: a permission he gives would be for it)
+const planKindsOfR = (steps, guess) => strict('autonomy.planKindsOf', () => { const t = (steps || []).map((s) => (typeof s === 'string' ? s : (s && s.text) || '')); return { steps: t, guesses: t.map((x) => (guess ? guess(x) ?? null : null)) }; },
+  () => planKindsOf(steps, guess), (r, own) => own.filter((k) => r.includes(k)));
+const makeGrantR = (kind, scope, w = {}) => strict('autonomy.makeGrant', () => ({ kind, scope, botId: w.botId, missionId: w.missionId, day: w.day, at: w.at || 0 }), () => makeGrant(kind, scope, w),
+  (r, own) => (own.error ? own : r.error ? r : { error: "Atlas couldn't settle that permission, so nothing was allowed." }));
+const addGrantR = (grants, g, today = null) => rule('autonomy.addGrant', () => ({ grants: grants || [], g, today }), () => addGrant(grants, g, today),
+  // the grants themselves, with whatever a newer Atlas wrote into them: Rust gives back only the fields it knows
+  (out) => out.map((o) => { const k = (x) => JSON.stringify([x.kind, x.scope, x.botId || '', x.missionId || '', x.day || '', x.at || 0]); const x = [g, ...(grants || [])].find((y) => k(y) === k(o)); if (!x) throw new Error('a grant came back changed'); return x; }));
+const afterApprovalR = (counts, suggested, kind) => rule('autonomy.afterApproval', () => ({ count: (counts && counts[kind]) || 0, suggested: suggested || [], kind }), () => afterApproval(counts, suggested, kind));
+const expiredR = (askedAt, now, where = 'bot') => strict('autonomy.expired', () => ({ at: whole(askedAt || 0), now: whole(now), where }), () => expired(askedAt, now, where), () => true);
+const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (!own.ok || r.ok === true ? own : { ok: false, why: String(r.why || "Atlas couldn't settle that change") }));
+const briefLineR = (policy) => rule('autonomy.briefLine', () => ({ policy: held(policy) }), () => briefLine(policy));
+export { normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };

@@ -9,6 +9,7 @@
 //
 // Pure functions only (no imports): the app passes in what they need, so they run the same in tests.
 
+import { rule, strict } from './rules.js';
 export const RECENT_DAYS = 5;
 export const CHECK_EVERY_MS = 12 * 3600_000;
 export const BRIEF_MAX = 700;
@@ -19,7 +20,7 @@ export function parseVersion(v) {
   return m ? [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)] : null;
 }
 /** -1, 0 or 1; an unreadable version is older than any readable one. */
-export function compareVersions(a, b) {
+function compareVersions(a, b) {
   const x = parseVersion(a), y = parseVersion(b);
   if (!x || !y) return x ? 1 : y ? -1 : 0;
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
@@ -27,7 +28,7 @@ export function compareVersions(a, b) {
 }
 
 /** The changelog's versions, newest first, each cleaned up. Accepts the parsed JSON or its text. */
-export function parseChangelog(src) {
+function parseChangelog(src) {
   let o = src;
   if (typeof src === 'string') { try { o = JSON.parse(src); } catch { return []; } }
   const list = Array.isArray(o) ? o : (o && Array.isArray(o.versions) ? o.versions : []);
@@ -54,14 +55,14 @@ export function between(cl, from, to) {
  * in use here (a chat or a Log), so a missing [last] means it was updated from a version before this feature.
  * → { kind: 'fresh' | 'same' | 'updated' | 'downgraded', from }
  */
-export function launchState(last, current, hadData) {
+function launchState(last, current, hadData) {
   if (!last) return hadData ? { kind: 'updated', from: null } : { kind: 'fresh', from: null };
   const c = compareVersions(current, last);
   return c === 0 ? { kind: 'same', from: last } : c > 0 ? { kind: 'updated', from: last } : { kind: 'downgraded', from: last };
 }
 
 /** The one chat message after an update, in Atlas's voice. [where]: "on your phone" / "on your PC". */
-export function updatedMessage(cl, from, to, where = '') {
+function updatedMessage(cl, from, to, where = '') {
   const notes = between(cl, from, to).flatMap((e) => e.notes);
   const head = `I've been updated to ${to}${where ? ' ' + where : ''}` + (from ? ` (from ${from})` : '') + '.';
   if (!notes.length) return head;
@@ -77,7 +78,7 @@ export const identityLine = (version, device) => `You are Atlas ${version || '(u
  * an available update. Short: they go in front of every turn.
  * s = { version, device, updatedAt, from, now, others: [{ name, platform, app }], latest, checkedAt }
  */
-export function briefLines(cl, s) {
+function briefLines(cl, s) {
   const out = [];
   const now = s.now || Date.now();
   if (s.updatedAt && now - s.updatedAt < RECENT_DAYS * 86400000) {
@@ -117,7 +118,7 @@ export function aboutText(cl, s, max = 4) {
 }
 
 /** latest.json from CI → { version, versionCode, url, sha256, notes, size } or null when it isn't usable. */
-export function parseLatest(src) {
+function parseLatest(src) {
   let o = src;
   if (typeof src === 'string') { try { o = JSON.parse(src); } catch { return null; } }
   if (!o || !parseVersion(o.version) || typeof o.url !== 'string' || !/^https:\/\//.test(o.url)) return null;
@@ -134,7 +135,7 @@ export function parseLatest(src) {
 }
 
 /** Is [latest] newer than what's installed? versionCode decides when both have one (the phone); else the version. */
-export function isNewer(latest, installed) {
+function isNewer(latest, installed) {
   if (!latest || !installed) return false;
   if (latest.versionCode > 0 && installed.versionCode > 0 && latest.versionCode !== installed.versionCode) return latest.versionCode > installed.versionCode;
   return compareVersions(latest.version, installed.version) > 0;
@@ -144,10 +145,25 @@ export function isNewer(latest, installed) {
 export const checkDue = (lastCheck, now) => !lastCheck || now - lastCheck >= CHECK_EVERY_MS || now < lastCheck;
 
 /** Should the user hear about [latest] now? Once per version. */
-export const shouldAnnounce = (latest, installed, announcedVersion) => isNewer(latest, installed) && announcedVersion !== latest.version;
+export const shouldAnnounce = (latest, installed, announcedVersion) => isNewerR(latest, installed) && announcedVersion !== latest.version;
 
 /** The one chat line when an update is out. */
-export function availableMessage(latest, installed, where = '') {
+function availableMessage(latest, installed, where = '') {
   const notes = latest.notes.slice(0, 3);
   return `Atlas ${latest.version} is out${where ? ' for ' + where : ''} (you have ${installed.version}).` + (notes.length ? ' New: ' + notes.join('; ') + '.' : '') + ' Say "update Atlas" when you want it.';
 }
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const text = (v) => (v == null ? null : String(v));
+const compareVersionsR = (a, b) => rule('updates.compare', () => ({ a: text(a), b: text(b) }), () => compareVersions(a, b));
+const parseChangelogR = (src) => rule('updates.changelog', () => ({ changelog: src ?? null }), () => parseChangelog(src));
+const launchStateR = (last, current, hadData) => rule('updates.launch', () => ({ last: last ? String(last) : null, current: String(current ?? ''), hadData: !!hadData }), () => launchState(last, current, hadData));
+const updatedMessageR = (cl, from, to, where = '') => rule('updates.message', () => ({ changelog: cl, from: from || null, to, where }), () => updatedMessage(cl, from, to, where));
+const briefLinesR = (cl, s) => rule('updates.brief', () => ({ changelog: cl, s, now: s.now || Date.now() }), () => briefLines(cl, s));
+/** What may be downloaded and installed: both must take it, address and checksum alike. */
+const parseLatestR = (src) => strict('updates.latest', () => ({ latest: src ?? null }), () => parseLatest(src), () => null);
+const isNewerR = (latest, installed) => rule('updates.isNewer', () => ({ latest: latest ?? null, installed: installed ?? null }), () => isNewer(latest, installed));
+const availableMessageR = (latest, installed, where = '') => rule('updates.available', () => ({ latest, installed, where }), () => availableMessage(latest, installed, where));
+export { compareVersionsR as compareVersions, parseChangelogR as parseChangelog, launchStateR as launchState, updatedMessageR as updatedMessage, briefLinesR as briefLines, parseLatestR as parseLatest, isNewerR as isNewer, availableMessageR as availableMessage };

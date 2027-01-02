@@ -78,12 +78,12 @@ class Pending(val ref: String, val what: String, val from: String, val question:
 /** Actions the main Atlas wanted to take from the chat that need the user's OK first. */
 object ChatAsk {
     /** [detail]: what the sentence leaves out (an email's text). */
-    class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", val run: suspend (Context) -> String) { val token = "chat." + java.util.UUID.randomUUID() }
+    class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", /** Its step is the line under the reply: only for what was done. */ val run: suspend (Context) -> Tools.Result) { val token = "chat." + java.util.UUID.randomUUID() }
     private val asks = CopyOnWriteArrayList<Ask>()
     private var n = 0
     private const val TTL = 30 * 60_000L
 
-    fun add(what: String, detail: String = "", run: suspend (Context) -> String): String {
+    fun add(what: String, detail: String = "", run: suspend (Context) -> Tools.Result): String {
         prune()
         val ref = "chat${++n}"
         Ask(ref, what, System.currentTimeMillis(), detail, run).let { asks.add(it); Situation.mustName(it.token) }
@@ -109,19 +109,25 @@ object Situation {
     fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
         heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
-        heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: put(); atListen = null; naming = null
+        heardText = text; answerable = YesRules.heard(can, spoken, atListen, put()).can; atListen = null; naming = null
         told = emptyList()   // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
         return answerable
     }
+    /** His latest message as the request it may be (Atlas's own settings): the words, whether his own hand wrote them or he said them, and whether they were typed or heard with a good score (without one, only a plain yes counts: HearSure). */
+    internal fun ownRequest(): Triple<String, Boolean, Boolean> = Triple(heardText, heardHand, YesRules.sure(heardTrust))
     @Volatile private var heardHand = true
+    /** Words another app put in go along with this request (they waited, or were read while Atlas worked): until it's answered, no answer to a bot counts as his (V127-R2). */
+    @Volatile internal var othersWords = false
     private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
-    @Volatile private var atListen: List<String>? = null
+    @Volatile private var atListen: YesRules.Put? = null
     /** The microphone just opened. */
     fun listening() { atListen = put() }
     /** Whether the last reply really reached him: all of what it asks was on a screen in front of him, or was said to its end (R35-R1). */
     @Volatile internal var reached: () -> Boolean = { true }
-    private fun put() = if (told.isEmpty() || reached()) told else emptyList()
+    /** Nothing newer stands below the last reply (a bot's report, the PC's own question): then a yes may be about that. */
+    @Volatile internal var newest: () -> Boolean = { true }
+    private fun put() = if (told.isEmpty()) YesRules.Put(emptyList(), false) else YesRules.put(told, newest(), reached())
     // ... and only for what Atlas's last reply put to them, word for word (R16-R10, ApprovalId.closing): "yes" to Bob's
     // email must not pay a bill that came up since, or that the reply never mentioned.
     @Volatile internal var told: List<String> = emptyList()
@@ -143,7 +149,7 @@ object Situation {
     /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
     fun notTold(p: Pending, all: List<Pending>): String? {
         val token = p.token ?: return ApprovalId.UPDATE_BOTH + " Tell the user that."
-        if (ApprovalId.answered(answerable, all.mapNotNull { it.token }) == token) return null
+        if (YesRules.answers(answerable, all.mapNotNull { it.token }) == token) return null
         naming = token
         return "their yes can't be tied to this one: your last reply didn't put it to them, or put more than one, or they hadn't been shown or told all of it yet, or something newer stands below it. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”" + if (p.detail.isEmpty()) "" else " (${p.detail.take(600)})"
     }
@@ -152,27 +158,25 @@ object Situation {
     fun wantsBudget() = ApprovalId.aboutBudget(heardText)
     fun saidAll() = Regex("\\b(all|every(thing)?|both|them)\\b", RegexOption.IGNORE_CASE).containsMatchIn(heardText)
     /**
-     * May a yes be given now? Only when the user's latest message itself says yes (Crew.consent; the same rule as
-     * aware.js), and it was heard surely enough ([HearSure]: an unsure hearing never approves anything).
+     * May a yes be given now? Only when the user's latest message itself says yes, from his own hand or voice, and it was heard
+     * surely enough ([YesRules.judge]: an unsure hearing never approves anything).
      */
     fun consent(): Crew.Consent {
-        val c = Crew.consent(heardText)
-        if (!c.yes) return c
-        if (!heardHand) return Crew.Consent(false, false, NOT_HAND)
-        if (!HearSure.mayApprove(heardTrust, heardText)) return Crew.Consent(false, false, HearSure.whyNot(heardTrust))
-        return Crew.Consent(true, c.always && HearSure.mayAlways(heardTrust), c.why)
+        val j = judged()
+        return Crew.Consent(j.yes, j.always, if (j.no == YesRules.No.HAND) NOT_HAND else j.why)
     }
+    private fun judged() = YesRules.judge(heardText, heardHand, heardTrust)
     /** The user's message says yes, but wasn't heard surely enough to count. */
-    fun unsureYes(): Boolean = Crew.consent(heardText).yes && !HearSure.mayApprove(heardTrust, heardText)
+    fun unsureYes(): Boolean = judged().no == YesRules.No.UNSURE
     /** Their yes was unsure: Atlas's reply will name [p], so a clear yes to it can count. */
     fun askAgain(p: Pending): String {
         naming = p.token
-        return "Error: not allowed: ${HearSure.whyNot(heardTrust)}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
+        return "Error: not allowed: ${judged().why}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
     }
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-    fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
+    fun unsureAnswer(t: String): Boolean = !YesRules.mayPassOn(t, heardText, heardTrust, heardHand, othersWords)
     /** Why not, for Atlas to say. */
-    fun notPassedOn(): String = if (heardHand) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
+    fun notPassedOn(): String = if (heardHand && !othersWords) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
     private const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
 
     /** The user's standing bots (Atlas Bot v2): what each is, today's budget use, missions running and what they need. */
@@ -474,7 +478,7 @@ object AwareTools {
             kind == "bot" -> if (!Bots.approve(id, yes, shown = p.token, always = yes && always, scope = if (yes) a.optString("scope").takeIf { it in listOf("today", "bot", "plan") } else null)) Tools.Result("Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.") else { Tools.Result(if (yes) "Allowed; the bot carries on." else "Denied; the bot will find another way or stop.", if (yes) "Allowed: ${p.what.take(60)}" else "Denied: ${p.what.take(60)}") }
             kind == "laptop" -> if (!withContext(Dispatchers.IO) { LinkTasks.answer(id, yes, p.token) }) Tools.Result("It was already answered on the laptop, or it asks something else now. Look at what is waiting.") else { Tools.Result(if (yes) "Allowed on the laptop." else "Denied on the laptop.", if (yes) "Allowed on your laptop: ${p.what.take(50)}" else "Denied on your laptop") }
             else -> { val ask = ChatAsk.take(p.ref) ?: return Tools.Result("Error: that request has expired; do it again.")
-                if (!yes) Tools.Result("OK, not doing it.", "Didn't: ${ask.what.take(60)}") else Tools.Result(ask.run(ctx), "Did: ${ask.what.take(60)}") }
+                if (!yes) Tools.Result("OK, not doing it.", "Didn't: ${ask.what.take(60)}") else ask.run(ctx) }   // the tool says itself what it did: what was refused or failed brings no line, and none is made up for it
         }
     }
 
@@ -498,8 +502,8 @@ object AwareTools {
                 Autonomy.chatGate(ctx, kind, what, mustAsk = money) {
                     val ref = ChatAsk.add(what) { c2 -> Autonomy.approved(c2, kind); withContext(Dispatchers.Main) {
                         // the page must still show what they agreed to
-                        if (label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) "The page changed, so I didn't do it. Read it again and ask again."
-                        else BotBrowser.run(c2, CHAT_JOB, tool, args).text } }
+                        if (label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) Tools.Result("The page changed, so I didn't do it. Read it again and ask again.")
+                        else BotBrowser.run(c2, CHAT_JOB, tool, args).let { Tools.Result(it.text, it.step) } } }
                     Tools.Result("Needs the user's OK first [$ref]: $what. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${what.take(60)}")
                 }?.let { return@withContext it }
                 // the page must still show what was decided on after the Undo wait
