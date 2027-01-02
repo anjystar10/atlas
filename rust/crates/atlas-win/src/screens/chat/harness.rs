@@ -69,7 +69,7 @@ fn terminal(app: &App) {
 
 fn send(app: &App) {
     app.ui.global::<Motion>().set_live(true);
-    app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into());
+    app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into(), "click".into());
 }
 
 fn reminder(app: &App) {
@@ -430,7 +430,7 @@ fn frames(run: &Rc<Run>) {
     let cpu0 = Rc::new(Cell::new(cpu_seconds()));
     // 1. stream: send, then wait for the reply to finish and flow out
     if let Some(app) = run.current.borrow().as_ref() {
-        app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into());
+        app.ui.global::<ChatData>().invoke_send("Plan my week around the two deadlines".into(), "click".into());
     }
     let poll = Rc::new(slint::Timer::default());
     let (run2, rec2, poll2, chat2) = (run.clone(), rec.clone(), poll.clone(), chat.clone());
