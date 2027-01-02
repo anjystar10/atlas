@@ -247,6 +247,45 @@ open class LostFilesSyncTest {
         Threads.open(ctx); sync(); assertEquals(emptyList<String>(), cloud.deleted("botview") + cloud.deleted("specialist")); assertEquals(1, BotMirror.others(ctx).size); bothHaveIt()
     }
 
+    // ---- two saves at the same moment: the older one reaches the file last
+
+    /** [older] makes its text and has to wait at the file ([of]'s own lock) while this phone syncs. Then it gets to write. */
+    private fun anOlderSaveComesLast(of: Any, older: () -> Unit) {
+        val t = Thread { try { older() } catch (_: Exception) {} }
+        synchronized(of) {
+            t.start(); val until = System.currentTimeMillis() + 10_000
+            while (t.state != Thread.State.BLOCKED) { assertTrue("the older save never got there: ${t.state}", t.isAlive && System.currentTimeMillis() < until); Thread.sleep(2) }
+            sync(1)
+        }
+        t.join(10_000); assertFalse(t.isAlive)
+    }
+    @Test fun aSkillSyncBroughtStaysInTheFileWhenAnOlderSaveComesLast() {
+        sync(); fromOther("skill", "s1", JSONObject("""{"id":"s1","name":"s1","steps":"x","updatedAt":5}"""))
+        anOlderSaveComesLast(BotExtras) { BotExtras.editPolicy { it.put("level", "careful") } }
+        assertEquals(listOf("s1"), BotExtras.skills.map { it.optString("id") })
+        start(phone); sync(); assertEquals("deleted for everyone", emptyList<String>(), cloud.deleted("skill")); assertEquals(listOf("s1"), BotExtras.skills.map { it.optString("id") })
+        assertEquals("what he changed meanwhile too", "careful", BotExtras.policySnapshot().optString("level"))
+    }
+    @Test fun soDoesAConversation() {
+        talk(); Threads.open(ctx); sync()
+        fromOther("thread", "th-2", JSONObject("""{"id":"th-2","kind":"group","title":"New","participants":["user","sp-a","sp-b"],"updatedAt":9,"messages":[{"id":"n1","at":9,"from":"sp-a","text":"from the PC","mentions":[]}]}"""))
+        anOlderSaveComesLast(Threads) { Threads.markSeen("th-1") }
+        start(phone); Threads.open(ctx); sync(); assertEquals("deleted for everyone", emptyList<String>(), cloud.deleted("thread")); assertNotNull(Threads.get("th-2")); assertEquals(listOf("hello"), said())
+    }
+    /** What a trigger has started is not forgotten: after a restart it would start again. */
+    @Test fun anOlderSaveOfTheTriggersNeverComesLast() {
+        val at = java.util.concurrent.CountDownLatch(1); val go = java.util.concurrent.CountDownLatch(1); lateinit var slow: Thread
+        val c = object : ContextWrapper(null) { override fun getFilesDir(): File { if (Thread.currentThread() === slow) { at.countDown(); go.await() }; return here.dir }; override fun getApplicationContext(): Context = this }
+        val was = field(TrigRun::class.java, "state").get(null); val save = TrigRun::class.java.getDeclaredMethod("save").apply { isAccessible = true }
+        try {
+            set(TrigRun::class.java, "app", c); set(TrigRun::class.java, "state", JSONObject("""{"n":1}"""))
+            slow = Thread { save.invoke(TrigRun) }; slow.start(); assertTrue(at.await(10, java.util.concurrent.TimeUnit.SECONDS))   // the older text is made
+            set(TrigRun::class.java, "state", JSONObject("""{"n":2}""")); val next = Thread { save.invoke(TrigRun) }; next.start()
+            val until = System.currentTimeMillis() + 10_000; while (next.isAlive && next.state != Thread.State.BLOCKED && System.currentTimeMillis() < until) Thread.sleep(2)
+            go.countDown(); slow.join(10_000); next.join(10_000); assertEquals(2, JSONObject(file("triggers-state.json").readText()).getInt("n"))
+        } finally { go.countDown(); set(TrigRun::class.java, "state", was) }
+    }
+
     /** V127-T6: he is told what is true: nothing comes back by itself without another device, and a full disk is named. */
     @Test fun theWordsAreTrue() {
         talk(); breakIt("threads.json"); file("unopened").apply { deleteRecursively(); writeText("no room here") }; val before = file("threads.json").readBytes()

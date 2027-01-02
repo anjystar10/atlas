@@ -42,7 +42,9 @@ object TrigRun {
         } } catch (e: Exception) { Log.w(TAG, "state unreadable", e) }
         loaded = true
     }
-    private fun save() {
+    private val saving = Any()
+    /** One at a time, the text too: an older one written over a newer would forget what was just started, and start it again after a restart. */
+    private fun save() = synchronized(saving) {
         val text = synchronized(lock) { state.toString() }
         val f = file(); val out = f.startWrite()
         try { out.write(text.toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out) }
