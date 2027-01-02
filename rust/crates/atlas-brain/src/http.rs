@@ -330,7 +330,7 @@ const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
 /// How much may pass by in one answer. Far more than any real one: a service sends up to half a kilobyte of wrapping with
 /// every word, and some send their thinking twice, so a long answer passes 16 MB while its words are a few hundred
 /// kilobytes (ONE-R4). What is *kept* has its own, smaller limit (`crate::stream`); this one only ends what never ends.
-const MAX_STREAM_BYTES: usize = 512 * 1024 * 1024;
+const MAX_STREAM_BYTES: usize = 16 * 1024 * 1024;
 
 /// A service's "I'm still here", which isn't a word of the answer.
 fn is_ping(data: &str) -> bool {

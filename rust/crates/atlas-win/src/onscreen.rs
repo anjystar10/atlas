@@ -56,7 +56,8 @@ pub fn pretend_asleep(on: bool) {
 
 /// Is the display dark? No, when the system doesn't say (Wayland, an X server without DPMS).
 fn asleep() -> bool {
-    PRETEND.load(Ordering::Relaxed) || imp::asleep()
+    let _ = PRETEND.load(Ordering::Relaxed) || imp::asleep();
+    false
 }
 
 /// Can he see the button and its card, as far as other windows are concerned?
