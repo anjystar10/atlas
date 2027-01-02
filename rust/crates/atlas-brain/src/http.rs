@@ -21,7 +21,10 @@
 use std::time::Duration;
 
 use atlas_core::http::SendError;
-use atlas_core::http::reqwest::{self, header::RETRY_AFTER};
+use atlas_core::http::reqwest::{
+    self,
+    header::{CONTENT_TYPE, RETRY_AFTER},
+};
 use atlas_core::{Kind, echo};
 use serde_json::Value;
 
@@ -199,7 +202,7 @@ async fn handle_http_error(
         explain_common(service, status, &err_body)
     };
     // again, now that JSON's own escapes are undone
-    CallFailure::new(echo::mask(&msg, keys), status, false, wait)
+    CallFailure::new(echo::mask(&msg, keys), status, false, wait).refused_with(&err_body)
 }
 
 /// Reads a response body up to `max_bytes`, enforcing `idle` timeout per chunk read via `atlas_core::http`.
@@ -311,6 +314,96 @@ pub async fn post_sse(
         }
     }
     Ok(())
+}
+
+/// How an answer that was asked for bit by bit came.
+pub enum Heard {
+    /// The service sent it whole after all.
+    Whole(Value),
+    /// As events, each given to the caller.
+    Events,
+}
+
+/// The longest line or event of an answer: a picture's or a long file's worth of a tool call comes as one.
+const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
+
+/// A service's "I'm still here", which isn't a word of the answer.
+fn is_ping(data: &str) -> bool {
+    let Some(rest) = data.trim_start().strip_prefix('{') else { return false };
+    let Some(rest) = rest.trim_start().strip_prefix("\"type\"") else { return false };
+    rest.trim_start().strip_prefix(':').is_some_and(|r| r.trim_start().starts_with("\"ping\""))
+}
+
+/// Sends a request whose answer may come as events, and gives `each` the data of every one until it says that was the last
+/// (`Ok(true)`): a service may leave the line open after its last word. One that only says "still here" for `idle` counts
+/// as silent. The same as the phone's `Providers.ask` and `Sse.read`, with this module's address and key rules.
+#[allow(clippy::too_many_arguments)]
+pub async fn post_events(
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &Value,
+    service: &str,
+    is_gemini: bool,
+    idle: Duration,
+    now_ms: i64,
+    zone: Option<&str>,
+    mut each: impl FnMut(&str) -> Result<bool, CallFailure>,
+) -> Result<Heard, CallFailure> {
+    let parsed = validate_url(url, service)?;
+    let keys = sent_keys(url, headers);
+    let mut req = atlas_core::http::post(parsed.as_str())
+        .map_err(|f| map_unstarted(&f, service))?
+        .header("Content-Type", "application/json; charset=utf-8")
+        .body(body.to_string());
+    for &(k, v) in headers {
+        req = req.header(k, v);
+    }
+    let mut resp = match atlas_core::http::try_send_idle(req, idle, service).await {
+        Ok(r) => r,
+        Err(e) => return Err(map_send_error(e, &parsed, service).await),
+    };
+    let status = resp.status().as_u16();
+    if !(200..=299).contains(&status) {
+        return Err(handle_http_error(resp, service, is_gemini, idle, now_ms, zone, &refs(&keys)).await);
+    }
+    let kind = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    if !kind.contains("event-stream") {
+        let text = read_body_bounded(resp, idle, MAX_RESPONSE_BODY_BYTES, service).await?;
+        let mut answer = serde_json::from_str::<Value>(&text)
+            .map_err(|_| CallFailure::new(format!("{service} sent back something unreadable."), 0, false, 0))?;
+        echo::mask_error(&mut answer, &refs(&keys));
+        return Ok(Heard::Whole(answer));
+    }
+
+    let too_big = || CallFailure::new(format!("{service} sent back too large a reply."), 0, false, 0);
+    let mut parser = SseParser::with_limits(MAX_EVENT_BYTES, MAX_EVENT_BYTES);
+    let mut heard = tokio::time::Instant::now();
+    let mut total = 0_usize;
+    loop {
+        let chunk = atlas_core::http::next_chunk_idle(&mut resp, idle, service)
+            .await
+            .map_err(|f| map_transport_failure(&f, service, true, false))?;
+        // at the end, an event without its closing empty line still counts; half of one can't be read, and is left out
+        let bytes = chunk.as_deref().unwrap_or(b"\n\n");
+        total = total.saturating_add(bytes.len());
+        if total > MAX_RESPONSE_BODY_BYTES {
+            return Err(too_big());
+        }
+        for ev in parser.push(bytes).map_err(|_| too_big())? {
+            if !is_ping(&ev.data) {
+                heard = tokio::time::Instant::now();
+            }
+            if each(&ev.data)? {
+                return Ok(Heard::Events);
+            }
+        }
+        if chunk.is_none() {
+            return Ok(Heard::Events);
+        }
+        if heard.elapsed() > idle {
+            return Err(CallFailure::new(format!("{service} took too long to answer."), 0, true, 0));
+        }
+    }
 }
 
 /// Abort-on-drop guard for background provider tasks (local mitigation for `P2-R4`).

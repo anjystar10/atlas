@@ -96,6 +96,14 @@ pub struct Turn {
     pub calls: Vec<ToolCall>,
     /// Provider finish/stop reason (`STOP`, `stop`, `tool_calls`, `end_turn`, `MAX_TOKENS`, etc.).
     pub finish_reason: String,
+    /// Some of the model's thinking stood in its text (it's out of [`Self::text`]): what the phone remembers about this model.
+    pub thought_in_text: bool,
+}
+
+/// A tool call that was cut short isn't run; the answer is asked for again (502: it may pass). R35-R8.
+pub fn cut_short(service: &str) -> crate::pool::CallFailure {
+    let why = format!("{service}'s answer broke off in the middle of an action, so nothing was done.");
+    crate::pool::CallFailure::new(why, 502, false, 0)
 }
 
 /// A picture, video, or PDF attached to a user message.

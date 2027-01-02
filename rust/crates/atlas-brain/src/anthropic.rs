@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::openai::trim_tool_screens;
 use crate::pool::CallFailure;
-use crate::types::{ToolCall, Turn};
+use crate::types::{ToolCall, Turn, cut_short};
 
 /// Anthropic API version header value.
 pub const ANTHROPIC_VERSION: &str = "2023-06-01";
@@ -63,8 +63,14 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
     if calls.is_empty() && text.trim().is_empty() {
         return Err(CallFailure::new(format!("Claude sent back an empty answer ({stop_reason})."), 0, false, 0));
     }
+    // it ran out of room in the middle of a tool call: what it has of the details isn't all of them (R35-R8)
+    let last = content.as_array().and_then(|a| a.last()).and_then(|b| b.get("type")).and_then(Value::as_str);
+    if stop_reason == "max_tokens" && last == Some("tool_use") {
+        return Err(cut_short("Claude"));
+    }
     let raw = json!({ "role": "assistant", "content": content });
-    Ok(Turn { raw_content: raw, text: text.trim().to_owned(), calls, finish_reason: stop_reason })
+    let text = text.trim().to_owned();
+    Ok(Turn { raw_content: raw, text, calls, finish_reason: stop_reason, thought_in_text: false })
 }
 
 /// Converts `(call, result)` pairs into an Anthropic `user` message with `tool_result` blocks.

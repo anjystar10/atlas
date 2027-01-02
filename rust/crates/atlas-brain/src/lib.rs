@@ -10,6 +10,8 @@
 //! - [`http`]: pooled HTTP transport with per-read idle timeouts (`P2-R1`), bounded scrubbed error bodies (`P2-R2`),
 //!   and abort-on-drop cancellation (`P2-R4`).
 //! - [`session`]: unified multi-turn `Session`, stateless `call_turn`, and SSE stream accumulators.
+//! - [`stream`]: an answer read while it's being written, for speaking its first sentence early; [`thinking`]: what of it is
+//!   the model's thinking and never shown or said.
 //! - [`types`]: shared `Turn`, `ToolCall`, `Media`, and per-provider Kotlin [`FallbackTracker`].
 //!
 //! The phone's local model (`llama.cpp`) stays in Kotlin/C++ for this wave; engines are a later phase.
@@ -22,6 +24,8 @@ pub mod openai;
 pub mod pool;
 pub mod session;
 pub mod sse;
+pub mod stream;
+pub mod thinking;
 pub mod tools;
 pub mod types;
 
@@ -29,5 +33,6 @@ pub use catalog::{Provider, Style};
 pub use pool::{CallFailure, Cause, KeyEntry, Pool, RouterError};
 pub use session::{Session, SessionConfig, StreamAccumulator, StreamChunk, TurnRequest};
 pub use sse::{SseError, SseEvent, SseParser};
+pub use stream::{Said, write_turn};
 pub use tools::{ToolAccess, ToolDef, ToolRegistry};
 pub use types::{FallbackTracker, Media, ToolCall, Turn};

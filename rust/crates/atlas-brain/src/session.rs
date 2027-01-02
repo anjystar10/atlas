@@ -255,7 +255,36 @@ pub struct TurnRequest<'a> {
 
 /// Executes one non-streaming model turn over the shared pooled HTTP client.
 pub async fn call_turn(req: &TurnRequest<'_>) -> Result<Turn, CallFailure> {
-    let wire = prepare_wire(
+    call_turn_with(req, None).await
+}
+
+/// [`call_turn`] with `extra` fields in the request (asking an OpenAI-style service for no thinking).
+pub async fn call_turn_with(req: &TurnRequest<'_>, extra: Option<&Value>) -> Result<Turn, CallFailure> {
+    let wire = prepare_turn(req, false, extra)?;
+    let header_refs: Vec<(&str, &str)> = wire.headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let is_gemini = req.style == Style::Gemini;
+    let json_body =
+        post_json(&wire.url, &header_refs, &wire.body, req.service_name, is_gemini, req.idle, req.now_ms, req.zone)
+            .await?;
+    parse_whole(req, &json_body)
+}
+
+/// Reads a whole answer, in the service's own form.
+pub(crate) fn parse_whole(req: &TurnRequest<'_>, body: &Value) -> Result<Turn, CallFailure> {
+    match req.style {
+        Style::Gemini => gemini::parse_response(body),
+        Style::OpenAi => openai::parse_response(req.service_name, body),
+        Style::Anthropic => anthropic::parse_response(body),
+    }
+}
+
+/// The request `req` stands for, with `extra` fields where the service takes them.
+pub(crate) fn prepare_turn(
+    req: &TurnRequest<'_>,
+    stream: bool,
+    extra: Option<&Value>,
+) -> Result<WireRequest, CallFailure> {
+    let mut wire = prepare_wire(
         req.style,
         req.provider_id,
         req.service_name,
@@ -265,18 +294,14 @@ pub async fn call_turn(req: &TurnRequest<'_>) -> Result<Turn, CallFailure> {
         req.system,
         req.messages,
         req.tools_gemini,
-        false,
+        stream,
     )?;
-    let header_refs: Vec<(&str, &str)> = wire.headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let is_gemini = req.style == Style::Gemini;
-    let json_body =
-        post_json(&wire.url, &header_refs, &wire.body, req.service_name, is_gemini, req.idle, req.now_ms, req.zone)
-            .await?;
-    match req.style {
-        Style::Gemini => gemini::parse_response(&json_body),
-        Style::OpenAi => openai::parse_response(req.service_name, &json_body),
-        Style::Anthropic => anthropic::parse_response(&json_body),
+    if req.style == Style::OpenAi
+        && let (Some(body), Some(more)) = (wire.body.as_object_mut(), extra.and_then(Value::as_object))
+    {
+        body.extend(more.clone());
     }
+    Ok(wire)
 }
 
 fn build_initial_messages(style: Style, history: &[(bool, String)], user: &str, media: &[Media]) -> Vec<Value> {
@@ -358,10 +383,10 @@ fn build_initial_messages(style: Style, history: &[(bool, String)], user: &str, 
     messages
 }
 
-struct WireRequest {
-    url: String,
-    headers: Vec<(&'static str, String)>,
-    body: Value,
+pub(crate) struct WireRequest {
+    pub(crate) url: String,
+    pub(crate) headers: Vec<(&'static str, String)>,
+    pub(crate) body: Value,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -765,7 +790,7 @@ impl StreamAccumulator {
             return Err(CallFailure::new(msg, 0, false, 0));
         }
         let raw_content = build_raw_content(self.style, &self.text, &calls, &gemini_parts);
-        Ok(Turn { raw_content, text: trimmed, calls, finish_reason: self.finish_reason })
+        Ok(Turn { raw_content, text: trimmed, calls, finish_reason: self.finish_reason, thought_in_text: false })
     }
 }
 

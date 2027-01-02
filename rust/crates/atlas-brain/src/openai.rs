@@ -6,7 +6,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::pool::{CallFailure, retry_hint};
-use crate::types::{ToolCall, Turn, explain_common, trim_screen_text};
+use crate::thinking;
+use crate::types::{ToolCall, Turn, cut_short, explain_common, trim_screen_text};
 
 /// Builds a Chat Completions request body.
 /// Sets `reasoning_effort: "none"` for OpenAI `gpt-6*` models (required for tool calling).
@@ -34,7 +35,7 @@ pub fn body_error(service: &str, body: &Value) -> Option<CallFailure> {
     let wrapped = json!({ "error": err_obj }).to_string();
     let msg = explain_common(service, code, &wrapped);
     let wait = retry_hint(Some(&wrapped), None);
-    Some(CallFailure::new(msg, code, false, wait))
+    Some(CallFailure::new(msg, code, false, wait).refused_with(&wrapped))
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -83,13 +84,12 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
     if let Some(err) = body_error(service, body) {
         return Err(err);
     }
-    let Some(choice) = body.get("choices").and_then(Value::as_array).and_then(|a| a.first()) else {
-        return Err(CallFailure::new(format!("{service} sent back an empty answer."), 0, false, 0));
-    };
-    let Some(msg) = choice.get("message").filter(|m| m.is_object()) else {
-        return Err(CallFailure::new(format!("{service} sent back an empty answer."), 0, false, 0));
-    };
-    let text = extract_content_text(msg.get("content"));
+    let nothing = || CallFailure::new(format!("{service} sent back an empty answer."), 0, false, 0).empty_answer(false);
+    let choice = body.get("choices").and_then(Value::as_array).and_then(|a| a.first()).ok_or_else(nothing)?;
+    let msg = choice.get("message").filter(|m| m.is_object()).ok_or_else(nothing)?;
+    let said = extract_content_text(msg.get("content"));
+    // some hosts leave the model's thinking in the text: never the answer, and never sent back to it
+    let (text, thought_in_text) = (thinking::answer(&said, true), thinking::marked(&said));
     let mut calls = Vec::new();
     let raw_tool_calls = msg.get("tool_calls").and_then(Value::as_array);
     if let Some(arr) = raw_tool_calls {
@@ -112,6 +112,9 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
         }
     }
     let finish = choice.get("finish_reason").and_then(Value::as_str).unwrap_or("").to_owned();
+    if !calls.is_empty() && finish == "length" {
+        return Err(cut_short(service));
+    }
     let mut keep = Map::new();
     keep.insert("role".into(), Value::String("assistant".into()));
     if text.is_empty() && !calls.is_empty() {
@@ -123,9 +126,11 @@ pub fn parse_response(service: &str, body: &Value) -> Result<Turn, CallFailure> 
         keep.insert("tool_calls".into(), tc_val.clone());
     }
     if calls.is_empty() && text.trim().is_empty() {
-        return Err(CallFailure::new(format!("{service} sent back an empty answer ({finish})."), 0, false, 0));
+        let why = format!("{service} sent back an empty answer ({finish}).");
+        return Err(CallFailure::new(why, 0, false, 0).empty_answer(thought_in_text));
     }
-    Ok(Turn { raw_content: Value::Object(keep), text: text.trim().to_owned(), calls, finish_reason: finish })
+    let text = text.trim().to_owned();
+    Ok(Turn { raw_content: Value::Object(keep), text, calls, finish_reason: finish, thought_in_text })
 }
 
 /// Converts `(call, result)` pairs into OpenAI `tool` messages.

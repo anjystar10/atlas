@@ -55,6 +55,11 @@ pub struct CallFailure {
     /// True when no connection was made, so not a byte of the request left this device: another way to connect may try it
     /// without anything happening twice (P3-R19). False whenever that isn't certain.
     pub not_sent: bool,
+    /// What the service answered when it didn't accept the request (400, 422), with the keys out of it: the phone looks in it
+    /// whether the wish for no thinking was the reason. Never shown.
+    pub body: String,
+    /// The answer came and was empty; `Some(true)`: all it held was the model's thinking.
+    pub empty: Option<bool>,
 }
 
 impl CallFailure {
@@ -66,7 +71,21 @@ impl CallFailure {
             offline,
             retry_after_ms,
             not_sent: false,
+            body: String::new(),
+            empty: None,
         }
+    }
+
+    /// The same failure, as an empty answer. `thought`: there was thinking in its text, and nothing else.
+    #[must_use]
+    pub fn empty_answer(self, thought: bool) -> Self {
+        Self { empty: Some(thought), ..self }
+    }
+
+    /// The same failure, with what the service said when it didn't accept the request.
+    #[must_use]
+    pub fn refused_with(self, body: &str) -> Self {
+        if matches!(self.code, 400 | 422) { Self { body: body.to_owned(), ..self } } else { self }
     }
 
     /// The same failure, marked as one where nothing was sent.

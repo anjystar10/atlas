@@ -150,7 +150,13 @@ pub fn parse_response(body: &Value) -> Result<Turn, CallFailure> {
         };
         return Err(CallFailure::new(msg, 0, false, 0));
     }
-    Ok(Turn { raw_content: content, text: text.trim().to_owned(), calls, finish_reason: finish })
+    Ok(Turn {
+        raw_content: content,
+        text: text.trim().to_owned(),
+        calls,
+        finish_reason: finish,
+        thought_in_text: false,
+    })
 }
 
 /// Turns a non-2xx Gemini response into one plain scrubbed sentence (matching `Gemini.explain`).

@@ -3,11 +3,13 @@
 //! Thin boundary layer between Kotlin (`RustBrain.kt`) and `atlas-brain`. No business logic lives here: every function
 //! converts UniFFI records/JSON strings, calls `atlas-brain`, and maps errors cleanly to [`BrainError`].
 
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use atlas_brain::catalog::{Provider, Style};
 use atlas_brain::pool::{CallFailure, Cause};
-use atlas_brain::session::{TurnRequest, call_turn, translate_tools_anthropic, translate_tools_openai};
+use atlas_brain::session::{TurnRequest, call_turn_with, translate_tools_anthropic, translate_tools_openai};
+use atlas_brain::stream::{Said, write_turn};
 use atlas_brain::tools::{ToolAccess, classify_access};
 use atlas_brain::{Turn, catalog, gemini, openai, pool, types};
 use atlas_core::Secret;
@@ -44,6 +46,9 @@ pub struct BrainTurn {
     pub calls: Vec<BrainToolCall>,
     /// Provider finish/stop reason.
     pub finish_reason: String,
+    /// Some of the model's thinking stood in its text (it's out of `text`).
+    #[uniffi(default = false)]
+    pub thought_in_text: bool,
 }
 
 /// Structured failure returned by `body_error` or provider HTTP calls.
@@ -86,6 +91,12 @@ pub struct BrainCallRequest {
     pub now_ms: i64,
     /// Optional IANA time zone name (e.g. `"Africa/Lagos"`).
     pub zone: Option<String>,
+    /// Fields to add to an OpenAI-style request, as a JSON object (asking for no thinking).
+    #[uniffi(default = None)]
+    pub extra_json: Option<String>,
+    /// Whether this model's thinking came in its text the last time; none when it hasn't been seen yet.
+    #[uniffi(default = None)]
+    pub thought_in_text_before: Option<bool>,
 }
 
 // P3-R9 (H9): hand-written Debug so an API key never leaks into logs, assertions, or panic payloads.
@@ -104,6 +115,8 @@ impl std::fmt::Debug for BrainCallRequest {
             .field("idle_timeout_ms", &self.idle_timeout_ms)
             .field("now_ms", &self.now_ms)
             .field("zone", &self.zone)
+            .field("extra_json", &self.extra_json)
+            .field("thought_in_text_before", &self.thought_in_text_before)
             .finish()
     }
 }
@@ -122,6 +135,10 @@ pub enum BrainError {
         offline: bool,
         /// Server-requested wait in milliseconds (0 if none).
         retry_after_ms: u64,
+        /// What the service said when it didn't accept the request (400, 422), keys out of it; else empty. Never shown.
+        body: String,
+        /// The answer was empty; true when all it held was the model's thinking.
+        empty: Option<bool>,
     },
     /// Nothing was sent: bad JSON or an unknown dialect, or no connection could be made (a certificate refused, no CA files, a
     /// Wi-Fi that needs a proxy, P3-R19). Kotlin tries once.
@@ -150,7 +167,14 @@ fn map_call_failure(f: CallFailure) -> BrainError {
         // no connection was made: Kotlin's own way may get through, and nothing can happen twice (P3-R19)
         return BrainError::NotSent { why: f.message };
     }
-    BrainError::CallFailed { msg: f.message, code: f.code, offline: f.offline, retry_after_ms: f.retry_after_ms }
+    BrainError::CallFailed {
+        msg: f.message,
+        code: f.code,
+        offline: f.offline,
+        retry_after_ms: f.retry_after_ms,
+        body: f.body,
+        empty: f.empty,
+    }
 }
 
 fn map_turn(t: Turn) -> BrainTurn {
@@ -159,7 +183,13 @@ fn map_turn(t: Turn) -> BrainTurn {
         .into_iter()
         .map(|c| BrainToolCall { name: c.name, args_json: c.raw_args.unwrap_or_else(|| c.args.to_string()), id: c.id })
         .collect();
-    BrainTurn { raw_content_json: t.raw_content.to_string(), text: t.text, calls, finish_reason: t.finish_reason }
+    BrainTurn {
+        raw_content_json: t.raw_content.to_string(),
+        text: t.text,
+        calls,
+        finish_reason: t.finish_reason,
+        thought_in_text: t.thought_in_text,
+    }
 }
 
 fn parse_json(text: &str, what: &str) -> Result<Value, BrainError> {
@@ -359,49 +389,128 @@ fn map_core_result(res: Result<Result<Turn, CallFailure>, atlas_core::Failure>) 
     }
 }
 
+/// A [`BrainCallRequest`] with its JSON read.
+struct Ready {
+    style: Style,
+    provider_id: String,
+    service_name: String,
+    key: Secret<String>,
+    model: String,
+    base_url: String,
+    system: String,
+    messages: Vec<Value>,
+    tools: Value,
+    idle: Duration,
+    now_ms: i64,
+    zone: Option<String>,
+    extra: Option<Value>,
+    thought_before: Option<bool>,
+}
+
+impl Ready {
+    fn from(req: BrainCallRequest) -> Result<Self, BrainError> {
+        let style = parse_style(&req.style)?;
+        let Value::Array(messages) = parse_json(&req.messages_json, "messages")? else {
+            return Err(BrainError::NotSent { why: "messages must be a JSON array".to_owned() });
+        };
+        let tools = parse_json(&req.tools_json, "tools")?;
+        let extra = req.extra_json.as_deref().map(|e| parse_json(e, "extra fields")).transpose()?;
+        let idle = if req.idle_timeout_ms == 0 {
+            atlas_brain::http::DEFAULT_IDLE_TIMEOUT
+        } else {
+            Duration::from_millis(req.idle_timeout_ms)
+        };
+        Ok(Self {
+            style,
+            provider_id: req.provider_id,
+            service_name: req.service_name,
+            key: Secret::new(req.api_key),
+            model: req.model,
+            base_url: req.base_url,
+            system: req.system,
+            messages,
+            tools,
+            idle,
+            now_ms: req.now_ms,
+            zone: req.zone,
+            extra,
+            thought_before: req.thought_in_text_before,
+        })
+    }
+
+    fn turn(&self) -> TurnRequest<'_> {
+        TurnRequest {
+            style: self.style,
+            provider_id: &self.provider_id,
+            service_name: &self.service_name,
+            api_key: &self.key,
+            model: &self.model,
+            base_url: &self.base_url,
+            system: &self.system,
+            messages: &self.messages,
+            tools_gemini: &self.tools,
+            idle: self.idle,
+            now_ms: self.now_ms,
+            zone: self.zone.as_deref(),
+        }
+    }
+}
+
 /// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
 #[uniffi::export]
 pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
-    let style = parse_style(&req.style)?;
-    let messages_val = parse_json(&req.messages_json, "messages")?;
-    let messages = messages_val
-        .as_array()
-        .cloned()
-        .ok_or_else(|| BrainError::NotSent { why: "messages must be a JSON array".to_owned() })?;
-    let tools_gemini = parse_json(&req.tools_json, "tools")?;
-    let idle = if req.idle_timeout_ms == 0 {
-        atlas_brain::http::DEFAULT_IDLE_TIMEOUT
-    } else {
-        Duration::from_millis(req.idle_timeout_ms)
+    let req = Ready::from(req)?;
+    map_core_result(atlas_core::rt::block_on(async move { Ok(call_turn_with(&req.turn(), req.extra.as_ref()).await) }))
+}
+
+/// Gets an answer's words while it's being written. Called on the thread that called [`brain_write_turn`].
+#[uniffi::export(with_foreign)]
+pub trait BrainWords: Send + Sync {
+    /// More words: to add to those before, or (`instead`) all of them so far. False: nobody wants the answer any more.
+    fn words(&self, text: String, instead: bool) -> bool;
+    /// It is thinking, not answering yet.
+    fn thinking(&self);
+}
+
+enum Piece {
+    Said(Said),
+    Over(Box<Result<Turn, CallFailure>>),
+}
+
+/// [`brain_call_turn`] for an answer whose first sentence is spoken while the rest is still being written: `words` hears it
+/// as it comes, and the whole turn comes back at the end, the same as from `brain_call_turn`.
+///
+/// What `words` does (the screen, the voice) runs here on the caller's thread, not on one of the phone's two network threads.
+#[uniffi::export]
+#[allow(clippy::needless_pass_by_value)] // UniFFI requires an owned Arc
+pub fn brain_write_turn(req: BrainCallRequest, words: Arc<dyn BrainWords>) -> Result<BrainTurn, BrainError> {
+    let req = Ready::from(req)?;
+    let stopped = format!("Couldn't reach {}: stopped", req.service_name);
+    let (send, pieces) = mpsc::channel::<Piece>();
+    let work = async move {
+        let tell = |said| send.send(Piece::Said(said)).is_ok();
+        let out = write_turn(&req.turn(), req.extra.as_ref(), req.thought_before, tell).await;
+        let _ = send.send(Piece::Over(Box::new(out)));
     };
-    let secret_key = Secret::new(req.api_key);
-    let provider_id = req.provider_id;
-    let service_name = req.service_name;
-    let model = req.model;
-    let base_url = req.base_url;
-    let system = req.system;
-    let now_ms = req.now_ms;
-    let zone = req.zone;
-
-    let res = atlas_core::rt::block_on(async move {
-        let turn_req = TurnRequest {
-            style,
-            provider_id: &provider_id,
-            service_name: &service_name,
-            api_key: &secret_key,
-            model: &model,
-            base_url: &base_url,
-            system: &system,
-            messages: &messages,
-            tools_gemini: &tools_gemini,
-            idle,
-            now_ms,
-            zone: zone.as_deref(),
+    let rt = atlas_core::rt::runtime().map_err(|f| BrainError::NotSent { why: f.words() })?;
+    let task = rt.spawn(work);
+    for piece in pieces {
+        let wanted = match piece {
+            Piece::Over(out) => return (*out).map(map_turn).map_err(map_call_failure),
+            Piece::Said(Said::More(text)) => words.words(text, false),
+            Piece::Said(Said::Instead(text)) => words.words(text, true),
+            Piece::Said(Said::Thinking) => {
+                words.thinking();
+                true
+            }
         };
-        Ok(call_turn(&turn_req).await)
-    });
-
-    map_core_result(res)
+        if !wanted {
+            task.abort(); // ends the connection now, not at the next word
+            return Err(map_call_failure(CallFailure::new(stopped, 0, true, 0)));
+        }
+    }
+    // the work ended without an answer: it panicked, perhaps after sending, so it's never sent again
+    Err(BrainError::Panicked { msg: "Atlas hit a bug of its own while reading the answer.".to_owned() })
 }
 
 #[cfg(test)]
@@ -424,6 +533,8 @@ mod tests {
             idle_timeout_ms: 0,
             now_ms: 0,
             zone: None,
+            extra_json: None,
+            thought_in_text_before: None,
         };
         let dbg = format!("{req:?}");
         assert!(!dbg.contains(canary), "api_key leaked in BrainCallRequest Debug: {dbg}");
@@ -438,5 +549,71 @@ mod tests {
         let err = map_core_result(res).unwrap_err();
         assert!(matches!(err, BrainError::Panicked { .. }), "expected Panicked, got {err:?}");
         assert!(!format!("{err:?}").contains("sk-proj-PANIC-CANARY"));
+    }
+
+    struct Hears {
+        on: std::thread::ThreadId,
+        stop: bool,
+        said: std::sync::Mutex<String>,
+    }
+    impl BrainWords for Hears {
+        fn words(&self, text: String, instead: bool) -> bool {
+            assert_eq!(std::thread::current().id(), self.on, "on the caller's thread");
+            let mut said = self.said.lock().unwrap();
+            if instead {
+                said.clear();
+            }
+            said.push_str(&text);
+            !self.stop
+        }
+        fn thinking(&self) {}
+    }
+
+    /// Asks a stand-in that says "It is " and, half a second later, "five."; returns what was heard, the answer and the time.
+    fn ask(stop: bool) -> (String, Result<BrainTurn, BrainError>, Duration) {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.read(&mut [0_u8; 4096]);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+            for (text, finish) in [("It is ", "null"), ("five.", "\"stop\"")] {
+                let e = format!(r#"{{"choices":[{{"delta":{{"content":"{text}"}},"finish_reason":{finish}}}]}}"#);
+                let _ = s.write_all(format!("data: {e}\n\n").as_bytes());
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+        let req = BrainCallRequest {
+            style: "openai".into(),
+            provider_id: "custom".into(),
+            service_name: "Mine".into(),
+            api_key: "k".into(),
+            model: "m".into(),
+            base_url,
+            system: "sys".into(),
+            messages_json: r#"[{"role":"user","content":"hi"}]"#.into(),
+            tools_json: "[]".into(),
+            idle_timeout_ms: 5_000,
+            now_ms: 0,
+            zone: None,
+            extra_json: None,
+            thought_in_text_before: None,
+        };
+        let hears = Arc::new(Hears { on: std::thread::current().id(), stop, said: std::sync::Mutex::default() });
+        let start = std::time::Instant::now();
+        let out = brain_write_turn(req, hears.clone());
+        let said = hears.said.lock().unwrap().clone();
+        (said, out, start.elapsed())
+    }
+
+    #[test]
+    fn words_are_heard_on_the_callers_thread_and_stop_ends_it() {
+        let (said, out, _) = ask(false);
+        assert_eq!((said.as_str(), out.unwrap().text.as_str()), ("It is five.", "It is five."));
+        let (said, out, took) = ask(true);
+        assert_eq!(said, "It is ");
+        assert!(matches!(out, Err(BrainError::CallFailed { offline: true, .. })));
+        assert!(took < Duration::from_millis(450), "it didn't wait for the next word: {took:?}");
     }
 }
