@@ -6598,3 +6598,64 @@ A file that is **missing** still reads as "none" for `threads.json`, `bots.json`
 
 Open at `29c2f316`: 6 (V127-T1, T2 medium; V127-T3 to T6 low). No REVIEWED line: two mediums are open.
 Verdict: **ship after V127-T1,** green runs, and the changelog's "if your PC is linked". V127-T2 is 0.12.6's own fault and no part of this commit, but it is the same one in the file he would miss most: best fixed with it. The commit is better than going without it.
+
+## R41, the phone and the moment of sending (`atlas-one-live2`), 2027-01-02
+
+Pass at `cfacdcbf`, all of `8ee3e987..cfacdcbf` read, and around it the whole order path on both devices (`Trading.kt` and `tradecore.js`: assess, send, reserve, close, tickets, stop) and both checks. Code and CI, plus one small script of mine on the PC's own `tradecore.js` with a made-up broker and no Rust. No app test suite was run here, and no broker, exchange or live project was contacted.
+
+**CI, looked up by me**
+- Green on `cfacdcbf`: Compile check 53304545888 (phone tests; 807 PC tests), Rust core 53304546049, Real hand on device 53304545948. Real hand 53287947597 is green on `fdb42695`; only one phone test file changed after that.
+- Red 53287955077 (`a08d8a5a`, the rules switched off): on the phone the four new or changed tests fail, each at its own fault. A fifth fails because of its own set-up, which `cfacdcbf` repairs. **The PC half stopped earlier, at a check that took too long, so it never reached the tests of PC-R11 and PC-R12.**
+- Red 53304552664 (`35ccf3f6`), the second try, finished: **on the PC exactly the two tests of PC-R11 and PC-R12 fail (805 of 807 pass), on the phone the four.** So both halves are shown to fail without the fix.
+- `RustPartsTest.whatAnImportWouldDropIsKept` fails now and then with an empty notice: in 53304552664, in 53287947687 (`fdb42695`) and, before this branch, in 53278964971. Nothing here touches it. It is probably the same-millisecond fault that R43 (`atlas-one-kept`) repairs; I didn't prove that.
+
+**The five it says it fixes: all five hold.**
+
+| | |
+|---|---|
+| PC-R11 | Fixed for orders that open. Plan or limits are asked again inside the same step that counts the order: under the lock on the phone, with no wait in between on the PC. Two bots, limits switched off, a plan that ran out or was replaced: nothing is sent and he is asked. No deadlock: the second look takes no other lock and doesn't call Rust. A restart loses the question, not the count. A refused order is uncounted once, one that may have gone out never. Left: LIVE-R2, LIVE-R3, LIVE-R4 |
+| PC-R12 | Fixed in the check. The order is the app's own, made from what the broker says he holds: a coin can only be sold, a future goes by "close this contract". It can't open a position or close more than he holds. What the app's own copy refuses stays refused. Left: LIVE-R5 |
+| PC-R13 | Fixed. It can't get stuck: a stop comes in only when the other device's record does, and his tap turns trading on again |
+| PC-R14 | Fixed. Size, value and worst case use the same sums, rounding and leeway as the check, so I found no ordinary order that is refused or questioned for it, contracts included. Currency: LIVE-R1, which both copies share |
+| PC-R10 | Fixed. The app's `RustStandIn` answers null and can't be set; the other one is in the unit tests' folder, which is never packed. Read in the source; no APK has been published from this code yet |
+
+**Normal flows:** no new question. PAPER, and an order he just approved, skip the second look; for the rest it uses the same numbers again.
+
+### LIVE-R1 (high, older than this branch and not in its difference): a pair priced in bitcoin is measured as if it were dollars
+- `traderules.js:245`, `TradeRules.kt:396` and `:296` (and Rust, which matches them); `Trading.kt:429`, `brokers.js:106`. The value is size times price, in whatever the pair is priced in, and is compared with limits in dollars. `brokers.js` reads the currency (`quote`) and nothing uses it; the phone doesn't read it.
+- A pair counts as covered by a coin's name alone (`QUOTES` holds BTC and EUR), and a plan without symbols covers every pair.
+- Run: limits of $20 for "ETH", an order for 100 ETH in ETHBTC. It went to the made-up broker as LIVE, without a question, "about $3.70". When he is asked, he reads that same wrong amount.
+- Both copies agree, so nothing here notices. Only what he holds at the broker bounds it. Pairs in USDT or USDC are right; EUR is off by the exchange rate.
+- Fix: for spot, refuse to open in a pair whose currency isn't a dollar one, or can't be read, in Rust, Kotlin and JavaScript, with a fixture; or work the value out in dollars first. Until then, full pair names in the limits and in every plan avoid it. Status: open.
+
+### LIVE-R2 (low): two closes can share the last place in a plan
+- `tradecore.js:113`, `:132`; `Trading.kt:677`, `:690`. A close is looked at before it is sent and counted after the broker answers. Run: a plan for one order, closes of two coins at once, both sent, `used` is 2.
+- Closing only lowers risk, hence low. Fix: count it in memory before sending, without waiting for the disk, and take it back if refused. Status: open.
+
+### LIVE-R3 (low, older): the most open positions isn't asked again
+- `tradecore.js:95`, `Trading.kt:648`. Run: one position allowed, two orders at once, both sent. Today's number of trades is asked again and holds.
+- Fix: count orders still on their way as positions, in `reserve`. Status: open.
+
+### LIVE-R4 (low, older): a refused order can give a place back to another plan
+- `tradecore.js:76`, `Trading.kt:715`. An order counted against plan A is refused after he confirmed plan B: the place goes back to B. If B had used one, it now covers one LIVE order more than he approved. Run: `used` went from 1 to 0.
+- Fix: remember the plan's id when counting and give the place back only to that plan. Status: open.
+
+### LIVE-R5 (low, PC, older): when the copies disagree about which position he means, he reads that there is none
+- `traderules.js:487`, used at `brokers.js:141` and `:251`. A disagreement there becomes "none", so a close says "there's no open position". `pc-rules.md` now says he is asked in every case. The phone uses one copy here.
+- Fix: a third answer, "couldn't tell which", that says the position may still be open. Status: open.
+
+### LIVE-R6 (medium, older than this branch and not in its difference): the Atlas on his phone is a debug build
+- `build.yml:73`, `app/build.gradle.kts:48`. **Checked in the published file itself** (0.12.6, its fingerprint matches `latest.json`): `android:debuggable` is on.
+- **What it takes:** the phone unlocked, USB debugging on, and this computer allowed on the phone's screen; or a computer he allowed before. Not someone who finds it locked, and not another ordinary app.
+- **What they could then do:** read and change everything in Atlas's own folder, and act as Atlas while it runs. That is reminders, memories, chats, the Log and trading settings with their limits. AI keys, passwords and broker keys are sealed by the phone's key store, but that opens them for Atlas without asking for his fingerprint, so they aren't safe from someone acting as Atlas. In a normal build none of this is open without first breaking Android itself.
+- **WebView:** nothing in Atlas switches its debugging on, but current WebViews do so by themselves in a debuggable app: the pages a bot has open, signed in, could be seen from that computer. From what I know of Android; not tried here.
+- **Android also runs debuggable apps slower.** How much here is not measured. The offline model's and Rust's own code are built for speed already.
+- `docs/process/M1-SECRETS-REPORT.md:284`, `:341` say the published APK isn't debuggable. That is wrong.
+- **What switching takes:** (1) a `release` build type with the same key, `isDebuggable = false` and, at first, no shrinking; (2) `assembleRelease` and the new file path in `build.yml`, and in `deep.yml`; a release build also runs Android's own lint, which may find something; (3) a check in `build.yml` that stops if the file is debuggable or signed with another certificate. Same name, same key and a higher number: it installs over the old one and his data stays.
+- **The tests:** the smoke test uses `adb root` on the emulator, not `run-as`, so it can stay. The canary falls back to root by itself when `run-as` is refused, but that way has never run, so run it once before the release. The on-device tests keep their own debug build.
+- Fix: as above, as its own change with one trial install over his current version. Status: open.
+
+Open at `cfacdcbf`: in this difference 1 (LIVE-R2, low). Older, found on the way: LIVE-R1 high, LIVE-R6 medium, LIVE-R3 to LIVE-R5 low.
+
+REVIEWED atlas-one-live2 cfacdcbf3920751d955c0c32c90ff18538e4e2e4: 1 open (low), 0 high, 0 medium in this difference
+Verdict: **ship: join it into `atlas-one`.** It is stricter than what is there and makes nothing worse. LIVE-R1 isn't this branch's fault and is in the apps as they are; fix it before the next release, and before he relies on pre-approved LIVE limits or plans on Bybit.
