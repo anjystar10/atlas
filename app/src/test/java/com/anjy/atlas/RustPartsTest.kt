@@ -25,7 +25,7 @@ import java.nio.file.Files
  */
 class RustPartsTest {
     /** A settings file in memory. */
-    private class Prefs : SharedPreferences {
+    internal class Prefs : SharedPreferences {
         val m = HashMap<String, Any?>()
         override fun getAll(): MutableMap<String, *> = m
         override fun getString(k: String?, d: String?) = m[k] as String? ?: d
@@ -258,6 +258,67 @@ class RustPartsTest {
         Store.importJson(ctx, backup("b1"))
         assertEquals(2, Store.putBack(ctx)); assertEquals(setOf("b1", "m0", "m1"), memories().toSet())
         assertEquals("then the other one", 1, Store.putBack(ctx)); assertFalse(Store.canPutBack(ctx))
+    }
+
+    // ---------------------------------------------------------------- KEPT-R2 to KEPT-R5
+
+    private fun parked(start: String) = File(dir, "unopened").list().orEmpty().filter { it.startsWith(start) }
+    private fun note(name: String, value: Any) { val f = File(dir, "state-notes.json"); f.writeText((if (f.exists()) JSONObject(f.readText()) else JSONObject()).put(name, value).toString()) }
+
+    /** KEPT-R2: what a damaged file held came back by sync; a database copy he hasn't read about is still named. */
+    @Test fun aSettledDamageDoesntHideADatabaseCopy() {
+        fromPc("m1"); Store.settle(ctx); restart()
+        file().writeText(JSONObject(file().readText()).put("memories", JSONArray().put(memory("m0"))).toString()); assertEquals(listOf("m0"), memories())
+        shutDb(); file().writeText(file().readText().dropLast(30)); memories()
+        val both = Store.damage(ctx).orEmpty(); assertTrue(both, both.contains("was damaged") && both.contains("Put Back What Was Kept"))
+        fromPc("m2"); val one = Store.damage(ctx).orEmpty(); assertTrue(one, !one.contains("was damaged") && one.contains("Put Back What Was Kept"))
+        Store.importJson(ctx, backup("b1")); assertTrue("nor does a restore", Store.damage(ctx).orEmpty().contains("Put Back What Was Kept"))
+        Store.dismissDamage(ctx); assertNull(Store.damage(ctx)); restart(); assertNull(Store.damage(ctx))
+    }
+
+    /** KEPT-R3: with 0.12.7's files, whose message went after a week without a note. */
+    @Test fun anOldDamageThatWasOverIsntSaidAgain() {
+        File(dir, "unopened").mkdirs(); File(dir, "unopened/atlas-state.json.${System.currentTimeMillis() - 10 * 86_400_000L}").writeText("{"); note("device", "phone")
+        assertNull(Store.damage(ctx))
+        RustStore.forceKotlin = true; restart(); file().writeText(file().readText().dropLast(30)); memories()
+        assertNotNull("a new one is", Store.damage(ctx)); RustStore.forceKotlin = false
+    }
+
+    /** KEPT-R4: copies don't pile up. */
+    @Test fun copiesDontPileUp() {
+        repeat(3) { Store.importJson(ctx, backup("b1")) }
+        assertEquals("what was here first, and the backup once", 2, dir.list()!!.count { it.startsWith("atlas-state.store-") })
+        while (Store.canPutBack(ctx)) Store.putBack(ctx)
+        for (i in 1..7) { File(dir, "atlas-state.store-${System.currentTimeMillis() + i}.json").writeText(backup("x$i")); Store.putBack(ctx) }
+        assertEquals(5, parked("atlas-state.store-").size); assertTrue("all of it is in Atlas", memories().containsAll((1..7).map { "x$it" }))
+    }
+
+    /** KEPT-R5: an empty file after a power cut, and later another one, with a good file in between. */
+    @Test fun theSameDamageASecondTimeIsSaidAgain() {
+        RustStore.forceKotlin = true
+        try {
+            file().writeText(""); repeat(3) { restart(); memories(); assertNotNull(Store.damage(ctx)) }
+            assertEquals("found three times, one damage", 1, parked("atlas-state.json.").size)
+            Store.dismissDamage(ctx); fromPc("m5"); restart(); assertNull(Store.damage(ctx))
+            file().writeText(""); restart(); memories(); assertNotNull("he is told again", Store.damage(ctx)); assertEquals(2, parked("atlas-state.json.").size)
+        } finally { RustStore.forceKotlin = false }
+    }
+
+    /** KEPT-R5: a damaged file, and "Restore Anyway", after the clock was an hour ahead: with Rust and with the line that stands in for it. */
+    @Test fun everyCopyIsLaterThanOneFromAClockThatWasAhead() {
+        try {
+            for (kotlin in listOf(false, true)) for (there in listOf(true, false)) {
+                down(); up(); RustStore.forceKotlin = true; RustCore.forceKotlin = kotlin; val why = "kotlin $kotlin, the older copy is there $there"
+                val ahead = System.currentTimeMillis() + 3_600_000; val name = "atlas-state.json.$ahead"
+                if (there) { File(dir, "unopened").mkdirs(); File(dir, "unopened/$name").writeText("{") }
+                note("told", name); note("v", 2); assertNull(why, Store.damage(ctx))
+                file().writeText(file().readText().dropLast(30)); restart(); memories()
+                assertNotNull(why, Store.damage(ctx)); assertTrue(why, File(dir, "unopened/atlas-state.json.${ahead + 1}").exists())
+                fromPc("m7"); restart(); assertTrue(file().setReadable(false))
+                Store.importJson(ctx, backup("b1"), setAside = true); openDb()
+                assertTrue(why, File(dir, "unopened/atlas-state.json.${ahead + 2}").exists()); assertNull(why, Store.damage(ctx))
+            }
+        } finally { RustCore.forceKotlin = false; RustStore.forceKotlin = false }
     }
 
     /** Part 3: "Restore Anyway?" sets the database aside with its side files, and deletes nothing. */

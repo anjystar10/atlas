@@ -47,8 +47,14 @@ object Threads {
     /** Loads once (main thread) and starts following the bots. */
     fun init(ctx: Context) {
         if (loaded) return
+        Bots.init(ctx.applicationContext)
+        open(ctx)
+        Bots.listen { watch() }
+        BotExtras.listen { emit() }
+        persist(); watch()
+    }
+    internal fun open(ctx: Context) {
         app = ctx.applicationContext
-        Bots.init(app)
         synchronized(lock) {
             try {
                 val f = file()
@@ -66,9 +72,7 @@ object Threads {
         }
         loaded = true
         Sync.register("thread", Sync.Kind(list = { _ -> syncList() }, apply = { _, id, rec -> syncApply(id, rec) }, saved = { saved() }))
-        Bots.listen { watch() }
-        BotExtras.listen { emit() }
-        persist(); watch()
+        persist()
     }
 
     private fun persist() {

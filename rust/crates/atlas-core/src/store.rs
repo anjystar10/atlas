@@ -1398,6 +1398,41 @@ mod tests {
         assert_eq!(held, ["{\"tasks\": [1", "{\"tasks\": [2"]);
     }
 
+    /// KEPT-R4, KEPT-R5: an import that keeps failing makes one copy, not one at every start; and the same damage a second
+    /// time, with a good file in between, is kept again.
+    #[test]
+    fn one_copy_for_each_time_something_happened() {
+        let dir = tmp("again");
+        let file = dir.join("atlas-state.json");
+        let count = |what: &str| {
+            let all = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+            all.filter(|n| n.starts_with(what)).count()
+        };
+        std::fs::write(&file, with_tasks(3).to_string()).unwrap();
+        let s = store_in(&dir);
+        s.attach_legacy(&file, 1).unwrap();
+        let other = Connection::open(dir.join("atlas.db")).unwrap();
+        other
+            .execute_batch(
+                "CREATE TRIGGER full_u BEFORE UPDATE ON meta WHEN NEW.key = 'imported_at' BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+                 CREATE TRIGGER full_i BEFORE INSERT ON meta WHEN NEW.key = 'imported_at' BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+            .unwrap();
+        std::fs::write(&file, with_tasks(1).to_string()).unwrap();
+        for now in [7, 8, 9] {
+            assert!(s.attach_legacy(&file, now).is_err());
+        }
+        assert_eq!(count("atlas-state.store-"), 1);
+        other.execute_batch("DROP TRIGGER full_u; DROP TRIGGER full_i;").unwrap();
+        assert_eq!(s.attach_legacy(&file, 10).unwrap().action, Attach::Reimported);
+        assert_eq!(count("atlas-state.store-"), 1);
+        for now in [11, 12] {
+            std::fs::write(&file, b"").unwrap();
+            assert_eq!(s.attach_legacy(&file, now).unwrap().action, Attach::KeptStoreFileUnreadable);
+        }
+        assert_eq!(count("atlas-state.unreadable-"), 2);
+    }
+
     /// A full Log drops its oldest entries by itself: that is no loss, and he isn't told of one.
     #[test]
     fn a_log_that_only_moved_on_needs_no_copy() {
