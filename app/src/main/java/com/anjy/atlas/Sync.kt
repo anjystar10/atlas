@@ -235,7 +235,7 @@ object Sync {
     /** Called by a kind's apply when it kept its own, newer copy ("kind:id"): that copy goes back up, so both devices end with it. */
     private val keptMine = java.util.Collections.synchronizedSet(HashSet<String>())
     fun keptMine(key: String) { keptMine.add(key) }
-    private val kinds = java.util.concurrent.ConcurrentHashMap<String, Kind>()
+    internal val kinds = java.util.concurrent.ConcurrentHashMap<String, Kind>()
     fun register(kind: String, k: Kind) { require(kind !in BUILT_IN); kinds[kind] = k }
     /** Kinds every Atlas of this version knows. "device" is each device saying it's there (and which Atlas it runs). */
     private val BUILT_IN = setOf("task", "memory", "log", "profile", "chat", "device")
