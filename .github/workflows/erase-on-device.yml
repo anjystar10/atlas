@@ -3,7 +3,7 @@ name: Erase on device
 # Erase Atlas on real Android (tools/erase-device.sh), on made-up data in an emulator. Runs only when this file or the
 # script changes, one at a time. Publishes nothing; the APK is signed with a throwaway key.
 # Also runs on atlas-one, the branch where every part is joined (docs/rewrite/one.md). When app/src/main changes before a release, it has to run
-# again on that commit (FAST-R9): a line changed here starts it, last for atlas-fast on 2027-01-02.
+# again on that commit (FAST-R9): a line changed here starts it, last for atlas-fast on 2027-01-02, after Updater.kt changed.
 on:
   push:
     branches: ['erase-atlas', 'atlas-one', 'duet-real-hand-phone', 'atlas-netguard*', 'atlas-fast*']
