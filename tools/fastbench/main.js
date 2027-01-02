@@ -3,7 +3,7 @@
 'use strict';
 const { app, session } = require('electron'), fs = require('fs'), path = require('path');
 const [root, before, after, port] = process.argv.slice(-4), url = `https://service.bench.test:${port}/v1/chat/completions`, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const { netStream } = require(path.join(root, 'desktop/netstream.js')), line = require(path.join(root, 'desktop/fastnet.js')).make(session), body = (d, n) => fs.readFileSync(path.join(d, n + '.json'), 'utf8');
+const { netStream } = require(path.join(root, 'desktop/netstream.js')), line = require(path.join(root, 'desktop/fastnet.js')).make(session, undefined, false), body = (d, n) => fs.readFileSync(path.join(d, n + '.json'), 'utf8');
 app.whenReady().then(async () => {
   session.fromPartition('atlas-ai', { cache: false }).setCertificateVerifyProc((q, cb) => cb(q.hostname === 'service.bench.test' ? 0 : -3));   // (the stand-in's own certificate, here only)
   const lines = async () => Number(await (await line.fetch(`https://service.bench.test:${port}/lines`)).text());

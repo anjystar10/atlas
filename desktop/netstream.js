@@ -57,14 +57,14 @@ function drain(parts, ctrl) {
   (async () => { try { while (!(await parts.next()).done); } catch {} clearTimeout(t); })();
 }
 
-/** The main process's side. [allowed](event, url): may this page ask for that address? */
-function serve(ipcMain, allowed, doFetch) {
+/** The main process's side. [allowed](event, url): may this page ask for that address? [pick](opts): the fetch this request takes (fastnet.js), else [doFetch]. */
+function serve(ipcMain, allowed, doFetch, pick = () => doFetch) {
   const live = new Map(), name = (e, id) => `${e.sender.id}:${id}`;
   ipcMain.handle('net:stream', async (e, id, url, opts = {}) => {
     if (!allowed(e, url)) return { status: 0, ok: false, error: 'not allowed', parts: 0 };
     const ctrl = new AbortController(), key = name(e, id); live.set(key, ctrl);
     let parts = 0;
-    const r = await netStream(url, opts, (d) => { if (ctrl.signal.aborted || e.sender.isDestroyed()) return ctrl.abort(); parts++; e.sender.send('net:data', id, d); }, ctrl.signal, doFetch);
+    const r = await netStream(url, opts, (d) => { if (ctrl.signal.aborted || e.sender.isDestroyed()) return ctrl.abort(); parts++; e.sender.send('net:data', id, d); }, ctrl.signal, pick(opts));
     live.delete(key); return { ...r, parts };
   });
   ipcMain.on('net:stream-stop', (e, id) => { const c = live.get(name(e, id)); if (c) c.abort(); });

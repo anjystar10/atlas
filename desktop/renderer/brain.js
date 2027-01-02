@@ -193,7 +193,7 @@ function explainRaw(service, code, body, secrets) {
 /** What was wrong with a key, for its line in Me (an older Atlas may have kept the key itself in it). */
 export const problemOf = (e) => mask(e.problem || '', [e.key]).slice(0, 70);
 async function post(url, headers, body, service, timeout = 180000) {
-  const r = await host.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), timeout });
+  const r = await host.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), timeout, line: true });
   const secrets = secretsIn(url, headers);
   if (r.status === 0) throw new Failure(r.error === 'timed out' ? `${service} took too long to answer.` : `Couldn't reach ${service}${r.error ? ' (' + scrubKeys(mask(r.error, secrets)) + ')' : ''}.`, 0, true);
   if (!r.ok) { const f = new Failure(explain(service, r.status, r.text || '', secrets), r.status); f.retryAfterMs = retryHint(r.text, r.retryAfter); f.body = mask(r.text || '', secrets).slice(0, 2000); throw f; }
@@ -209,7 +209,7 @@ async function ask(p, url, headers, body, service, timeout, onText, to = null, o
   const secrets = secretsIn(url, headers), read = reader(p.style, secrets, onText, onThink), run = convo.stopFlag;
   let abort = null, over = 0;
   const words = JSON.stringify(to ? body : { ...body, stream: true }), size = words.length;
-  const r = await host.stream(to || url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: words, timeout: timeout || 180000 },
+  const r = await host.stream(to || url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: words, timeout: timeout || 180000, line: true },
     (part) => { if (run !== convo.stopFlag) return; read.part(part); if (read.over && !over && abort) over = setTimeout(abort, 1000); },   // (the answer is all here: a connection left open isn't waited for)
     (id) => { abort = convo.abort = () => host.streamStop(id); });
   if (convo.trip && convo.trip.wait == null) Object.assign(convo.trip, { wait: r.at ? r.at.head : null, sent: size });

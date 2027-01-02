@@ -43,6 +43,9 @@ jobs:
   pc-input:
     runs-on: windows-latest
     timeout-minutes: 35   # (the shared rules in Rust are built here too)
+    env:   # (the update check looks at GitHub: refused too, but no reason to fail)
+      ATLAS_GUARD_LOG: ${{ github.workspace }}/netguard.txt
+      ATLAS_GUARD_OK: github.com,githubusercontent.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,6 +68,10 @@ jobs:
       # the app's own page, in the real Electron with made-up data and no internet: it loads, and Home is drawn (R13-R17)
       - run: npm run test:page
         working-directory: desktop
+      # and no way out of it: Electron's own network, the page's and a session's
+      - run: npx electron --no-sandbox test/netguard.e2e.js
+        working-directory: desktop
+        env: { ATLAS_GUARD_LOG: '' }
       # real shortcuts, read by the real Electron
       - run: npm run test:shortcut
         working-directory: desktop
@@ -87,3 +94,9 @@ jobs:
         run: |
           python -m pip install -q numpy pytest
           python -m pytest test_server.py -q
+      # nothing tried to leave this machine (netguard.js, atlas-core http.rs)
+      - name: No test reached for the internet
+        if: always()
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: if [ -s netguard.txt ]; then sort netguard.txt | uniq -c; exit 1; fi

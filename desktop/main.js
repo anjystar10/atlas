@@ -4,6 +4,7 @@
 // the floating orb, and controlling the PC (see pc.js).
 'use strict';
 const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, screen, globalShortcut, session, nativeImage, desktopCapturer, dialog, safeStorage, utilityProcess } = require('electron');
+require('./netguard').install(app);   // first: on made-up data, and in CI, nothing here reaches the internet
 const path = require('path');
 const fs = require('fs');
 const pc = require('./pc');
@@ -214,11 +215,11 @@ ipcMain.handle('net:fetch', async (e, url, opts = {}) => {
   if (!fromMain(e) || !/^https?:\/\//i.test(String(url))) return { status: 0, ok: false, error: 'not allowed' };
   // test hook (only with ATLAS_LINK_RELAY set): the Device Link and sync talk to a local stand-in for the cloud
   if (process.env.ATLAS_LINK_RELAY && /\/rest\/v1\/rpc\/(link_|sync_claim)/.test(String(url))) url = process.env.ATLAS_LINK_RELAY + String(url).replace(/^.*\/rpc\//, '/rpc/');
-  return netFetch(url, opts, opts.page === true ? fetch : line.fetch);   // (a page the AI opens stays apart from the services)
+  return netFetch(url, opts, line.pick(opts));   // (only the calls to the AI take the kept-open line)
 });
 ipcMain.handle('net:warm', (e, url) => fromMain(e) && line.warm(url));   // no request: only the connection
 
-require('./netstream').serve(ipcMain, (e, url) => fromMain(e) && /^https?:\/\//i.test(String(url)), line.fetch);   // >>> an answer read while it's still coming (R34)
+require('./netstream').serve(ipcMain, (e, url) => fromMain(e) && /^https?:\/\//i.test(String(url)), undefined, line.pick);   // >>> an answer read while it's still coming (R34)
 
 // ------------------------------------------------------------------ the window, notifications, focus
 

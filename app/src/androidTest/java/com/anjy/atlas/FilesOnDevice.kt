@@ -22,6 +22,7 @@ class FilesOnDevice : Instrumentation() {
     override fun onStart() {
         // the test APK has this one runner: the other on-device checks start here too (tools/https_on_device.sh)
         when (args.getString("set")) { "https" -> { HttpsOnDevice.run(this, args); return }; "touch" -> { TouchOnDevice.run(this); return } }
+        NoInternet.hold()   // before anything of Atlas's asks for something
         val out = StringBuilder(); var ok = true
         fun check(what: String, good: Boolean, saw: Any?) { ok = ok && good; out.append(if (good) "ok   " else "FAIL ").append(what).append("  (").append(saw.toString().take(200)).append(")\n") }
         val ctx = targetContext; val job = "device-test"; val dir = OwnFiles.jobDir(ctx.filesDir, job)
@@ -60,7 +61,10 @@ class FilesOnDevice : Instrumentation() {
             SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
             LineOnDevice.run(this, ::check)   // R42: the line to the AI's service, and what goes with a question
             ConversationOnDevice.run(this, ::check)   // R35-R3: the real conversation and its voice, with a pretend Gemini on this phone
+            check("the guard holds: an address on the internet is refused", try { java.net.URL("https://sync.invalid/").openConnection().getInputStream(); false } catch (_: java.io.IOException) { "sync.invalid" in NoInternet.tried }, NoInternet.tried); NoInternet.tried.clear()
+            check("and by Rust", !com.anjy.atlas.rust.brainWarm("https://sync.invalid/"), null)
             ConversationOnDevice.throughRust(this, ::check)   // R38: all of it again, as with "New Engine for Thinking" on in Me
+            check("nothing tried to reach the internet", NoInternet.tried.isEmpty(), NoInternet.tried)
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
             HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
             // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)

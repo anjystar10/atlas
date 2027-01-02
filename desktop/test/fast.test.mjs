@@ -114,14 +114,25 @@ test('Quick Answers is off; on, a simple question goes to the smaller model, whi
 const { make } = require('../fastnet.js');
 const pretend = () => { const log = []; const ses = { setUserAgent() {}, preconnect: (o) => log.push(['preconnect', o]), fetch: async (u, i) => { log.push(['fetch', u, i]); if (ses.fail) throw new Error(ses.fail); return 'chromium'; } }; return { log, ses, session: { fromPartition: (...a) => { log.push(['partition', ...a]); return ses; } } }; };
 test('a line opened ahead carries no request, and only to a service on the internet', () => {
-  const { log, session } = pretend(), l = make(session, async () => 'node');
+  const { log, session } = pretend(), l = make(session, async () => 'node', false);
   assert.equal(l.warm('https://integrate.api.nvidia.com/v1/chat?x=his-words'), true);
   assert.deepEqual(log.at(-1), ['preconnect', { url: 'https://integrate.api.nvidia.com', numSockets: 1 }]); assert.ok(!String(log[0][1]).startsWith('persist:'));
   for (const u of ['http://localhost:11434/v1', 'http://example.com', 'https://127.0.0.1/x', 'nonsense', '']) assert.equal(l.warm(u), false, u);
 });
 test('a failure is named as before, and only one that never got a line is tried the old way', async () => {
-  const { ses, session } = pretend(); let old = 0; const l = make(session, async () => { old++; return 'node'; });
+  const { ses, session } = pretend(); let old = 0; const l = make(session, async () => { old++; return 'node'; }, false);
   assert.equal(await l.fetch('https://a.example/'), 'chromium'); assert.equal(await l.fetch('http://localhost:1/'), 'node'); old = 0;
   for (const [n, code] of [['NAME_NOT_RESOLVED', 'ENOTFOUND'], ['CONNECTION_RESET', 'ECONNRESET'], ['TIMED_OUT', 'ETIMEDOUT']]) { ses.fail = 'net::ERR_' + n; await assert.rejects(l.fetch('https://a.example/'), (e) => e.cause.code === code); }
   assert.equal(old, 0, 'never sent twice'); ses.fail = 'net::ERR_CERT_AUTHORITY_INVALID'; assert.equal(await l.fetch('https://a.example/'), 'node');
+});
+test('only the calls to the AI take the new line; what keeps a test off the internet is never gone around', async () => {
+  const was = globalThis.fetch, { log, session } = pretend(), calls = () => log.filter(([k]) => k === 'fetch' || k === 'preconnect').length;
+  try {
+    const l = make(session, undefined, false); let old = 0; globalThis.fetch = async () => { old++; return 'the stand-in'; };   // replaced after the app was loaded, as well as before
+    for (const o of [undefined, {}, { page: true }, { method: 'POST' }, { line: 'yes' }]) assert.equal(await l.pick(o)('https://x.supabase.co/rest/v1/rpc/sync_push2', {}), 'the stand-in');
+    assert.equal(old, 5); assert.equal(calls(), 0); assert.equal(await l.pick({ line: true })('https://a.example/', {}), 'chromium');
+    const made = make(session, undefined, true), n = calls(); assert.equal(await made.pick({ line: true })('https://a.example/', {}), 'the stand-in'); assert.equal(made.warm('https://a.example/'), false); assert.equal(calls(), n);
+  } finally { globalThis.fetch = was; }
+  const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'); assert.ok(!/line\.fetch/.test(read('main.js')));
+  for (const f of fs.readdirSync(new URL('../renderer', import.meta.url)).filter((x) => x.endsWith('.js') && x !== 'brain.js')) assert.ok(!/\bline: true/.test(read('renderer/' + f)), f);
 });

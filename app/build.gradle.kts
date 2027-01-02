@@ -176,6 +176,10 @@ android.sourceSets.getByName("main").jniLibs.srcDir(rustApkLibDir)
 tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(uniffiKotlin) }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(stripRustLibs) }
 tasks.withType<Test>().configureEach {
+    // no test reaches the internet, whatever it forgets to replace: every address but this machine goes to a door nobody opens (Java's side; Rust's
+    // refuses by itself in CI: atlas-core http.rs)
+    for (p in listOf("http", "https")) { systemProperty("$p.proxyHost", "127.0.0.1"); systemProperty("$p.proxyPort", "9") }
+    systemProperty("http.nonProxyHosts", "localhost|127.*|[::1]")
     // CI shows why a test failed (the assertion's message), not just where
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     dependsOn(rustHostBuild)

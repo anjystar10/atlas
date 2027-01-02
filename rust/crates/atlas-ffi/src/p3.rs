@@ -463,6 +463,12 @@ pub fn brain_warm(url: &str) -> bool {
     atlas_core::rt::block_on(async move { Ok(atlas_brain::http::warm(&url).await) }).unwrap_or(false)
 }
 
+/// For tests on a phone: from now on nothing the core sends leaves this machine (`atlas_core::http::only_this_machine`). It can't be undone.
+#[uniffi::export]
+pub fn net_only_this_machine() {
+    atlas_core::http::only_this_machine();
+}
+
 /// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
 #[uniffi::export]
 pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {

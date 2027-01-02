@@ -15,15 +15,21 @@ const unsent = (e) => /^(?:CERT_|SSL_|PROXY_|TUNNEL_|NO_SUPPORTED_PROXIES|MANDAT
 /** A program on this PC (Ollama, a stand-in of the tests). */
 const here = (url) => { try { return /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(new URL(url).hostname); } catch { return true; } };
 
-/** [session]: Electron's `session` module; [node]: the fetch that stands behind it. */
-function make(session, node = fetch) {
+/**
+ * [session]: Electron's `session` module; [node]: the fetch that stands behind it, looked up at each call: a test that keeps the app off the internet
+ * replaces it, and must not be gone around. For the same reason this line is off altogether on made-up data ([off]: netguard.js).
+ * Only a request that says so takes it ([pick], opts.line: the calls to the AI). Sync, the Device Link and everything else stay with Node's fetch.
+ */
+function make(session, node = (...a) => globalThis.fetch(...a), off = require('./netguard').wanted()) {
   let ses = null, tried = false;
   const line = () => {
+    if (off) return null;
     if (!tried) { tried = true; try { ses = session.fromPartition('atlas-ai', { cache: false }); ses.setUserAgent('Atlas'); } catch { ses = null; } }
     return ses;
   };
-  return {
-    /** Like fetch. [init.plain]: with Node, as before (a page the AI opens). */
+  const it = {
+    pick: (opts) => (opts && opts.line === true ? it.fetch : node),
+    /** Like fetch. */
     async fetch(url, init = {}) {
       const s = here(url) ? null : line();
       if (!s) return node(url, init);
@@ -42,5 +48,6 @@ function make(session, node = fetch) {
       try { s.preconnect({ url: u.origin, numSockets: 1 }); return true; } catch { return false; }
     },
   };
+  return it;
 }
 module.exports = { make, here, unsent, CODES };
