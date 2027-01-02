@@ -59,6 +59,7 @@ class FilesOnDevice : Instrumentation() {
             TapsOnDevice.run(this, ::check)
             SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
             ConversationOnDevice.run(this, ::check)   // R35-R3: the real conversation and its voice, with a pretend Gemini on this phone
+            ConversationOnDevice.throughRust(this, ::check)   // R38: all of it again, as with "New Engine for Thinking" on in Me
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
             HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
             // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)

@@ -89,6 +89,8 @@ Also closed on the way: a bot's whole answer from Claude that ran out of room in
   (sentences, pieces, pauses), `atlas-rules/tests/voice_stream.rs` (how it sounds).
 - On the phone's side `SseTest` runs every case twice, over real HTTP from a stand-in: through Kotlin and, as `SseRustTest`, through Rust.
   `RustVoiceTest` compares both copies of the cutting rules.
+- On Android itself (`files-on-device.yml`, Android 13 and 14) the whole conversation test, with its voice, Stop, cutting in and every kind of yes, runs
+  twice as well: as he has it now, and with the AI's answers read by Rust (`ConversationOnDevice.throughRust`).
 
 ## Decisions (2027-01-02)
 

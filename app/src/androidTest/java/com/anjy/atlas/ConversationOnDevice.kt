@@ -41,6 +41,16 @@ object ConversationOnDevice {
     private fun text(wait: Long, t: String) = PretendGemini.Part(wait, JSONObject().put("text", t))
     private fun call(wait: Long, name: String, args: JSONObject) = PretendGemini.Part(wait, JSONObject().put("functionCall", JSONObject().put("name", name).put("args", args)))
 
+    /** The same with the AI's answers read by the Rust core: early words, Stop and every yes must come out alike, with Kotlin never stepping in. */
+    fun throughRust(ins: Instrumentation, check: (String, Boolean, Any?) -> Unit) {
+        val was = RustBrain.allowed; RustBrain.allowed = true; RustBrain.clearOverrides(); RustBrain.resetCounters()
+        try {
+            run(ins) { what, ok, why -> check("through Rust, $what", ok, why) }
+            val calls = RustBrain.rustEntriesByProvider["gemini"]?.get() ?: 0
+            check("through Rust: every answer really came that way", RustCore.enabled && calls > 30 && RustBrain.fallbacks.get() == 0, "$calls calls, ${RustBrain.fallbacks.get()} fallbacks, core ${RustCore.status()}")
+        } finally { RustBrain.allowed = was; RustBrain.resetCounters() }
+    }
+
     fun run(ins: Instrumentation, check: (String, Boolean, Any?) -> Unit) {
         val ctx = ins.targetContext; val g = PretendGemini(); val said = CopyOnWriteArrayList<String>()
         fun <T> main(f: () -> T): T { var r: Result<T>? = null; ins.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
