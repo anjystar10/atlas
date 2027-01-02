@@ -300,11 +300,11 @@ const kindForR = (tool, args = {}, category = null, ctx = {}) => strict('autonom
   const a = args || {};
   return { tool: tool ?? null, category: category ?? null, args: { to: words(a.to), url: words(a.url), action: typeof a.action === 'string' ? a.action : undefined },
     ctx: { known: (ctx.known || []).map((x) => String(x || '')), replyThread: !!ctx.replyThread, to: ctx.to ? String(ctx.to) : undefined, live: !!ctx.live, money: !!ctx.money, what: String(ctx.what || '') } };
-}, () => kindFor(tool, args, category, ctx), (r, own) => (KINDS[r] && TIER(r) > TIER(own) ? r : own));
+}, () => kindFor(tool, args, category, ctx), (r, own) => (Object.hasOwn(KINDS, String(r)) && TIER(r) > TIER(own) ? r : own));
 const effectiveLevelR = (policy, botId) => strict('autonomy.effectiveLevel', () => ({ policy: held(policy), botId: words(botId) }), () => effectiveLevel(policy, botId), (r, own) => (LEVELS.includes(r) && rank(r) < rank(own) ? r : own));
 const BOLD = ['deny', 'ask', 'undo', 'go'];
 const decideR = (policy, x = {}) => strict('autonomy.decide', () => ({ policy: held(policy), kind: words(x.kind), where: { mustAsk: !!x.mustAsk, botId: x.botId, missionId: x.missionId, day: x.day, planKinds: Array.isArray(x.planKinds) ? x.planKinds : undefined } }),
-  () => decide(policy, x), (r, own) => (BOLD.includes(r.act) && BOLD.indexOf(r.act) < BOLD.indexOf(own.act) ? r : own));
+  () => decide(policy, x), (r, own) => (BOLD.includes(r.act) && BOLD.indexOf(r.act) < BOLD.indexOf(own.act) ? { ...own, act: r.act, why: String(r.why || own.why) } : own));   // (the kind stays the JavaScript's: a permission he gives would be for it)
 const planKindsOfR = (steps, guess) => strict('autonomy.planKindsOf', () => { const t = (steps || []).map((s) => (typeof s === 'string' ? s : (s && s.text) || '')); return { steps: t, guesses: t.map((x) => (guess ? guess(x) ?? null : null)) }; },
   () => planKindsOf(steps, guess), (r, own) => own.filter((k) => r.includes(k)));
 const makeGrantR = (kind, scope, w = {}) => strict('autonomy.makeGrant', () => ({ kind, scope, botId: w.botId, missionId: w.missionId, day: w.day, at: w.at || 0 }), () => makeGrant(kind, scope, w),
@@ -314,6 +314,6 @@ const addGrantR = (grants, g, today = null) => rule('autonomy.addGrant', () => (
   (out) => out.map((o) => { const k = (x) => JSON.stringify([x.kind, x.scope, x.botId || '', x.missionId || '', x.day || '', x.at || 0]); const x = [g, ...(grants || [])].find((y) => k(y) === k(o)); if (!x) throw new Error('a grant came back changed'); return x; }));
 const afterApprovalR = (counts, suggested, kind) => rule('autonomy.afterApproval', () => ({ count: (counts && counts[kind]) || 0, suggested: suggested || [], kind }), () => afterApproval(counts, suggested, kind));
 const expiredR = (askedAt, now, where = 'bot') => strict('autonomy.expired', () => ({ at: whole(askedAt || 0), now: whole(now), where }), () => expired(askedAt, now, where), () => true);
-const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (own.ok ? r : own));
+const canChangeLevelR = (from, to, by = {}) => strict('autonomy.canChangeLevel', () => ({ from, to, byTap: !!by.byTap, consentYes: !!by.consentYes }), () => canChangeLevel(from, to, by), (r, own) => (!own.ok || r.ok === true ? own : { ok: false, why: String(r.why || "Atlas couldn't settle that change") }));
 const briefLineR = (policy) => rule('autonomy.briefLine', () => ({ policy: held(policy) }), () => briefLine(policy));
 export { normRecipientR as normRecipient, recipientsInR as recipientsIn, kindForR as kindFor, effectiveLevelR as effectiveLevel, decideR as decide, planKindsOfR as planKindsOf, makeGrantR as makeGrant, addGrantR as addGrant, afterApprovalR as afterApproval, expiredR as expired, canChangeLevelR as canChangeLevel, briefLineR as briefLine };

@@ -282,7 +282,7 @@ pub fn call(rule: &str, x: &Value) -> Result<Value, String> {
         }
         "mail.split" => json!(mail::split_addresses(x["addrs"].as_str().unwrap_or_default())),
         "mail.preset" => mail::preset_for(x["email"].as_str().unwrap_or_default()),
-        "projects.check" => match projects::check_command(x["cmd"].as_str().unwrap_or_default(), false) {
+        "projects.check" => match projects::check_command(x["cmd"].as_str().unwrap_or_default(), x["venv"].as_bool().unwrap_or(false)) {
             None => json!({ "ask": false }),
             Some(q) => json!({ "ask": true, "why": q.why, "category": q.category }),
         },

@@ -31,8 +31,9 @@ function ask(name, args, read) {
 /** Rule [name] in Rust. [args]() gives what it is asked with, [js]() is the JavaScript copy, which answers when Rust can't; [read] turns Rust's JSON into what the callers expect. */
 function rule(name, args, js, read) { const got = ask(name, args, read); return got ? got.out : js(); }
 /**
- * For what approves, limits, or moves money: both answer, always. When they say the same, that's it. When they don't, which should never
- * happen, it's counted and [safer](rust, own) gives the stricter of the two; and without Rust, the JavaScript alone answers as it always did.
+ * For most of what approves, limits or moves money (docs/rewrite/pc-rules.md lists which, and what Rust answers alone): both answer, always. When they say
+ * the same, that's it. When they don't, which should never happen, it's counted and [safer](rust, own) decides: never looser than [own], whatever [rust] is;
+ * and without Rust, the JavaScript alone answers as it always did. Every call needs a case in test/rustrules.test.mjs, which fails without one.
  */
 function strict(name, args, js, safer, read) {
   const own = js(), got = ask(name, args, read);

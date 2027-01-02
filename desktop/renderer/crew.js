@@ -372,8 +372,10 @@ export function emitter() {
 // ------------------------------------------------------------------ Rust decides (rules.js)
 //
 // The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
-const less = (a, b) => { const out = {}; for (const k of Object.keys(b || {})) out[k] = a && rank(a[k]) < rank(b[k]) ? a[k] : b[k]; return out; };
-const capabilityOfR = (tool) => strict('bots.capability', () => ({ tool: String(tool || '') }), () => capabilityOf(tool), (r, own) => (own.cap === 'core' || (r.write && !own.write) ? r : own));
+const less = (a, b) => { const out = {}; for (const k of Object.keys(b || {})) out[k] = a && rank(a[k]) < rank(b[k]) ? (MODES.includes(a[k]) ? a[k] : 'off') : b[k]; return out; };
+/** The smaller of two limits; what isn't a real number above 0 (0 means "no limit" to some who read it) leaves the JavaScript's. */
+const lower = (r, own) => (Number.isFinite(r) && r > 0 && r < own ? r : own);
+const capabilityOfR = (tool) => strict('bots.capability', () => ({ tool: String(tool || '') }), () => capabilityOf(tool), (r, own) => (own.cap === 'core' ? (CAP_IDS.includes(r.cap) || r.cap === 'other' ? { cap: r.cap, write: r.write !== false } : own) : { cap: own.cap, write: own.write || r.write === true }));
 const narrowAccessR = (parent, child) => strict('bots.narrow', () => ({ parent: parent || null, child: child || null }), () => narrowAccess(parent, child), less);
 const allowsR = (bot, tool, legacy = null, access = null) => strict('bots.allows', () => ({ bot: bot ? { access: bot.access, v: bot.v, groups: bot.groups } : null, tool: String(tool || ''), legacy: legacy && bot ? !!legacy(bot, tool) : null, access: access || null }),
   () => allows(bot, tool, legacy, access), () => false);
@@ -382,9 +384,12 @@ const normalizeBotR = (x, now, id) => strict('bots.normalize', () => ({ b: x || 
 const addLogR = (bot, at, mission, text) => rule('bots.addLog', () => ({ bot: { log: bot.log || [] }, at: whole(at), mission: mission == null ? null : String(mission), text: String(text) }), () => addLog(bot, at, mission, text), (o) => { bot.log = o.log; return bot; });
 const dayOfR = (ms, offsetMin = -new Date(ms).getTimezoneOffset()) => rule('bots.dayOf', () => ({ ms: whole(ms), offsetMin: whole(offsetMin) }), () => dayOf(ms, offsetMin));
 const usageTodayR = (u, day) => rule('bots.usageToday', () => ({ u: u || null, day }), () => usageToday(u, day));
-const budgetCheckR = (budget, u) => strict('bots.budget', () => ({ budget: budget || null, u }), () => budgetCheck(budget, u), (r, own) => (own.ok && r.reason ? r : own));
+const budgetCheckR = (budget, u) => strict('bots.budget', () => ({ budget: budget || null, u }), () => budgetCheck(budget, u), (r, own) => {
+  if (own.ok && r.ok !== true) { const reason = r.reason === 'time' ? 'time' : 'calls'; return { ok: false, reason, callsLeft: reason === 'calls' ? 0 : own.callsLeft, msLeft: reason === 'time' ? 0 : own.msLeft }; }
+  return { ...own, callsLeft: lower(r.callsLeft, own.callsLeft), msLeft: lower(r.msLeft, own.msLeft) };
+});
 const moneyAllowedR = (budget, u, amount) => strict('bots.money', () => ({ budget: budget || null, u, amount: typeof amount === 'number' || typeof amount === 'string' ? amount : null }), () => moneyAllowed(budget, u, amount), () => false);
-const agentSliceR = (callsLeft, msLeft) => strict('bots.agentSlice', () => ({ callsLeft, msLeft }), () => agentSlice(callsLeft, msLeft), (r, own) => ({ maxCalls: Math.min(r.maxCalls, own.maxCalls), maxMs: Math.min(r.maxMs, own.maxMs) }));
+const agentSliceR = (callsLeft, msLeft) => strict('bots.agentSlice', () => ({ callsLeft, msLeft }), () => agentSlice(callsLeft, msLeft), (r, own) => ({ maxCalls: lower(r.maxCalls, own.maxCalls), maxMs: lower(r.maxMs, own.maxMs) }));
 const parsePlanTreeR = (text) => rule('bots.planTree', () => ({ text: String(text || '') }), () => parsePlanTree(text));
 const planTextR = (plan) => (plan && plan.length ? rule('bots.planText', () => ({ plan }), () => planText(plan)) : '');
 /** (Only what it looks at is asked about: a mission carries its whole journal. It is filled in where it stands, as before.) */
