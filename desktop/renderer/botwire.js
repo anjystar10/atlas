@@ -299,6 +299,7 @@ aware.use({
   services: () => ({ ready: brain.PROVIDERS.filter((p) => brain.readyKey(p.id)).map((p) => p.name), dontSwitch: brain.dontSwitch() }),
   browser: host.botBrowser ? {
     check: (id, goal, name, args) => host.botBrowser.check(id, goal, name, args),
+    sends: (id, name, args) => host.botBrowser.sends(id, name, args),
     run: async (id, goal, name, args) => {
       // the chat's window closes itself after ten quiet minutes
       clearTimeout(chatBrowserTimer); chatBrowserTimer = setTimeout(() => host.botBrowser.close(id).catch(() => {}), 10 * 60000);

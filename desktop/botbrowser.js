@@ -4,6 +4,7 @@
 // the user must do themselves (passwords, CAPTCHAs). Sending, posting, buying, deleting and similar wait for the user's
 // OK: `check()` says which actions need it, and the bot's approval gate (bots.js) asks before running them.
 'use strict';
+const { formCall, sentText, UNREAD } = require('./formread');
 const { BrowserWindow, session, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -546,9 +547,23 @@ async function check(jobId, title, name, args = {}) {
   return what ? { what, riskText: riskText(d && d.label, sig, d) } : null;
 }
 
+/** What [name] would send from the page, in full, for the chat's request (formread.js). A page that can't be read says so, and then a yes doesn't count. */
+async function sends(jobId, name, args = {}) {
+  if (name === 'browser_upload') return `File: ${String(args.file || '')}`;
+  if (!['browser_click', 'browser_type', 'browser_press', 'browser_select'].includes(name)) return '';
+  const e = jobs.get(jobId); if (!e || !e.win || e.win.isDestroyed()) return UNREAD;
+  const wc = e.win.webContents, press = name === 'browser_press';
+  try {
+    const sig = await js(wc, PAGE_SIGNALS(press ? null : args.target, press)); let id = null;
+    if (!press) { const d = await js(wc, DESCRIBE(args.target, false)); if (!d.found) return UNREAD; id = d.id; }
+    const typed = name === 'browser_type' ? String(args.text ?? '') : name === 'browser_select' ? String(args.option ?? '') : null;
+    return sentText(JSON.parse(await js(wc, formCall(id, press, typed))), !sig || moneyRisk(name, sig));
+  } catch { return UNREAD; }
+}
+
 function info(jobId) {
   const e = jobs.get(jobId);
   return e && e.win && !e.win.isDestroyed() ? { open: true, visible: e.win.isVisible(), url: e.win.webContents.getURL(), folder: e.folder } : { open: false };
 }
 
-module.exports = { run, check, show, close, info, riskOf, safeName, PARTITION, jobs, paymentPage, moneyRisk, riskText, moneyAsk, MONEY_TOOLS };
+module.exports = { run, check, sends, show, close, info, riskOf, safeName, PARTITION, jobs, paymentPage, moneyRisk, riskText, moneyAsk, MONEY_TOOLS };

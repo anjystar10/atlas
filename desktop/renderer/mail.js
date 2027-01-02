@@ -121,7 +121,7 @@ export async function run(call, { approved = false, confirm, ask } = {}) {
   const need = approved ? null : approvalFor(call.name, a);
   if (need) {
     let detail = need, to = '';
-    if (call.name === 'email_send') { const d = (await host.mail('getDraft', { id: a.draft_id })).ok; if (d) { to = [d.to, d.cc].filter(Boolean).join(','); detail = `To: ${d.to}${d.cc ? `\nCc: ${d.cc}` : ''}\nSubject: ${d.subject}\n\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '\n…' : ''}`; } }
+    if (call.name === 'email_send') { const d = (await host.mail('getDraft', { id: a.draft_id })).ok; if (d) { to = [d.to, d.cc].filter(Boolean).join(','); detail = `To: ${d.to}${d.cc ? `\nCc: ${d.cc}` : ''}\nSubject: ${d.subject}\n\n${d.body}`; } }
     // >>> autonomy: someone Atlas never emailed with the user's OK always asks; trashing is small (10 s to Undo); see autonomy.js
     const kind = aware.kindOf(call.name, a, need, { to });
     const g = await aware.chatGate(kind, need);

@@ -226,13 +226,13 @@ test('the finished reply has nothing in it from before a tool call: no thinking,
 });
 // (last: what waits for his OK stays waiting)
 test('while something waits for his OK nothing is said early; the finished reply is said whole, the question in one piece', async () => {
-  sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent');
+  sim.fresh(); const ref = aware.addAsk('Send “the report is done” to Bob', async () => 'sent', '');
   const r = await evening({ ai: { turns: [{ text: `I wrote to Bob. Shall I send it? [${ref}]` }] } });
   assert.equal(r.requests, 1, r.asked.join(' | ')); assert.match(r.asked[0], /^I wrote to Bob\. Shall I send it\? Waiting for your OK: Send “the report is done” to Bob/);
 });
 test('a yes during an unfinished answer, or after Stop or an error, answers nothing; only a finished reply can be answered (R34-R2)', async () => {
   for (const spoken of [false, true]) for (const how of ['unfinished', 'stopped', 'failed']) {
-    let sent = 0; const ref = aware.addAsk('Send “hello” to Bob', async () => { sent++; return 'sent'; }); await aware.brief();
+    let sent = 0; const ref = aware.addAsk('Send “hello” to Bob', async () => { sent++; return 'sent'; }, ''); await aware.brief();
     assert.match(aware.finishReply(`Shall I? [${ref}]`), /Send “hello” to Bob/);
     sim.fresh(); sim.set({ ai: { turns: [how === 'failed' ? { status: 404 } : { text: LONG + ' Shall I book the table?' }] } });
     const p = brain.send('What is my week like?', {}); if (how !== 'failed') await sim.pass(1500); if (how === 'stopped') brain.stop(); if (how !== 'unfinished') await sim.runTo(p);
@@ -245,7 +245,7 @@ test('a yes during an unfinished answer, or after Stop or an error, answers noth
 test('a request that comes up in the middle of an answer: no question is ever said early, whole or half', async () => {
   const Q = 'I can send the fifty pounds to Bob for the taxi from last night right now, and I can add a note to it for you as well, shall I?!';
   for (const wait of [null, 800, 1000, 1400]) {
-    sim.fresh(); sim.set({ ai: { every: 40, turns: [{ text: `${A}${Q} ${B}` }] } }); const p = sim.ask('?'); if (wait) { await sim.pass(wait); aware.addAsk(`Pay Bob £${wait}`, async () => 'x'); } await sim.pass(2600 - (wait || 0));
+    sim.fresh(); sim.set({ ai: { every: 40, turns: [{ text: `${A}${Q} ${B}` }] } }); const p = sim.ask('?'); if (wait) { await sim.pass(wait); aware.addAsk(`Pay Bob £${wait}`, async () => 'x', ''); } await sim.pass(2600 - (wait || 0));
     assert.ok(world.asked.every((a) => !/fifty|taxi/.test(a.text)), world.asked.map((a) => a.text).join(' | ')); brain.stop(); await sim.runTo(p);
   }
 });
@@ -254,7 +254,7 @@ const nothingWaits = async () => { for (const a of aware.listAsks()) await aware
 test('a typed yes needs both: his own hand sent it, and the request was put to him with nothing newer below it (R31, R34)', async () => {
   let sent = 0, n = 0;
   const yes = async ({ hand = true, before = async () => {}, unfinished = false }) => {
-    sim.fresh(); await nothingWaits(); sent = 0; const ref = aware.addAsk(`Send “hello ${++n}” to Bob`, async () => { sent++; return 'sent'; });
+    sim.fresh(); await nothingWaits(); sent = 0; const ref = aware.addAsk(`Send “hello ${++n}” to Bob`, async () => { sent++; return 'sent'; }, '');
     sim.set({ ai: { turns: [{ text: `Shall I? [${ref}]` }, ...(unfinished ? [{ text: LONG }] : []), { text: '', tool: 'answer_approval', args: { ref, yes: true } }, { text: 'Right.' }] } });
     const first = await sim.runTo(brain.send('Anything waiting?', { hand: true })); assert.match(first.text, /Waiting for your OK:\*\* Send “hello/); await before();
     let p = null; if (unfinished) { p = brain.send('What is my week like?', { hand: true }); await sim.pass(1500); }
@@ -289,7 +289,7 @@ test('in the chat is not enough: with nothing of it in view, a yes counts only o
 });
 // (last: this service is asked for whole answers from here on)
 test('a service that sends its answer whole: what waits for his OK is on screen at once, not as the voice gets to it', async () => {
-  sim.fresh(); await nothingWaits(); const ref = aware.addAsk('Pay the gym £20', async () => 'paid'), stream = sim.host.stream; let live;
+  sim.fresh(); await nothingWaits(); const ref = aware.addAsk('Pay the gym £20', async () => 'paid', ''), stream = sim.host.stream; let live;
   sim.host.stream = async (url, ...a) => (/enerateContent/.test(url) ? { status: 400, ok: false, text: '{"error":{"message":"Streaming is not supported."}}' } : stream(url, ...a));
   try { sim.set({ ai: { turns: [{ text: `I wrote to Bob. Shall I? [${ref}]` }] } }); await sim.runTo(sim.ask('?', () => {}, (l) => { live = l; })); assert.equal(live.shown(), null); } finally { sim.host.stream = stream; brain.stop(); voice.hush(); }
 });

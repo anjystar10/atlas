@@ -394,7 +394,7 @@ object Connections {
             Autonomy.chatGate(ctx, kind, need) { asked = true; Tools.Result("") }?.let { if (!asked) return it }
             if (asked) {
                 val ask = asker ?: return Tools.Result("Not done: this needs the user's OK ($need), and Atlas isn't open on screen to ask. Tell them what you'd do, and ask them to open Atlas and ask again.")
-                val yes = withTimeoutOrNull(120_000) { ask(need) } ?: false
+                val yes = withTimeoutOrNull(120_000) { ask(listOf(need, ApprovalId.detailOf(c.name, a, need, max = Int.MAX_VALUE)).filter { it.isNotEmpty() }.joinToString("\n\n")) } ?: false
                 if (!yes) return Tools.Result("The user said no to that.")
                 Autonomy.approved(ctx, kind)
             }

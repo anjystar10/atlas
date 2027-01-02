@@ -41,6 +41,7 @@ const fakeBots = {
 /** Atlas's last reply said [text], written from a brief of what waits. */
 const tell = async (text) => { await aware.brief({ markSeen: false }); return aware.finishReply(text); };
 let seen = [];
+let page = '';   // what is filled in on the pretend page
 const pageRuns = [];
 aware.use({
   bots: fakeBots, S, labels: LABELS, final: FINAL,
@@ -50,7 +51,8 @@ aware.use({
   services: () => ({ ready: ['Gemini'], dontSwitch: false }),
   seen: { get: () => seen, set: (ids) => { seen = ids; } },
   browser: {
-    check: async (id, goal, name, args) => (name === 'browser_click' && /order/i.test(args.target) ? 'Click “Place order” on shop.test' : null),
+    check: async (id, goal, name, args) => (name === 'browser_click' && /order/i.test(args.target) ? { what: 'Click “Place order” on shop.test', riskText: 'Place order' } : /send/i.test(args.target || '') ? 'Click “Send” on mail.test' : null),
+    sends: async () => page,
     run: async (id, goal, name, args) => { pageRuns.push([id, name, args]); return { out: `ran ${name}`, step: 'Did it on the page' }; },
   },
   mode: () => 'ask',
@@ -78,7 +80,7 @@ test('a plain yes answers the only thing waiting; with several it asks which', a
   await tell('It wants to order the socks. OK? [bot:bbbb2222-ok]'); aware.heard('yes');
   const r = await aware.run({ name: 'answer_approval', args: { yes: true } });
   assert.match(r.out, /Allowed/); assert.deepEqual(calls, [['approve', 'bbbb2222-ok', true, false]]);
-  aware.addAsk('Submit the form', async () => ({ out: 'submitted' }));
+  aware.addAsk('Submit the form', async () => ({ out: 'submitted' }), '');
   const two = await aware.run({ name: 'answer_approval', args: { yes: true } });
   assert.match(two.out, /several things are waiting/);
   assert.equal(aware.pick(aware.pending(), 'bot:bbbb2222').ref, 'bot:bbbb2222-ok');
@@ -104,6 +106,14 @@ test("the chat's browser: ordinary steps just happen, a risky one waits for the 
   assert.match(await tell('Shall I?'), /Waiting for your OK:\*\* Click “Place order” on shop\.test$/, 'the reply names it even when the AI forgot'); aware.heard('ok go ahead');
   const done = await aware.run({ name: 'answer_approval', args: { ref, yes: true } });
   assert.equal(done.out, 'ran browser_click'); assert.equal(pageRuns.length, 2);
+});
+
+test('what a press in the chat\'s browser sends is in the request, and the yes is to that (ONE-S2)', async () => {
+  const ask = async () => { const r = await aware.run({ name: 'web', args: { action: 'click', target: 'Send' } }); return /\[(chat\d+)\]/.exec(r.out)[1]; }, yes = async (ref) => { aware.heard('yes'); return (await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out; };
+  const was = pageRuns.length; page = 'Message: ' + 'word '.repeat(300) + 'the end'; let ref = await ask(); assert.ok((await tell('Shall I?')).includes(page), 'whole'); page = 'Message: other words'; assert.match(await yes(ref), /page changed/); assert.equal(pageRuns.length, was);
+  ref = await ask(); await tell('Shall I?'); assert.equal(await yes(ref), 'ran browser_click'); assert.equal(pageRuns.length, was + 1);
+  page = null; ref = await ask(); assert.match(await tell('Shall I?'), /isn't all of it, so a yes here doesn't count/); assert.match(await yes(ref), /not allowed/); assert.equal(pageRuns.length, was + 1); await aware.run({ name: 'answer_approval', args: { ref, yes: false } }); page = '';
+  assert.throws(() => aware.addAsk('Send it', async () => 'x'), /detail/); assert.throws(() => aware.addAsk({ what: 'Send it' }, async () => 'x', ''), /sentence/);
 });
 
 test("only the user's own words approve: a yes the model makes up is refused, a no always works, 'always' needs the word", async () => {

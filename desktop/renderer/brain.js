@@ -568,7 +568,7 @@ export async function runTool(call, { approved = false } = {}) {
     }
     if (PC.has(call.name)) {
       if (call.name === 'run_command' && !approved && !(await ui.confirm('Run this on your PC?', String(a.command || ''), 'Run It'))) return { out: 'The user said no to running that command.' };
-      if (call.name === 'write_file' && !approved && !(await ui.confirm('Save this file?', `${a.path}\n\n${String(a.text || '').slice(0, 600)}${String(a.text || '').length > 600 ? '\n…' : ''}`, 'Save It'))) return { out: 'The user said no to saving that file.' };
+      if (call.name === 'write_file' && !approved && !(await ui.confirm('Save this file?', `${a.path}\n\n${String(a.text || '')}`, 'Save It'))) return { out: 'The user said no to saving that file.' };
       const r = await host.pc(call.name, a);
       if (r.error) return { out: 'Error: ' + r.error };
       return { out: r.out || 'Done.', step: r.step || null, image: r.image || null, pc: true };

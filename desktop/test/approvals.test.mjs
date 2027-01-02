@@ -1,8 +1,10 @@
 // R17: a yes only ever approves the request it was given for. The app's real pieces run here (linkwire.js, linkcore.js,
 // botwire.js, bots.js, aware.js, brain.js) with a scripted AI and a stand-in for the cloud relay; the other device is the
 // same link code, told what to answer. The phone's side of the same cases: ApprovalIdTest.kt.
+import { createRequire } from 'node:module';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { renderMarkdown } from '../renderer/md.js';
 import fs from 'node:fs';
 import { createRelay } from './fixtures/relay.js';
 
@@ -47,6 +49,7 @@ async function jobAsking(...asks) {
 }
 const yesTo = (m) => ({ tid: m.tid, allow: true, req: m.req, fp: A.fingerprint(m.what, m.detail, m.action) });
 
+const { UNREAD } = createRequire(import.meta.url)('../formread.js');
 test('shared with the phone: hashes, what is shown, and what each answer means', () => {
   const F = JSON.parse(fs.readFileSync(new URL('../../tools/link-fixtures.json', import.meta.url), 'utf8')).approvals;
   for (const c of F.sha256) assert.equal(A.sha256(c.text), c.hex);
@@ -56,6 +59,14 @@ test('shared with the phone: hashes, what is shown, and what each answer means',
   for (const c of F.fits) assert.equal(A.fits('x'.repeat(c.what), 'y'.repeat(c.detail)), c.fits);
   for (const c of F.closing) assert.deepEqual(A.closing(c.reply, c.items, c.must), c.out, c.reply);
   assert.equal(A.saysWhole('Shall I pay 500 dollars?', 'Pay 50'), false); assert.deepEqual(A.closing('Pay 500 dollars', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []);
+  // all of it is shown, or it can't be allowed (V127-R4, ONE-S2)
+  const one = (detail, ref = 'chat1') => A.closing('OK?', [{ token: 'x', ref, what: 'Send the email', detail }], 'x');
+  const letter = Array.from({ length: 400 }, (_, i) => `line ${i + 1}`).join('\n'); assert.ok(one(letter).text.endsWith('line 400')); assert.deepEqual(one(letter).told, ['x']);
+  for (const [d, ref, says] of [['z'.repeat(20001), 'chat1', /doesn't count.*can't be allowed from the chat/], [A.detailOf('send_sms', { text: 'y'.repeat(7000) }, 'x'), 'bot:1', /doesn't count.*on its card/], [UNREAD, 'chat1', /doesn't count/]]) { const r = one(d, ref); assert.deepEqual(r.told, [], ref); assert.match(r.text, says); }
+  assert.deepEqual(A.closing('OK?', [{ token: 'x', ref: 'chat1', what: 'Send the email', detail: UNREAD }, { token: 'y', ref: 'chat2', what: 'Pay 50', detail: '' }], 'x').told, []);
+  // a link's address is there to be read, in the request and in the AI's own words for it (ONE-S5)
+  const drawn = (t) => renderMarkdown(t).replace(/<[^>]+>/g, '');
+  assert.match(drawn(one('See [my site](https://a.example/x_y_z).').text), /\[my site\]\(https:\/\/a\.example\/x_y_z\)\./); assert.match(drawn(A.closing('- Open [this](https://a.example)', [{ token: 'x', ref: 'chat1', what: 'Open [this](https://a.example)', detail: '' }]).text), /https:\/\/a\.example/);
   for (const c of F.answered) assert.equal(A.answered(c.told, c.waiting), c.out);
   for (const c of F.words) assert.deepEqual([A.aboutLevel(c.text), A.aboutBudget(c.text)], [c.level, c.budget], c.text);
   for (const c of F.answers) assert.equal(A.judge(c.waiting, c.m), c.out, JSON.stringify(c.m));
@@ -123,7 +134,7 @@ test("a yes in the chat answers only what Atlas's last reply put to the user (R1
 });
 
 test('two put to the user at once: a plain yes answers neither; a yes to something else raises no level and no budget', async () => {
-  const a = aware.addAsk('Send the report', async () => ({ out: 'sent' })), b = aware.addAsk('Delete the folder', async () => ({ out: 'deleted' }));
+  const a = aware.addAsk('Send the report', async () => ({ out: 'sent' }), ''), b = aware.addAsk('Delete the folder', async () => ({ out: 'deleted' }), '');
   aware.heard('hello'); await aware.brief(); assert.doesNotMatch(aware.finishReply(`Two things. [${a}] [${b}]`), /\[chat/); aware.heard('yes');
   for (const ref of [a, b]) assert.match((await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out, /not allowed/);
   await aware.brief(); assert.match(aware.finishReply('Hm.'), /Waiting for your OK:\*\* Delete the folder$/); aware.heard('yes');
@@ -131,7 +142,7 @@ test('two put to the user at once: a plain yes answers neither; a yes to somethi
   // the other one alone is answered by a yes said after it was asked, not by one begun before
   aware.heard('hello'); await aware.brief(); aware.finishReply('Anything else?'); aware.listening(); aware.heard('hm'); await aware.brief(); aware.finishReply(`And this? [${a}]`); 
   aware.listening(); await aware.brief(); aware.finishReply('Nothing.'); aware.heard('yes', { spoken: true }); assert.equal((await aware.run({ name: 'answer_approval', args: { ref: a, yes: true } })).out, 'sent', 'it answers what was asked when they began to speak');
-  const c = aware.addAsk('Pay the shop', async () => ({ out: 'paid' })), d = aware.addAsk('Email Bob', async () => ({ out: 'mailed' })); const tok = (ref) => aware.pending().find((p) => p.ref === ref).token;
+  const c = aware.addAsk('Pay the shop', async () => ({ out: 'paid' }), ''), d = aware.addAsk('Email Bob', async () => ({ out: 'mailed' }), ''); const tok = (ref) => aware.pending().find((p) => p.ref === ref).token;
   aware.heard('x'); await aware.brief(); aware.finishReply('Hm.'); aware.listening(); aware.heard('y'); await aware.brief(); aware.finishReply(`Pay? [${c}]`);
   // a button that showed one request answers only that one, whatever the last reply asked
   aware.heard('Yes, allow it.', { can: [tok(d)] }); assert.match((await aware.run({ name: 'answer_approval', args: { ref: c, yes: true } })).out, /not allowed/); assert.equal((await aware.run({ name: 'answer_approval', args: { ref: d, yes: true } })).out, 'mailed');

@@ -125,7 +125,8 @@ export const rememberRecipients = (to) => { if (src.autonomy) src.autonomy.remem
 export function approvedKind(kind) { const au = src.autonomy; if (!au) return; const r = au.approved(kind); if (r.offer && src.offerAlways) src.offerAlways(kind); }
 
 /** [detail]: what the sentence leaves out (an email's text). */
-export function addAsk(what, runIt, detail = '') { prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
+/** [detail]: everything that is sent and isn't in [what]; '' when [what] says it all. Never left out: a request that hides a part would be allowed unseen (ONE-S2). */
+export function addAsk(what, runIt, detail) { if (typeof what !== 'string' || typeof detail !== 'string') throw new Error('a request needs its sentence and its detail'); prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
 function prune() { const now = Date.now(); for (const [k, v] of asks) if (now - v.at > ASK_TTL) asks.delete(k); }
 export const listAsks = () => { prune(); return [...asks.values()]; };
 
@@ -414,25 +415,31 @@ async function approveTool(a) {
   const r = await ask.run(); return { ...r, step: r.step || 'Did: ' + ask.what.slice(0, 60) };
 }
 
+const UNREAD = "Atlas couldn't read what is filled in on this page.\n…(not all of it could be read)";   // (as formread.js)
 async function webTool(a) {
   const br = src.browser; if (!br) return { out: "Error: the browser isn't available here." };
   const tool = WEB[a.action]; if (!tool) return { out: 'Error: unknown web action.' };
   const args = { ...a }; delete args.action;
-  const what = await br.check(CHAT_JOB, 'Quick job from the chat', tool, args);
+  // check() may say more than a sentence: { what, mustAsk, riskText } (botbrowser.js)
+  const look = async () => { const c = await br.check(CHAT_JOB, 'Quick job from the chat', tool, args); return c && typeof c === 'object' ? c : { what: c }; };
+  const asked = await look(), what = asked.what;
   if (what) {
     // >>> autonomy: go / Undo / ask / never by the kind of action (autonomy.js); without it, the older per-category choice
     let mode = src.mode ? src.mode(what, tool, args) : 'ask';
-    const kind = kindOf(tool, args, what);
-    if (src.autonomy) { const g = await chatGate(kind, what); if (g.result) return g.result; mode = g.go ? 'allow' : 'ask'; }
+    const kind = kindOf(tool, args, asked.riskText ? asked.riskText + ' ' + what : what, { money: !!asked.mustAsk });
+    if (src.autonomy) { const g = await chatGate(kind, what, { mustAsk: !!asked.mustAsk }); if (g.result) return g.result; mode = g.go ? 'allow' : 'ask'; }
+    if (mode === 'allow' && asked.mustAsk) mode = 'ask';   // money: no standing choice covers it
     if (mode === 'deny') return { out: `Error: the user's standing choice is never to allow this kind of action (${what.slice(0, 80)}). Tell them; they can change it in Me → Bot Permissions.` };
-    if (mode === 'allow' && src.autonomy && (await br.check(CHAT_JOB, 'Quick job from the chat', tool, args)) !== what) return { out: "The page changed while waiting, so I didn't do it. Read it again." };
+    if (mode === 'allow' && src.autonomy && (await look()).what !== what) return { out: "The page changed while waiting, so I didn't do it. Read it again." };
     if (mode !== 'allow') {
+      // everything the press would send from the page, so that his yes is to that and nothing else
+      const sends = async () => { const s = br.sends ? await br.sends(CHAT_JOB, tool, args) : null; return typeof s === 'string' ? s : UNREAD; }, detail = await sends();
       const ref = addAsk(what, async () => {
         approvedKind(kind);
         // the page must still show what they agreed to
-        if ((await br.check(CHAT_JOB, 'Quick job from the chat', tool, args)) !== what) return { out: "The page changed, so I didn't do it. Read it again and ask again." };
+        if ((await look()).what !== what || (await sends()) !== detail) return { out: "The page changed, so I didn't do it. Read it again and ask again." };
         return br.run(CHAT_JOB, 'Quick job from the chat', tool, args);
-      });
+      }, detail);
       return { out: `Needs the user's OK first [${ref}]: ${what}. Ask them in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + what.slice(0, 60) };
     }
   }

@@ -83,6 +83,11 @@ object Messages {
         "send_sms" -> "Text ${args.optString("to").take(30)}: “${args.optString("text").take(120)}”"
         else -> null
     }
+    /** Everything that would be sent and [what] leaves out: who it goes to, and the whole text (ONE-S2). */
+    fun detail(tool: String, args: JSONObject, what: String): String {
+        val text = args.optString("text"); val to = if (tool == "send_sms") args.optString("to") else ""
+        return if (what.contains(text) && what.contains(to)) "" else (if (to.isEmpty()) "" else "To: $to\n") + "Message:\n$text"
+    }
     fun label(tool: String, args: JSONObject): String? = when (tool) {
         "messages_recent" -> "Checking your messages"; "reply_message" -> "Replying to a message"; "mark_read" -> "Marking a message read"; "send_sms" -> "Sending a text"
         else -> null
@@ -202,7 +207,7 @@ object Messages {
     private fun ask(ctx: Context, c: Gemini.Call): Tools.Result {
         val need = approval(c.name, c.args) ?: "Send this message"
         val kind = Autonomy.kindFor(ctx, c.name, c.args)
-        val ref = ChatAsk.add(need) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false).out }
+        val ref = ChatAsk.add(need, detail(c.name, c.args, need)) { cx -> Autonomy.approved(cx, kind); if (c.name == "send_sms") Autonomy.rememberRecipients(cx, c.args.optString("to")); run(cx, c, approved = true, forBot = false).out }
         return Tools.Result("Needs the user's OK first [$ref]: $need. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${need.take(60)}")
     }
 }

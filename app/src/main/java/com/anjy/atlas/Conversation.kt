@@ -376,8 +376,9 @@ object Conversation {
     /** [m] asks him something: a yes counts only once that was seen or heard, and while nothing newer stands below it (a bot's report, the PC's own question). */
     private fun asksNow(m: Msg) {
         m.voice?.open(); asking = m
-        // by letters or by lines, whichever begins higher up: short lines take more room than their letters say
-        m.asksFrom = m.text.lastIndexOf("**Waiting for your OK:**").let { at -> if (at <= 0) 0f else 0.9f * minOf(at.toFloat() / m.text.length, m.text.take(at).count { it == '\n' }.toFloat() / (m.text.count { it == '\n' } + 1)) }
+        // from the first "Waiting for your OK:" on (the PC's askedFrom): a request's own text may hold those words too (ONE-S1).
+        // By letters or by lines, whichever begins higher up: short lines take more room than their letters say
+        m.asksFrom = m.text.indexOf("**Waiting for your OK:**").let { at -> if (at <= 0) 0f else 0.9f * minOf(at.toFloat() / m.text.length, m.text.take(at).count { it == '\n' }.toFloat() / (m.text.count { it == '\n' } + 1)) }
         Situation.reached = { if (Looper.myLooper() == Looper.getMainLooper()) look(m); m.reached && messages.lastOrNull() === m }
         for (ms in longArrayOf(150, 600, 2_000)) mainHandler.postDelayed({ look(m) }, ms)
     }

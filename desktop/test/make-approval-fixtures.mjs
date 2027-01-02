@@ -15,7 +15,9 @@ const bob = { token: 'b', ref: 'bot:11aa', what: 'Send the email “Dinner” to
 const fifty = { token: 'f', ref: 'bot:33cc', what: 'Pay 50', detail: '' };
 const replies = [['A bot wants to email Bob. OK? [bot:11aa]', [bob, pay], null], ['Paris.', [bob, pay], null], ['Pay 500 dollars, OK?', [bob, pay, fifty], null], ['It asks: “Pay 500 dollars”. OK?', [pay, fifty], null], ['It wants to pay the shop. [bot:22bb]', [pay, fifty], null],
   ['Shall I pay 500 dollars to Shop?', [fifty, pay], null], ['Two things: [bot:11aa] and [chat3]', [bob, long], null], ['Shall I? [bot:11aa]', [bob, pay], 'p'], ['Send the email "Dinner" to Bob?', [bob, pay], 'b'], ['- Pay 50', [fifty, pay], null],
-  ['OK?', [long], 'l'], ['OK?', [bob], 'gone'], ['', [], null], ['[chat9] x', [bob], null], ['x', [{ token: 'e', ref: 'chat1', what: '', detail: '' }], null]];
+  ['OK?', [long], 'l'], ['OK?', [bob], 'gone'], ['', [], null], ['[chat9] x', [bob], null], ['x', [{ token: 'e', ref: 'chat1', what: '', detail: '' }], null],
+  ['OK?', [{ token: 'c', ref: 'chat4', what: 'Text Bob', detail: 'Message:\nab\n…(12 more characters)' }, bob], 'c'], ['[bot:44dd] [bot:11aa]', [{ token: 'd', ref: 'bot:44dd', what: 'Click “Send”', detail: 'x\n…(not all of it could be read)' }, bob], null],
+  ['OK?', [{ token: 'k', ref: 'chat5', what: 'Email Bob', detail: 'See [my site](https://a.example/b_c) and [x] (y) ![p](http://b.example)' }], 'k'], ['Email [Bob](https://a.example)', [{ token: 'm', ref: 'chat6', what: 'Email [Bob](https://a.example)', detail: '' }], null], ['See [a](https://a.example).', [bob], null]];
 const words = ['yes', 'yes, go Autopilot', 'ok ask me less', "don't ask again", 'yes give it more', 'increase its budget', 'yes, more details please', 'let the trading bot have more', 'autopilots'];
 fx.approvals = {
   closing: replies.map(([reply, items, must]) => ({ reply, items, must, out: closing(reply, items, must) })),

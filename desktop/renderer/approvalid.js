@@ -46,15 +46,15 @@ export const actionHash = (tool, args) => sha256(canonical([tool || null, args |
 const POINTERS = new Set(['target', 'element', 'draft_id']);
 /**
  * What the sentence [what] leaves out: every argument in full (the whole command, the whole text), one per line.
- * [extra]: said instead, where the arguments only name the thing (an email draft: who to, the subject, the text).
+ * [extra]: said instead, where the arguments only name the thing (an email draft: who to, the subject, the text). [max]: how much of it.
  */
-export function detailOf(tool, args, what, extra = '') {
+export function detailOf(tool, args, what, extra = '', max = DETAIL_MAX) {
   let d = String(extra || '');
   if (!d && tool && !String(tool).startsWith('trade_')) {
     const vals = Object.keys(args || {}).sort().filter((k) => !POINTERS.has(k) && args[k] != null && args[k] !== '').map((k) => [k, typeof args[k] === 'string' ? args[k] : canonical(args[k])]);
     if (vals.some(([, v]) => !String(what).includes(v))) d = vals.map(([k, v]) => `${k}: ${v}`).join('\n');
   }
-  return d.length > DETAIL_MAX ? d.slice(0, DETAIL_MAX) + `\n…(${d.length - DETAIL_MAX} more characters)` : d;
+  return d.length > max ? d.slice(0, max) + `\n…(${d.length - max} more characters)` : d;
 }
 /** The fingerprint of what was shown: the sentence, the detail and the action's hash. */
 export const fingerprint = (what, detail, action) => sha256([what, detail, action].map((s) => { const t = String(s || ''); return t.length + ':' + t; }).join('|'));
@@ -85,12 +85,19 @@ export function saysWhole(reply, what) {
   return parts.some((x) => plain(x) === t);
 }
 const REF = /\[((?:bot|phone|laptop):[\w-]*|chat\d+)\]/g;
-const SHOWN = 600;   // how much of the detail goes in a reply
+/**
+ * All of a request is shown, whatever its length. Only one longer than this, or one whose detail was cut or couldn't be read
+ * before it came here ([detailOf], formread.js), isn't whole, and then a yes doesn't count (V127-R4, ONE-S2).
+ */
+const ALL = 20000, CUT = /\n…\((?:\d+ more characters|not all of it could be read)\)$/, whole = (x) => String(x.detail || '').length <= ALL && !CUT.test(String(x.detail || ''));
+/** A link is shown as it's written, so its address is there to be read, not only its words (ONE-S5). */
+const withAddress = (s) => s.replace(/\]\((?=https?:\/\/)/gi, ']\\(');
 /**
  * The end of a reply: what it put to the user. [items]: the requests in the brief it was written from that still wait,
  * [{ token, ref, what, detail }]. A request counts as put when the AI ends with its [ref] (in [raw], the reply as the AI
  * wrote it) or gives its whole sentence as a line or quotation of its own. [must]: the one it had to ask about (a yes was
  * turned down for it, or it was made just now). The app then shows each in full, word for word, and takes the refs out.
+ * If any of them couldn't be shown whole, none is told: the text says so, and where it can be allowed.
  * Returns { text, told }: only [told] can be answered by the next plain yes, and only when it is one.
  */
 export function closing(reply, items, must = null, raw = reply) {
@@ -98,10 +105,11 @@ export function closing(reply, items, must = null, raw = reply) {
   let text = String(reply || '').replace(REF, '').replace(/[ \t]+$/gm, '').trim();
   const put = items.filter((x) => plain(x.what) && (x.token === must || (!must && refs.has(x.ref)) || saysWhole(text, x.what)));
   for (const x of put) {
-    const d = String(x.detail || ''), cut = d.length > SHOWN ? d.slice(0, SHOWN) + '… (the rest is on its card)' : d;
-    if (d || !saysWhole(text, x.what)) text += `${text ? '\n\n' : ''}**Waiting for your OK:** ${x.what}${cut ? '\n' + cut : ''}`;
+    const d = String(x.detail || '');
+    if (d || !saysWhole(text, x.what)) text += `${text ? '\n\n' : ''}**Waiting for your OK:** ${x.what}${d ? '\n' + d.slice(0, ALL) : ''}`;
+    if (!whole(x)) text += "\n\n**This isn't all of it, so a yes here doesn't count.** " + (x.ref.startsWith('chat') ? "It can't be allowed from the chat like this." : 'Look at it on its card, and allow it there.');
   }
-  return { text, told: put.map((x) => x.token) };
+  return { text: put.length ? withAddress(text) : text, told: put.every(whole) ? put.map((x) => x.token) : [] };
 }
 /** Which request a plain yes answers: the only one that was put to the user, if it still waits ([waiting]: tokens). null: none, or unclear. */
 export function answered(told, waiting) { return told.length === 1 && waiting.includes(told[0]) ? told[0] : null; }

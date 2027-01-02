@@ -49,7 +49,7 @@ const say = async (text, trust) => { await aware.brief(); aware.heard(text, { sp
 const answer = async (args) => (await aware.run({ name: 'answer_approval', args })).out;
 
 test('an unsure yes does nothing, Atlas asks again and names it, and a clear yes then counts; an unsure no counts', async () => {
-  let sent = 0; const ref = aware.addAsk('Email Bob the invoice', async () => { sent++; return { out: 'sent' }; });
+  let sent = 0; const ref = aware.addAsk('Email Bob the invoice', async () => { sent++; return { out: 'sent' }; }, '');
   await aware.brief(); aware.finishReply('Shall I?');
   await say('yes', S.UNSURE);
   const no = await answer({ ref, yes: true });
@@ -58,7 +58,7 @@ test('an unsure yes does nothing, Atlas asks again and names it, and a clear yes
   await say('yes', S.UNSURE); assert.match(await answer({ ref, yes: true }), /not allowed/); assert.equal(sent, 0, 'the answer to "did you say yes?" was unsure too');
   aware.finishReply('Did you say yes?');
   await say('Yes.', S.NONE); assert.equal(await answer({ ref, yes: true }), 'sent');
-  const r2 = aware.addAsk('Pay 50 dollars', async () => { sent++; return { out: 'paid' }; });
+  const r2 = aware.addAsk('Pay 50 dollars', async () => { sent++; return { out: 'paid' }; }, '');
   await aware.brief(); aware.finishReply('Pay?'); await say('no', S.UNSURE);
   assert.match(await answer({ ref: r2, yes: false }), /not doing it/); assert.equal(aware.listAsks().length, 0); assert.equal(sent, 1);
 });

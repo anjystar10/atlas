@@ -153,6 +153,31 @@ object BrowserRules {
         }
     }
 
+    // ---------------------------------------------------------------- what a press would send (ONE-S2; the PC's formread.js)
+
+    /** The actions that can send what is filled in on a page. */
+    val sending = setOf("browser_click", "browser_type", "browser_press", "browser_select")
+    class Field(val label: String, val value: String, val secret: Boolean)
+    /** [fields]: null when the page couldn't be read. [typedSecret]: what would be typed looks like a password, a code or a card number, or that can't be told. */
+    class Sent(val href: String, val fields: List<Field>?, val typedSecret: Boolean)
+    fun sent(o: JSONObject?): Sent {
+        val a = o?.takeIf { it.optBoolean("ok") }?.optJSONArray("fields") ?: return Sent("", null, true)
+        val f = (0 until a.length()).map { a.getJSONObject(it) }
+        return Sent(o.optString("href"), f.map { Field(it.optString("label"), it.optString("value"), it.optBoolean("secret")) }, f.any { it.optBoolean("typed") && it.optBoolean("secret") })
+    }
+    /** Its end tells ApprovalId.closing that this isn't all of it, so a yes doesn't count. */
+    const val UNREAD = "Atlas couldn't read what is filled in on this page.\n…(not all of it could be read)"
+    /** What [s] adds to the request. [pay]: money may change hands here, so no value is shown, only which fields are filled in. */
+    fun sentText(s: Sent, pay: Boolean): String {
+        val f = s.fields ?: return UNREAD
+        val parts = if (s.href.isEmpty()) emptyList() else listOf("Address: ${s.href}")
+        return (parts + when {
+            f.isEmpty() -> emptyList()
+            pay -> listOf("Filled in, but not shown here, because this is a payment page and it could be a card number or a code:") + f.map { "- ${it.label}" }
+            else -> f.map { "${it.label}: " + if (it.secret) "(not shown: it looks like a password, a code or a card number)" else it.value }
+        }).joinToString("\n")
+    }
+
     // ---------------------------------------------------------------- money: actions that must always ask
 
     /**

@@ -49,13 +49,13 @@ object ApprovalId {
      * What the sentence [what] leaves out: every argument in full (the whole text), one per line. [extra]: said instead,
      * where the arguments only name the thing (an email draft: who to, the subject, the text).
      */
-    fun detailOf(tool: String?, args: JSONObject?, what: String, extra: String = ""): String {
+    fun detailOf(tool: String?, args: JSONObject?, what: String, extra: String = "", max: Int = DETAIL_MAX): String {
         var d = extra
         if (d.isEmpty() && !tool.isNullOrEmpty() && !tool.startsWith("trade_") && args != null) {
             val vals = args.keys().asSequence().toList().sorted().filter { it !in pointers && !args.isNull(it) && args.opt(it) != "" }.map { k -> k to args.opt(k).let { if (it is String) it else canonical(it) } }
             if (vals.any { (_, v) -> !what.contains(v) }) d = vals.joinToString("\n") { (k, v) -> "$k: $v" }
         }
-        return if (d.length > DETAIL_MAX) d.take(DETAIL_MAX) + "\n…(${d.length - DETAIL_MAX} more characters)" else d
+        return if (d.length > max) d.take(max) + "\n…(${d.length - max} more characters)" else d
     }
     /** The fingerprint of what was shown: the sentence, the detail and the action's hash. */
     fun fingerprint(what: String?, detail: String?, action: String?): String = sha256(listOf(what, detail, action).joinToString("|") { (it ?: "").let { t -> "${t.length}:$t" } })
@@ -99,7 +99,15 @@ object ApprovalId {
         return parts.any { plain(it) == t }
     }
     private val REF = Regex("\\[((?:bot|phone|laptop):[A-Za-z0-9_-]*|chat\\d+)\\]")
-    private const val SHOWN = 600   // how much of the detail goes in a reply
+    /**
+     * All of a request is shown, whatever its length. Only one longer than this, or one whose detail was cut or couldn't be read before it
+     * came here ([detailOf], BrowserRules.UNREAD), isn't whole, and then a yes doesn't count (V127-R4, ONE-S2).
+     */
+    private const val ALL = 20_000
+    private val CUT = Regex("\\n…\\((?:\\d+ more characters|not all of it could be read)\\)$")
+    private fun whole(x: Item) = x.detail.length <= ALL && !CUT.containsMatchIn(x.detail)
+    /** A link is shown as it's written, so its address is there to be read, not only its words (ONE-S5). */
+    private fun withAddress(s: String) = s.replace(Regex("]\\((?=https?://)", RegexOption.IGNORE_CASE)) { "]\\(" }
 
     class Item(val token: String, val ref: String, val what: String, val detail: String)
     /**
@@ -107,17 +115,18 @@ object ApprovalId {
      * wait. A request counts as put when the AI ends with its [ref] (in [raw], the reply as the AI wrote it) or gives its
      * whole sentence as a line or quotation of its own. [must]: the one it had to ask about (a yes was turned down for
      * it, or it was made just now). The app then shows each in full, word for word, and takes the refs out. Returns the
-     * text, and the requests told: only those can be answered by the next plain yes, and only when it is one.
+     * text, and the requests told: only those can be answered by the next plain yes, and only when it is one. If any of them couldn't be
+     * shown whole, none is told: the text says so, and where it can be allowed.
      */
     fun closing(reply: String, items: List<Item>, must: String?, raw: String = reply): Pair<String, List<String>> {
         val refs = REF.findAll(raw).map { it.groupValues[1] }.toSet()
         var text = reply.replace(REF, "").replace(Regex("[ \\t]+$", RegexOption.MULTILINE), "").trim()
         val put = items.filter { plain(it.what).isNotEmpty() && (it.token == must || (must == null && it.ref in refs) || saysWhole(text, it.what)) }
         for (x in put) {
-            val cut = if (x.detail.length > SHOWN) x.detail.take(SHOWN) + "… (the rest is on its card)" else x.detail
-            if (x.detail.isNotEmpty() || !saysWhole(text, x.what)) text += (if (text.isEmpty()) "" else "\n\n") + "**Waiting for your OK:** ${x.what}" + if (cut.isEmpty()) "" else "\n$cut"
+            if (x.detail.isNotEmpty() || !saysWhole(text, x.what)) text += (if (text.isEmpty()) "" else "\n\n") + "**Waiting for your OK:** ${x.what}" + if (x.detail.isEmpty()) "" else "\n${x.detail.take(ALL)}"
+            if (!whole(x)) text += "\n\n**This isn't all of it, so a yes here doesn't count.** " + if (x.ref.startsWith("chat")) "It can't be allowed from the chat like this." else "Look at it on its card, and allow it there."
         }
-        return text to put.map { it.token }
+        return (if (put.isEmpty()) text else withAddress(text)) to if (put.all { whole(it) }) put.map { it.token } else emptyList()
     }
     /** Which request a plain yes answers: the only one that was put to the user, if it still waits. null: none, or unclear. */
     fun answered(told: List<String>, waiting: List<String>): String? = told.singleOrNull()?.takeIf { it in waiting }

@@ -303,7 +303,7 @@
     ],
     "must": null,
     "out": {
-     "text": "Two things:  and\n\n**Waiting for your OK:** Send the email “Dinner” to Bob\n\n**Waiting for your OK:** Write the file a.txt\ntext: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz… (the rest is on its card)",
+     "text": "Two things:  and\n\n**Waiting for your OK:** Send the email “Dinner” to Bob\n\n**Waiting for your OK:** Write the file a.txt\ntext: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
      "told": [
       "b",
       "l"
@@ -394,7 +394,7 @@
     ],
     "must": "l",
     "out": {
-     "text": "OK?\n\n**Waiting for your OK:** Write the file a.txt\ntext: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz… (the rest is on its card)",
+     "text": "OK?\n\n**Waiting for your OK:** Write the file a.txt\ntext: zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
      "told": [
       "l"
      ]
@@ -454,6 +454,102 @@
     "must": null,
     "out": {
      "text": "x",
+     "told": []
+    }
+   },
+   {
+    "reply": "OK?",
+    "items": [
+     {
+      "token": "c",
+      "ref": "chat4",
+      "what": "Text Bob",
+      "detail": "Message:\nab\n…(12 more characters)"
+     },
+     {
+      "token": "b",
+      "ref": "bot:11aa",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     }
+    ],
+    "must": "c",
+    "out": {
+     "text": "OK?\n\n**Waiting for your OK:** Text Bob\nMessage:\nab\n…(12 more characters)\n\n**This isn't all of it, so a yes here doesn't count.** It can't be allowed from the chat like this.",
+     "told": []
+    }
+   },
+   {
+    "reply": "[bot:44dd] [bot:11aa]",
+    "items": [
+     {
+      "token": "d",
+      "ref": "bot:44dd",
+      "what": "Click “Send”",
+      "detail": "x\n…(not all of it could be read)"
+     },
+     {
+      "token": "b",
+      "ref": "bot:11aa",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "**Waiting for your OK:** Click “Send”\nx\n…(not all of it could be read)\n\n**This isn't all of it, so a yes here doesn't count.** Look at it on its card, and allow it there.\n\n**Waiting for your OK:** Send the email “Dinner” to Bob",
+     "told": []
+    }
+   },
+   {
+    "reply": "OK?",
+    "items": [
+     {
+      "token": "k",
+      "ref": "chat5",
+      "what": "Email Bob",
+      "detail": "See [my site](https://a.example/b_c) and [x] (y) ![p](http://b.example)"
+     }
+    ],
+    "must": "k",
+    "out": {
+     "text": "OK?\n\n**Waiting for your OK:** Email Bob\nSee [my site]\\(https://a.example/b_c) and [x] (y) ![p]\\(http://b.example)",
+     "told": [
+      "k"
+     ]
+    }
+   },
+   {
+    "reply": "Email [Bob](https://a.example)",
+    "items": [
+     {
+      "token": "m",
+      "ref": "chat6",
+      "what": "Email [Bob](https://a.example)",
+      "detail": ""
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "Email [Bob]\\(https://a.example)",
+     "told": [
+      "m"
+     ]
+    }
+   },
+   {
+    "reply": "See [a](https://a.example).",
+    "items": [
+     {
+      "token": "b",
+      "ref": "bot:11aa",
+      "what": "Send the email “Dinner” to Bob",
+      "detail": ""
+     }
+    ],
+    "must": null,
+    "out": {
+     "text": "See [a](https://a.example).",
      "told": []
     }
    }

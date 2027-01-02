@@ -3,6 +3,7 @@
 // descriptions fit every AI service, decides what needs the user's OK, and runs them.
 // The first half is plain logic (tested in Node); the second half talks to the app.
 
+import { detailOf } from './approvalid.js';
 export const TRUST = { ask: 'Ask before every tool', reads: 'Ask, except tools marked read-only', all: 'Never ask (trust everything)' };
 
 // ---------------------------------------------------------------- names
@@ -183,7 +184,7 @@ export async function run(call, { approved = false, confirm = async () => false,
     // >>> autonomy ([gate]: aware.js chatGate by kind): small or allowed things go ahead, the rest asks
     const g = gate ? await gate(need) : { ask: true };
     if (g.result) return g.result;
-    if (!g.go && !(await confirm('Allow This?', need, 'Allow'))) return { out: 'The user said no to that.' };
+    if (!g.go && !(await confirm('Allow This?', [need, detailOf(call.name, a, need, '', Infinity)].filter(Boolean).join('\n\n'), 'Allow'))) return { out: 'The user said no to that.' };
     if (!g.go && g.approved) g.approved();
   }
   if (call.name === CALL_API) {

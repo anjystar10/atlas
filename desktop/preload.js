@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   botBrowser: {
     run: (jobId, title, name, args) => ipcRenderer.invoke('bot:browser', jobId, title, name, args),
     check: (jobId, title, name, args) => ipcRenderer.invoke('bot:browser-check', jobId, title, name, args),
+    sends: (jobId, name, args) => ipcRenderer.invoke('bot:browser-sends', jobId, name, args),
     show: (jobId, title) => ipcRenderer.invoke('bot:browser-show', jobId, title),
     close: (jobId) => ipcRenderer.invoke('bot:browser-close', jobId),
     info: (jobId) => ipcRenderer.invoke('bot:browser-info', jobId),

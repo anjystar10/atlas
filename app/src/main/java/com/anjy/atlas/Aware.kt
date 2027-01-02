@@ -77,13 +77,13 @@ class Pending(val ref: String, val what: String, val from: String, val question:
 
 /** Actions the main Atlas wanted to take from the chat that need the user's OK first. */
 object ChatAsk {
-    /** [detail]: what the sentence leaves out (an email's text). */
+    /** [detail]: everything that is sent and the sentence leaves out; "" when it says it all. Always given: a request that hides a part would be allowed unseen (ONE-S2). */
     class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", val run: suspend (Context) -> String) { val token = "chat." + java.util.UUID.randomUUID() }
     private val asks = CopyOnWriteArrayList<Ask>()
     private var n = 0
     private const val TTL = 30 * 60_000L
 
-    fun add(what: String, detail: String = "", run: suspend (Context) -> String): String {
+    fun add(what: String, detail: String, run: suspend (Context) -> String): String {
         prune()
         val ref = "chat${++n}"
         Ask(ref, what, System.currentTimeMillis(), detail, run).let { asks.add(it); Situation.mustName(it.token) }
@@ -490,17 +490,23 @@ object AwareTools {
         val args = JSONObject(a.toString()).apply { remove("action") }
         return withContext(Dispatchers.Main) {
             val (label, inForm) = BotBrowser.inspect(ctx, CHAT_JOB, tool, args)
-            val what = BrowserRules.approval(tool, args, label, inForm, BotBrowser.site())
+            // money on the page counts here as it does for a bot: then no value is in the sentence, and it always asks
+            val sig = if (tool in BrowserRules.moneyTools) BotBrowser.signals(ctx, CHAT_JOB, tool, args) else BrowserRules.Signals()
+            // everything the press would send from the page, so that his yes is to that and nothing else
+            val sends = if (tool in BrowserRules.sending) BotBrowser.sends(ctx, CHAT_JOB, tool, args) else null
+            // (a password, a code or a card number that would be typed isn't put in the sentence either)
+            val said = if (tool == "browser_type" && sends?.typedSecret != false) JSONObject(args.toString()).put("text", "(not shown)") else args
+            val what = BrowserRules.approval(tool, said, label, inForm, BotBrowser.site(), sig)
             if (what != null) {
                 BotExtras.init(ctx)
                 // >>> autonomy: the kind of action (money on the page makes it a purchase), then go / Undo / ask / never (Autonomy.kt)
-                val sig = if (tool in BrowserRules.moneyTools) BotBrowser.signals(ctx, CHAT_JOB, tool, args) else BrowserRules.Signals()
                 val money = BrowserRules.moneyRisk(tool, sig)
                 val kind = Autonomy.kindFor(ctx, tool, args, BotExtras.Rules.categoryOf(tool, args, what), what, money = money)
                 Autonomy.chatGate(ctx, kind, what, mustAsk = money) {
-                    val ref = ChatAsk.add(what) { c2 -> Autonomy.approved(c2, kind); withContext(Dispatchers.Main) {
+                    val detail = sends?.let { BrowserRules.sentText(it, money) } ?: ""
+                    val ref = ChatAsk.add(what, detail) { c2 -> Autonomy.approved(c2, kind); withContext(Dispatchers.Main) {
                         // the page must still show what they agreed to
-                        if (label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) "The page changed, so I didn't do it. Read it again and ask again."
+                        if ((label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) || (sends != null && BrowserRules.sentText(BotBrowser.sends(c2, CHAT_JOB, tool, args), money) != detail)) "The page changed, so I didn't do it. Read it again and ask again."
                         else BotBrowser.run(c2, CHAT_JOB, tool, args).text } }
                     Tools.Result("Needs the user's OK first [$ref]: $what. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${what.take(60)}")
                 }?.let { return@withContext it }

@@ -40,6 +40,19 @@ class ApprovalIdTest {
     }
 
     /** R16-R13: what a message can answer is settled when it's said, or by the one request a button showed. */
+    /** ONE-S2, V127-R4: all of what is sent is in the request, or a yes doesn't count. The PC's approvals and formread tests. */
+    @Test fun aRequestShowsEverythingThatIsSent() {
+        fun one(detail: String, ref: String = "chat1") = ApprovalId.closing("OK?", listOf(ApprovalId.Item("x", ref, "Send it", detail)), "x")
+        val letter = (1..400).joinToString("\n") { "line $it" }; assertTrue(one(letter).first.endsWith("line 400")); assertEquals(listOf("x"), one(letter).second)
+        for (d in listOf("z".repeat(20_001), "a\n…(3 more characters)", BrowserRules.UNREAD)) { assertTrue(one(d).second.isEmpty()); assertTrue(one(d).first.contains("a yes here doesn't count")) }
+        val text = "word ".repeat(200) + "end"
+        for (a in listOf("send_sms" to JSONObject().put("to", "+2348012345678").put("text", text), "reply_message" to JSONObject().put("id", "gone").put("text", text))) assertTrue(a.first, Messages.detail(a.first, a.second, Messages.approval(a.first, a.second)!!).endsWith(text))
+        assertEquals("a short one is whole in its sentence", "", JSONObject().put("to", "+234").put("text", "hi").let { Messages.detail("send_sms", it, Messages.approval("send_sms", it)!!) })
+        val s = BrowserRules.Sent("", listOf(BrowserRules.Field("Message", text, false), BrowserRules.Field("PIN", "", true)), false)
+        assertEquals("Message: $text\nPIN: (not shown: it looks like a password, a code or a card number)", BrowserRules.sentText(s, false)); BrowserRules.sentText(s, true).let { assertTrue(it, it.contains("payment page") && it.endsWith("- Message\n- PIN") && !it.contains("word")) }
+        assertEquals(BrowserRules.UNREAD, BrowserRules.sentText(BrowserRules.sent(null), false))
+        assertTrue("used by the messages", src("Messages.kt").contains("ChatAsk.add(need, detail(c.name, c.args, need))")); assertTrue("never left out", src("Aware.kt").contains("fun add(what: String, detail: String, run:"))
+    }
     @Test fun aLateOrTappedYesAnswersOnlyWhatItWasGivenFor() {
         assertEquals(listOf("shown"), Situation.heard("Yes, allow it.", can = listOf("shown")))
         assertEquals("said while Atlas worked, sent once it had finished", emptyList<String>(), Situation.heard("yes", spoken = true, can = emptyList()))

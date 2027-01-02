@@ -18,7 +18,7 @@ function inline(s) {
   const links = [];
   const keep = (url, txt) => { links.push(`<a href="${url}" target="_blank" rel="noreferrer">${txt}</a>`); return `\u0001${links.length - 1}\u0001`; };
   t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, txt, url) => keep(url, emph(txt)));
-  t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_m, pre, url) => { const tail = url.match(/[.,;:!?]+$/)?.[0] || ''; const u = tail ? url.slice(0, -tail.length) : url; return pre + keep(u, u) + tail; });
+  t = t.replace(/(^|[\s(\u0002])(https?:\/\/[^\s<)]+)/g, (_m, pre, url) => { const tail = url.match(/[.,;:!?]+$/)?.[0] || ''; const u = tail ? url.slice(0, -tail.length) : url; return pre + keep(u, u) + tail; });
   t = emph(t);
   t = t.replace(/\u0001(\d+)\u0001/g, (_m, i) => links[+i]);
   return t.replace(/\u0000(\d+)\u0000/g, (_m, i) => `<code>${codes[+i]}</code>`).replace(/\u0002(\d+)\u0002/g, (_m, i) => lits[+i]);
