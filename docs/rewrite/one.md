@@ -1,0 +1,104 @@
+# Atlas as one: what really runs in Rust (branch `atlas-one`, board R38)
+
+King Anjy, 2027-01-02: finish everything and fold the Rust rewrite into the rest, so Atlas works as one. This branch joins
+0.12.7 (his own hand, quicker voice), 0.13.0 (store, sync), 0.14.0 (rules, AI calls, bots, voice helpers) and the new Windows app.
+
+**In one line:** on the phone Rust keeps the data, syncs, talks to the PC and answers the shared rules; the AI calls can go through
+Rust but are switched off until he turns them on; screens, voice playback, trading and the bots still run on the old code. On the PC, the app
+he uses has no Rust at all, and the new Rust app shows made-up data.
+
+Everything below was read from the code on this branch on 2027-01-02, not from plans.
+
+## The phone
+
+"Rust" means Rust answers and the old Kotlin code stands behind it, stepping in (and being counted in Me, About) if Rust can't.
+
+| Part | What runs it | How it's decided |
+|---|---|---|
+| Shared rules: what counts as a yes, what bots may do, times and dates, triggers, group chats, e-mail text, attachments, templates, trading limits, updates, clean wording (about 130 rule calls) | **Rust** | on for everyone (`RustCore`). In the first moments after a start, a question from the screen is answered by Kotlin while Rust loads |
+| Reminders, memories, the Log, settings on the phone's disk | **Rust** (`atlas.db`) | "Use the New Engine", on by default. `atlas-state.json` is kept up to date behind it: that is the way back |
+| The chat, bots' files, connections, vault, saved keys | Kotlin | no Rust for them (the keys go through Android's Keystore) |
+| Sync with the cloud: what's new, what wins, sending, encryption | **Rust** | same switch. Reading and applying each record is Kotlin |
+| Device Link: messages between phone and PC | **Rust** carries them | same switch. What a message does, and approvals, are Kotlin |
+| Calls to the AI services (Gemini, OpenAI-style, Claude) for the chat and bots | **Kotlin**, unless he turns on "New Engine for Thinking" | its own switch in Me, About, **off** by default. With it on: Rust, words as they're written |
+| Choosing a key, waiting, moving to the next service | Kotlin | with that switch on, Rust answers the small questions inside it (how long to wait, whose fault it was) |
+| Tools Atlas uses, its instructions, deciding what may be said early (`InStep`, `Claims`, `Asks`) | Kotlin | no Rust |
+| The model on the phone itself (offline) | C++ (llama.cpp) | never meant to be Rust |
+| Web search, pictures, e-mail, connections (MCP), the bots' browser | Kotlin | no Rust |
+| Bots: missions, steps, approvals, triggers, budgets | **Kotlin** | the Rust runtime is in the app but its switch has **no button anywhere**, so it can't be on |
+| Trading | **Kotlin** does everything | Rust only checks each decision afterwards and notes differences (shadow mode). It can't place, change or stop an order |
+| Cutting a reply into sentences and pieces to say, the sound finish on a finished recording, tidying what was heard, "stop" and "that's all" | **Rust** | "Use the New Engine", on |
+| Starting to speak early: the speaking queue, the finish on sound that is still arriving, words in step, the times in Me, Voice | Kotlin | new in 0.12.7; no Rust yet |
+| The voices (Gemini, ElevenLabs, OpenAI, the laptop's) | Kotlin | Rust has its own callers for three of them; nothing uses them |
+| Fable, George and Daniel on the phone | Kotlin around ONNX Runtime (C++) | no Rust |
+| Hearing (writing down what he says) | Kotlin; the laptop's hearing is Python | Rust reads the answers |
+| When he has stopped talking, and learning his pace | Kotlin | Rust has a copy; only its "how loud is a voice" number is used |
+| "Hey Atlas" | Vosk (C++), judged by **Rust** rules | the newer engine (sherpa-onnx) is written and tested in CI but **not in the app** |
+| Every screen, the orb, the floating panel, notifications, alarms, phone control, his-own-hand checks | Kotlin | stays Kotlin by plan (Android's own side) |
+
+## The PC
+
+| Part | What runs it |
+|---|---|
+| **The app he uses** (Electron, `desktop/`): all of it | **JavaScript. No Rust in it.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his voice and hearing on the laptop are Python |
+| **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
+| ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
+
+The new app answers no real request. Its Allow buttons reach stand-ins only, and must stay so until R10-R15 in `REVIEW.md` is closed.
+
+## Written, but not switched on
+
+1. **AI calls in Rust** (phone): one tap in Me, About. It now speaks as early as the Kotlin way (below).
+2. **The bots' runtime in Rust** (phone): no way to turn it on from the app.
+3. **Trading in Rust:** shadow mode only, on purpose.
+4. **The sherpa-onnx wake word, pause finder and offline hearing:** not compiled into the app (`--features sherpa-onnx` is used in CI only).
+5. **Rust's own voice and hearing callers, its "has he finished?" and pace code, its voice cache reader, full-text search of the
+   store:** nothing calls them.
+6. **Old copies nobody calls** in `atlas-voice` (`manner`, `fallback_note`, `british_male`): they say what 0.12.6 said. Bring them up to
+   date before anything uses them, or delete them.
+
+## No Rust yet
+
+Phone: the chat store, vault and connections, instructions and tools, e-mail, web, pictures, MCP, the bots' browser, the speaking queue and
+what may be said early, phone control. PC: everything he uses today; for the new app, connecting any page to real data.
+
+## Making it one: what had to change
+
+0.12.7 and 0.14.0 each worked alone. Joined without care, these would have been lost without any error:
+
+- **The quicker voice.** 0.14.0's Rust call returned only whole answers. With "New Engine for Thinking" on, Atlas would have gone back to
+  silence until the whole answer was there. Now `atlas-brain/src/stream.rs` reads the answer as it's written and `brain_write_turn` tells
+  the phone each new piece. Thinking is left out (`thinking.rs`), a spoken question asks for no thinking where the service allows it, a tool call
+  that was cut short is refused, and Stop ends the connection.
+- **Whole sentences.** Cutting a reply into pieces already ran in Rust, with 0.12.6's rules. 0.12.7's were in Kotlin only, behind Rust, so
+  they would never have run. They're in Rust now (`pauses.rs`, `speech.rs`).
+- **"Really?" and "Wait…"** sounding right: 0.12.7 changed the PC's rule and put the phone's change *around* the Rust rule, so the test that
+  compares Rust with the PC's JavaScript would have failed. It's one rule again (`plain.rs`).
+
+The rule that remembers which model refuses to skip its thinking is one piece of Kotlin around both ways of sending, so they can't drift apart.
+The old code stays behind everything as the fallback. If Rust can't connect, nothing was sent, and Kotlin asks at once, streaming too. If Rust
+did send and then failed, nobody asks again by itself in secret: it's an ordinary failure with the ordinary retry.
+
+Also closed on the way: a bot's whole answer from Claude that ran out of room in the middle of an action is now refused (the rest of R35-R8).
+
+## Proof
+
+- `tools/voice-stream.json`, the shared cases, in Rust: `atlas-brain/tests/voice_stream.rs` (streams, thinking), `atlas-voice/tests/voice_stream.rs`
+  (sentences, pieces, pauses), `atlas-rules/tests/voice_stream.rs` (how it sounds).
+- On the phone's side `SseTest` runs every case twice, over real HTTP from a stand-in: through Kotlin and, as `SseRustTest`, through Rust.
+  `RustVoiceTest` compares both copies of the cutting rules.
+
+## Decisions (2027-01-02)
+
+- **The words come back on the thread that asked**, not on Rust's network threads: the phone has only two, and drawing and speaking would hold them up.
+- **Only new words cross from Rust to Kotlin**, not the whole answer each time: a long one comes in thousands of pieces.
+- **The store, sync and link stay on by default, the AI calls off,** as 0.14.0 had it. Turning the AI calls on is his choice; this branch
+  removes the reason not to.
+
+## Not done / Next
+
+1. The Kotlin path and the Rust path were compared against stand-ins. No real AI service was asked, and nobody has listened.
+2. Port the live sound finish and the speaking queue to Rust only when the PC's new app needs them: today there would be one user.
+3. Give the Rust bots a switch, then try them on the emulator with real missions.
+4. Connect `atlas-win`'s chat page to `atlas-brain` first: it needs no approval. Bots, trading and links wait for R10-R15.
+5. The version number still says 0.13.0 (from `duet-v130`): the release sets it.
