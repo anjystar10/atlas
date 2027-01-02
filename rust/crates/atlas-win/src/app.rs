@@ -304,10 +304,11 @@ impl App {
                     steady::Verdict::Changed => {
                         "That changed just now, so nothing was answered. Look again, then press."
                     }
-                    steady::Verdict::NotBrought => "Nothing was answered. Click there first, then press.",
-                    steady::Verdict::NotYourWords => {
-                        "Nothing was answered: not all of it was typed by you here. Empty the box and type your answer."
+                    steady::Verdict::NotBrought => {
+                        "Nothing was answered. Click there, or press Tab to get there, then press again."
                     }
+                    // the words come on a card of their own, with an ordinary yes button (`YesArea.unproven`)
+                    steady::Verdict::NotYourWords => return,
                     _ => "Nothing was allowed. Look again, then press.",
                 };
                 show_notice(&ui, words);
@@ -546,8 +547,9 @@ impl App {
         // Only your own click reaches here (ROADMAP §2 rule 1): the window never approves on its own.
         ui.on_approve(move |id, request, allow| bots.approve(id.as_str(), request.as_str(), allow));
         {
-            let (chat, commands, term) = (s.chat.clone(), s.commands.clone(), self.term.clone());
+            let (chat, commands, term, weak) = (s.chat.clone(), s.commands.clone(), self.term.clone(), ui.as_weak());
             ui.on_term_submit(move |text| {
+                let whose = weak.upgrade().map(|ui| steady::whose(&ui, "line", &text, "enter")).unwrap_or_default();
                 let line = text.trim();
                 if line.is_empty() {
                     return true;
@@ -562,7 +564,7 @@ impl App {
                 } else if line.starts_with('/') {
                     commands.run(line)
                 } else {
-                    chat.send(line, false)
+                    chat.send(line, whose)
                 }
             });
         }
@@ -574,7 +576,9 @@ impl App {
                     "text" => {
                         let open = !ui.get_term_open();
                         ui.set_term_open(open);
-                        if !open {
+                        if open {
+                            steady::opens(&ui, "line");
+                        } else {
                             ui.invoke_focus_keys();
                         }
                     }

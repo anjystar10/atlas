@@ -176,6 +176,9 @@ export component AppWindow inherits Window {
             }
             if (root.hud && event.modifiers.control && event.text == "`") {
                 root.term-open = !root.term-open;
+                if (root.term-open) {
+                    Steady.box-opens("line");
+                }
                 return accept;
             }
             if (event.text == Key.Escape) {

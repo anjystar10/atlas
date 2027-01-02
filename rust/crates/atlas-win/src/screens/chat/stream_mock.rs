@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use crate::services::{Chat, Event, Hub, Message};
+use crate::services::{Chat, Event, Hub, Message, Whose};
 
 /// A long reply with every kind of block the chat draws: what the measurement streams.
 pub const LONG_REPLY: &str = "Here's a plan for **the week**, built around your mornings and the two deadlines you \
@@ -120,7 +120,7 @@ impl Chat for StreamingChat {
         lock(&self.state).messages.clone()
     }
 
-    fn send(&self, text: &str, _spoken: bool) -> bool {
+    fn send(&self, text: &str, _whose: Whose) -> bool {
         let text = text.trim();
         if text.is_empty() {
             return true;
@@ -242,7 +242,7 @@ mod tests {
             let _ = tx.lock().unwrap_or_else(PoisonError::into_inner).send(e);
         }));
         let chat = StreamingChat::new(hub, "One two three four five six seven eight nine ten.");
-        chat.send("count", false);
+        chat.send("count", Whose::default());
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut pieces = 0;
         while Instant::now() < deadline {

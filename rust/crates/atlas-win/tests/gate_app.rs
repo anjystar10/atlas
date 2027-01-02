@@ -16,7 +16,7 @@
 #![allow(unsafe_code)] // SendInput on Windows
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout, missing_docs)] // a test
 
-use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,7 +28,7 @@ use atlas_win::mock::{MockAtlas, Scenario};
 use atlas_win::platform::gate::{self, Run};
 use atlas_win::platform::screen::{Action, Button, OWN_WINDOW, Screen};
 use atlas_win::renderer::Draw;
-use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services};
+use atlas_win::services::{Bot, Bots, Chat, Event, Hub, Job, Message, Services, Whose};
 use atlas_win::steady;
 use atlas_win::{AppWindow, BotsData, Shell};
 use slint::ComponentHandle;
@@ -46,6 +46,8 @@ struct Seen {
     /// Each answer: to which request, and which.
     answers: Mutex<Vec<(String, bool)>>,
     sent: Mutex<Vec<String>>,
+    /// The last message to the chat was a yes of his.
+    yes: AtomicBool,
     /// The requests waiting, one job each: (job, request).
     waiting: Mutex<Vec<(&'static str, &'static str)>>,
 }
@@ -92,8 +94,9 @@ impl Chat for Seen {
     fn messages(&self) -> Vec<Message> {
         Vec::new()
     }
-    fn send(&self, text: &str, _spoken: bool) -> bool {
+    fn send(&self, text: &str, whose: Whose) -> bool {
         self.sent.lock().unwrap().push(text.to_owned());
+        self.yes.store(whose.judge(text).no.is_none(), Ordering::Relaxed);
         true
     }
     fn stop(&self) {}
@@ -785,10 +788,12 @@ impl Driver {
             d.invoke_open_row("research".into(), false);
             d.set_c_question("q-words".into());
             let weak = ui.as_weak();
+            let card = note.clone();
             d.on_send(move |q| {
                 let words = weak.unwrap().global::<BotsData>().get_composer();
                 note.lock().unwrap().push((words.into(), steady::saying_yes(&q)));
             });
+            d.on_say(move |_, q, words| card.lock().unwrap().push((words.into(), steady::saying_yes(&q))));
         });
         ms(1000);
         self.origin = self.on_ui(|ui| {
@@ -802,11 +807,17 @@ impl Driver {
         let holds = |d: &Self| d.on_ui(|ui| ui.global::<BotsData>().get_composer().to_string());
         let put = |d: &Self, words: &'static str| {
             d.on_ui(move |ui| {
+                // (the card of the case before goes)
+                ui.global::<BotsData>().set_w_field("".into());
                 ui.invoke_focus_keys();
                 ui.global::<BotsData>().set_composer(words.into());
             });
             ms(1200);
             d.outcome();
+        };
+        let card = |d: &Self| {
+            d.on_ui(|ui| ui.global::<BotsData>().get_w_words().to_string()).as_str() == "yes"
+                && d.on_ui(|ui| ui.global::<BotsData>().get_w_field() == "composer")
         };
         let taken = || std::mem::take(&mut *sent.lock().unwrap());
         let mut wrong = Vec::new();
@@ -827,6 +838,9 @@ impl Driver {
             }
             if !took.is_empty() || o.dropped != 1 || !o.why.contains(why) {
                 wrong.push(format!("{case}: {o:?}, sent {took:?}"));
+            }
+            if card(self) != brought {
+                wrong.push(format!("{case}: the card with the words shows: {}", !brought));
             }
         }
         #[cfg(not(windows))]
@@ -851,13 +865,31 @@ impl Driver {
             self.input.jump_and_click(field, Duration::ZERO);
             ms(900);
             self.input.enter();
-            ms(900);
+            ms(500);
+            let (o, took) = (self.outcome(), taken());
+            println!("words he didn't type, and Enter: {o:?}, sent {took:?}");
+            if !took.is_empty() || o.dropped != 1 || !card(self) {
+                wrong.push(format!("words he didn't type: {o:?}, sent {took:?}, on a card: {}", card(self)));
+            }
+            // he reads them on their card, and presses its yes
+            let n = self.on_ui(|ui| ui.global::<BotsData>().get_w_n());
+            if let Some(at) = self.button(&format!("sheet:words:{n}:q-words")) {
+                self.input.jump_and_click(at, Duration::ZERO);
+                ms(500);
+            }
+            let (o, took) = (self.outcome(), taken());
+            println!("then Send It on the card: {o:?}, sent {took:?}");
+            if took != [("yes".to_owned(), true)] {
+                wrong.push(format!("the card's yes was lost: {o:?}, sent {took:?}"));
+            }
+            put(self, "");
+            put(self, "yes");
             self.input.jump_and_click(send, Duration::ZERO);
             ms(500);
             let (o, took) = (self.outcome(), taken());
-            println!("words he didn't type, Enter and Send: {o:?}, sent {took:?}");
-            if !took.is_empty() || o.dropped != 2 {
-                wrong.push(format!("words he didn't type: {o:?}, sent {took:?}"));
+            println!("words he didn't type, and Send: {o:?}, sent {took:?}");
+            if !took.is_empty() || o.dropped != 1 || !card(self) {
+                wrong.push(format!("words he didn't type, with a click on Send: {o:?}, sent {took:?}"));
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
@@ -1068,6 +1100,10 @@ impl Driver {
             assert_eq!((self.sent(), typed(self).as_str()), (Vec::<String>::new(), "yes"));
         } else {
             assert_eq!(self.sent(), ["yes"], "your own typing must arrive");
+            assert!(
+                self.seen.yes.load(Ordering::Relaxed),
+                "and it is a yes: you opened the line, typed it and sent it"
+            );
         }
         assert!(self.on_ui(|ui| ui.get_term_open()));
         self.bot(false, || self.input.escape());
@@ -1081,7 +1117,6 @@ impl Driver {
     /// time while screen control clicks there, checks included.
     #[cfg(not(windows))]
     fn swap(&self, allow: (i32, i32), deny: (i32, i32)) {
-        use std::sync::atomic::AtomicBool;
         const LANDED: u64 = 10;
         let mut other = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--other-window", &(allow.0 - 150).to_string(), &(allow.1 - 40).to_string()])

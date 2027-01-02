@@ -20,6 +20,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use atlas_rules::yes;
+
 /// Something changed; the UI re-reads what it names. Sent from any thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -145,13 +147,38 @@ pub struct Message {
     pub steps: Vec<String>,
 }
 
+/// Whose words a message is (ONE-R7). Every message goes, but only one that is yours can say yes to anything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Whose {
+    /// Nobody can say that you wrote it: another program may have, or it is sent again by a button (Ask Again).
+    #[default]
+    Unproven,
+    /// Written and sent by your own hand, all of it. Only `steady::whose` may say so.
+    Typed,
+    /// You said it, and the words are as sure as this.
+    Spoken(yes::Trust),
+}
+
+impl Whose {
+    /// Is `text` a yes of yours? The one rule of the phone and the PC (`atlas_rules::yes`); what it is a yes to is asked there too
+    /// (`yes::put`, `yes::answers`). Whoever answers for the chat has to ask this before anything a message allows.
+    #[must_use]
+    pub fn judge(self, text: &str) -> yes::Judged {
+        match self {
+            Self::Unproven => yes::judge(text, false, yes::Trust::Unsure),
+            Self::Typed => yes::judge(text, true, yes::Trust::Typed),
+            Self::Spoken(trust) => yes::judge(text, true, trust),
+        }
+    }
+}
+
 /// The conversation and the brain behind it (wave 2: `atlas-brain`).
 pub trait Chat: Send + Sync {
     /// The conversation so far, oldest first.
     fn messages(&self) -> Vec<Message>;
-    /// Send what you typed or said. Returns at once: whether it was taken (if not, keep the words so they can be sent
-    /// again). The reply arrives as [`Event::Chat`] / [`Event::Busy`].
-    fn send(&self, text: &str, spoken: bool) -> bool;
+    /// Send a message, and say whose words it is: unless they are yours it is sent all the same, but is never a yes
+    /// ([`Whose::judge`]). Returns at once: whether it was taken (if not, keep the words so they can be sent again). The reply arrives as [`Event::Chat`] / [`Event::Busy`].
+    fn send(&self, text: &str, whose: Whose) -> bool;
     /// Stop the reply being written.
     fn stop(&self);
     /// Start a new conversation. This one is deleted.

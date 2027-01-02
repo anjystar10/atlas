@@ -134,6 +134,8 @@ export component YesArea inherits Rectangle {
     out property <bool> pressed: ta.pressed;
     out property <bool> has-focus: keys.has-focus;
     callback yes();
+    // nothing was sent, because not all of the words are yours: show them, and ask with a yes button of their own
+    callback unproven();
 
     pure function sight() -> Sight {
         return {
@@ -150,6 +152,8 @@ export component YesArea inherits Rectangle {
         if (Steady.press(root.key, root.answers, root.sight(), by-mouse, root.waits, root.written)) {
             root.yes();
             Steady.done();
+        } else if (Steady.not-your-words) {
+            root.unproven();
         }
     }
     // pressed with Enter in the box whose words it sends. It counts only if you brought the keyboard there, and wrote them
@@ -238,6 +242,7 @@ export component YesBtn inherits Btn {
     in property <length> card-w: root.width;
     in property <length> card-h: root.height;
     callback yes();
+    callback unproven();
     accessible-action-default => { }
     hovered: area.has-hover;
     held: area.pressed;
@@ -252,6 +257,7 @@ export component YesBtn inherits Btn {
         card-w: root.card-w;
         card-h: root.card-h;
         yes => { root.yes(); }
+        unproven => { root.unproven(); }
     }
     if area.has-focus: FocusRing { }
     public function press-key() {
