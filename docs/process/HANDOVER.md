@@ -65,7 +65,9 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
   7. Push the release branch to `main` and `v08`. This publishes. Check that `latest.json` on branch `releases` shows
      the new version, then tick the roadmap and the board.
 - **Rust rules are part of the PC app** (`desktop/rules.js`): a push to `main` that touches `rust/crates/atlas-rules` or `rust/crates/atlas-node` starts
-  `desktop.yml` and so **publishes a PC update**, as a change in `desktop/` does.
+  `desktop.yml` and so **publishes a PC update**, as a change in `desktop/` does. **Give it a new version number:** under the old one it only replaces the
+  published installer, and his PC, which compares versions, isn't offered it. `desktop.yml` asks the packed and the installed app whether Rust
+  answers (`desktop/scripts/check-rules.ps1`); if not, nothing is published.
 
 ## 5. State (releases updated 2026-12-23; the rest is from 2026-12-22, when the cloud side stopped)
 
@@ -124,7 +126,7 @@ bot, inbox or broker is connected.
 **Antigravity:** R14 and R15 (`rewrite-glob` `9ac979a`) are done and need review. It has claimed R11a (parity checklist);
 nothing is pushed yet. Its next job should be the compile error in `rewrite-p3`.
 
-**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-state-file-red4`, `fix-trade-numbers-red`, `voices-phone-red`, `atlas-one-red`, `atlas-one-red-full`, `rewrite-one-red`, `atlas-one-pc-red`, `v127-release-hand-red`, `v127-release-hand2-red`, `v127-release-seen-red`, `v127-release-open-red`, `v127-release-diag-red`, `v127-release-shown-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
+**Never merge** `fix-keystore-stores-red`, `fix-self-approve-red`, `fix-own-folder-red`, `fix-settings-files-red`, `fix-state-file-red`, `fix-state-file-red2`, `fix-state-file-red3`, `fix-state-file-red4`, `fix-trade-numbers-red`, `voices-phone-red`, `atlas-one-red`, `atlas-one-red-full`, `atlas-one-red-lows`, `rewrite-one-red`, `atlas-one-pc-red`, `v127-release-hand-red`, `v127-release-hand2-red`, `v127-release-seen-red`, `v127-release-open-red`, `v127-release-diag-red`, `v127-release-shown-red`, `atlas-one-pc-fix-red`, `diag-emulator`, `rewrite-013-proof`, `rewrite-p2-r13proof` or `rewrite-013-touchproof`: they
 exist to show tests failing.
 
 **Only he can check:** 0.12.2's encrypted storage, 0.12.3's approvals, 0.12.4's file rules and 0.12.5's look, battery use and first alarm on his own devices, 0.12.6's list (`TEST-0.12.6.md`), `phase-2.md`'s phone checks,

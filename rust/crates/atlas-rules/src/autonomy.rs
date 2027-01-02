@@ -513,7 +513,7 @@ pub fn can_change_level(from: &str, to: &str, by_tap: bool, consent_yes: bool) -
 
 js_re!(
     NOT_DONE,
-    r"^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b)",
+    r"^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b|that's a password field)",
     "i"
 );
 

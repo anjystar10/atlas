@@ -194,9 +194,9 @@ test('what Atlas did without asking is listed as done only once it is, and only 
   for (const c of F.worked) assert.equal(A.worked(c.result == null ? null : { out: c.result }), c.out, String(c.result));
   const was = aware.src.autonomy; aware.use({ autonomy: { decide: (_k, x) => ({ act: 'go', tier: x && x.free ? 'free' : 'small' }), noteDone: (what) => list.push(what) } });
   try {
-    const go = (what, out) => aware.noting(async () => { assert.deepEqual(await aware.chatGate('delete', what), { go: true }); assert.equal(list.includes(what), false, 'not before it ran'); if (out instanceof Error) throw out; return { out }; });
-    await go('Delete 2 emails', 'Deleted 2 emails.'); assert.deepEqual(list, ['Delete 2 emails']);
-    await go('Delete 3 emails', 'Error: no connection.'); await assert.rejects(go('Delete 4 emails', new Error('broke off'))); await go('Delete 5 emails', 'Nothing was deleted: there is no trash folder.');
+    const go = (what, out, step) => aware.noting(async () => { assert.deepEqual(await aware.chatGate('delete', what), { go: true }); assert.equal(list.includes(what), false, 'not before it ran'); if (out instanceof Error) throw out; return step ? { out, step } : { out }; });
+    await go('Delete 2 emails', 'Deleted 2 emails.', 'Deleted 2 emails'); assert.deepEqual(list, ['Delete 2 emails']);
+    await go('Delete 3 emails', 'Error: no connection.'); await assert.rejects(go('Delete 4 emails', new Error('broke off'))); await go('Delete 5 emails', 'Nothing was deleted: there is no trash folder.', 'Deleted 5 emails'); await go('Delete 6 emails', 'The server was busy.');
     assert.deepEqual(list, ['Delete 2 emails']);
     // nothing of one tool's goes along with the next
     await aware.noting(async () => ({ out: 'Looked.' })); assert.equal(list.length, 1);

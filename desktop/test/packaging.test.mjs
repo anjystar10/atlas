@@ -83,3 +83,9 @@ test('the shared rules in Rust are built, go into the installer, and answer', { 
   const f = 'rulecore/build/atlas_rules.node'; assert.ok(pkg.build.files.includes(f) && pkg.build.asarUnpack.includes(f));
   assert.equal(createRequire(import.meta.url)(path.join(root, f)).call('consent.userSaid', '{"text":"yes"}'), '"yes"');
 });
+test('a release asks the packed and the installed app whether Rust answers, before anything is published (PC-R4)', () => {
+  const steps = fs.readFileSync(path.join(root, '..', '.github', 'workflows', 'desktop.yml'), 'utf8').replace(/\r\n/g, '\n').split(/\n {6}- /);
+  const at = (re) => steps.findIndex((s) => re.test(s)), asks = at(/run: \.\/scripts\/check-rules\.ps1 -Setup dist\\Atlas-Setup\.exe/), out = at(/gh release upload/);
+  assert.ok(asks > at(/electron-builder --win nsis/) && asks < out, 'it asks after the app is built and before it is published');
+  assert.doesNotMatch(steps[asks], /continue-on-error|\n {8}if:/, 'and a failed answer stops the job'); assert.doesNotMatch(steps[out], /\n {8}if:/);
+});

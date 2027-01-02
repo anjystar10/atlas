@@ -3,7 +3,7 @@
 // The same rules run on the phone. Here they are a native part, rulecore/build/atlas_rules.node (rust/crates/atlas-node), which Node loads
 // like any other: no extra program, nothing to install, no setting of the page loosened (WebAssembly would have needed the page's
 // security policy to allow it). Rust decides; the JavaScript copy of each rule stays and answers when Rust can't, and that is counted.
-// Where an answer approves something, limits something or moves money, both are asked and the stricter one holds ([strict]).
+// Where most answers that approve, limit or move money are given, both are asked and the stricter one holds ([strict]).
 'use strict';
 
 /** Why it didn't load, in a few words and without this PC's folders: self_status shows it. */
@@ -43,8 +43,9 @@ function ask(name, args, read) {
 /** Rule [name] in Rust. [args]() gives what it is asked with, [js]() is the JavaScript copy, which answers when Rust can't; [read] turns Rust's JSON into what the callers expect. */
 function rule(name, args, js, read) { const got = ask(name, args, read); return got ? got.out : js(); }
 /**
- * For what approves, limits, or moves money: both answer, always. When they say the same, that's it. When they don't, which should never
- * happen, it's counted and [safer](rust, own) gives the stricter of the two; and without Rust, the JavaScript alone answers as it always did.
+ * For most of what approves, limits or moves money (docs/rewrite/pc-rules.md lists which, and what Rust answers alone): both answer, always. When they say
+ * the same, that's it. When they don't, which should never happen, it's counted and [safer](rust, own) decides: never looser than [own], whatever [rust] is;
+ * and without Rust, the JavaScript alone answers as it always did. Every call needs a case in test/rustrules.test.mjs, which fails without one.
  */
 function strict(name, args, js, safer, read) {
   const own = js(), got = ask(name, args, read);

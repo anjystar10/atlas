@@ -12,9 +12,11 @@ import kotlin.concurrent.thread
 /** No test reaches the internet, in Kotlin or in Rust (app/build.gradle.kts, atlas-core http.rs), and nothing in the app can do the same to his phone. */
 class NoInternetTest {
     @Test fun bothWaysOutAreShut() {
-        val c = URL("https://sync.invalid/").openConnection() as HttpURLConnection
-        assertTrue(try { c.responseCode; false } catch (_: java.io.IOException) { true })
-        val plain = URL("http://sync.invalid/").openConnection() as HttpURLConnection; assertEquals(403, plain.responseCode)
+        // the door's own answer, both ways: a name that merely can't be found would prove nothing
+        val said = try { (URL("https://java.guard.test/").openConnection() as HttpURLConnection).responseCode.toString() } catch (e: java.io.IOException) { e.message ?: "" }
+        assertTrue(said, "403" in said)
+        assertEquals(false, com.anjy.atlas.rust.brainTryReach("https://rust.guard.test/")); assertTrue("rust.guard.test" in com.anjy.atlas.rust.netRefused())
+        val plain = URL("http://java.guard.test/").openConnection() as HttpURLConnection; assertEquals(403, plain.responseCode)
         assertEquals("on", System.getenv("ATLAS_GUARD"))
     }
     @Test fun thisMachineIsWithinReach() {
@@ -23,7 +25,7 @@ class NoInternetTest {
     }
     @Test fun nothingInTheAppShutsHisPhoneOffFromTheWorld() {
         val main = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }.map { File(it, "app/src/main") }.first { it.isDirectory }
-        val said = main.walkTopDown().filter { it.extension in setOf("kt", "java", "xml") && "rust" !in it.parentFile.name }.filter { f -> f.readText().let { "netOnlyThisMachine" in it || "ATLAS_GUARD" in it || "ProxySelector.setDefault" in it } }.toList()
+        val said = main.walkTopDown().filter { it.extension in setOf("kt", "java", "xml") && "rust" !in it.parentFile.name }.filter { f -> f.readText().let { "netOnlyThisMachine" in it || "brainTryReach" in it || "ATLAS_GUARD" in it || "ProxySelector.setDefault" in it } }.toList()
         assertTrue("$said", said.isEmpty())
     }
 }

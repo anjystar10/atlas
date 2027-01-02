@@ -512,8 +512,8 @@ export function createExtras(deps) {
 // ------------------------------------------------------------------ Rust decides (rules.js)
 //
 // The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
-/** Of two kinds for one action, the one that asks for more. */
-const graver = (r, own) => { const t = (c) => A.TIERS.indexOf(A.tierOf(A.CATEGORY_KIND[c] || 'other')); return A.CATEGORY_KIND[r] && (own == null || t(r) > t(own)) ? r : own; };
+/** Of two kinds for one action, the one that asks for more. Where the JavaScript names none, none it stays: another look (at the words) follows, and a kind here would skip it. */
+const graver = (r, own) => { const t = (c) => A.TIERS.indexOf(A.tierOf(A.CATEGORY_KIND[c] || 'other')); return own != null && Object.hasOwn(A.CATEGORY_KIND, String(r)) && t(r) > t(own) ? r : own; };
 const said = (a) => { const o = {}; for (const k of ['label', 'text', 'method', 'path', 'command']) if (a && a[k]) o[k] = String(a[k]); return o; };
 const kinds = (tool, a, text, js, read) => strict('approvals.categoryFor', () => ({ tool: tool == null ? null : String(tool), args: said(a), text: String(text || '') }), js, graver, read);
 const guessCategoryR = (text) => strict('approvals.guess', () => ({ text: String(text || '') }), () => guessCategory(text), graver);

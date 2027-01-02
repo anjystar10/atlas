@@ -2,6 +2,7 @@
 //   npx electron test/browser.e2e.js            the tools one by one
 // Exits 0 when every check passes.
 'use strict';
+// (run by hand only, and the one test that means to open a real page, example.com: so without ./offline.js)
 const W = (x) => (x && typeof x === 'object' ? x.what : x);   // check() may say more than a sentence (money, everything it says)
 const { app } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os');

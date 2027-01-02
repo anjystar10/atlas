@@ -260,7 +260,7 @@ ipcMain.handle('app:autostart', (e, on) => {
   // Windows compares the registered command line: asked without the same args, openAtLogin is always false
   return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
 });
-ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, data: DATA() }));
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, data: DATA(), testMode: require('./netguard').testMode() }));
 ipcMain.handle('rules:status', (e) => (fromMain(e) ? require('./rules').status() : null));   // which engine answered here, for self_status
 // >>> self-awareness: the changelog, what's around on this PC, and updating Atlas (selfhost.js)
 const selfhost = require('./selfhost');

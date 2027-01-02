@@ -327,6 +327,7 @@ for (let i = 0; i < N(0.3); i++) {
 for (let i = 0; i < N(0.3); i++) {
   const cmd = text(['npm', 'install', '-g', 'git', 'push', 'commit', '-m', '"x y"', 'python', '-m', 'pip', 'rm', '-rf', '.', 'node', 'a.js', '../x', 'C:\\x', '&&', '|', 'cargo', 'publish', '.venv/bin/python', 'sudo', 'curl', 'mystery', '~/x', '/s', '--prefix=../x', "'q'"], 5, [' ']);
   emit('projects.check', { cmd, venv: false }, () => PR.checkCommand(cmd, { hasVenv: false }));
+  emit('projects.check', { cmd, venv: true }, () => PR.checkCommand(cmd, { hasVenv: true }));
   const p = pick(['src/app.js', '../x', 'a/./b', '.git/config', 'nul.', 'x:y', 'src\\lib\\x.py', '', '~/x', 'a /b', 'é/ſ.txt']);
   emit('projects.relPath', { p }, () => PR.relPath(p));
   emit('projects.name', { p }, () => PR.projectName(p));

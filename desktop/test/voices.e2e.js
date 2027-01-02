@@ -3,6 +3,7 @@
 // temporary one first, so nothing of his is touched). Without it there is nothing to test, and it says so. Not part of
 // npm test or CI: the files are 134 MB.
 'use strict';
+require('./offline.js');
 const { app, utilityProcess } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('fs');

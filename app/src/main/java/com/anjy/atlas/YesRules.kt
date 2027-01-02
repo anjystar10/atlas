@@ -28,6 +28,9 @@ object YesRules {
             Judged(no, no == null && o.getBoolean("always"), o.getString("why"))
         }) { Judged(No.OFF, false, OFF) }
 
+    /** Typed, or heard with a good score: sure enough to act on as a request of his own (his settings). */
+    fun sure(trust: HearSure.Trust): Boolean = RustCore.only("yes.sure", RustCore.args("trust" to name(trust)), { RustCore.bool(it) }) { false }
+
     /** What the last finished reply put to him. */
     fun put(told: List<String>, newest: Boolean, reached: Boolean): Put =
         RustCore.only("yes.put", RustCore.args("told" to RustCore.jsonList(told), "newest" to newest, "reached" to reached), { put(RustCore.obj(it)!!) }) { NOTHING }

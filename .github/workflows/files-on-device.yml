@@ -5,8 +5,8 @@ name: Files on device
 on:
   workflow_dispatch:
   push:
-    branches: ['v127-release*', 'fix-own-folder', 'v124', 'atlas-one*', 'atlas-fast*']
-    paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt', 'app/src/main/java/com/anjy/atlas/Fast.kt', 'app/src/main/java/com/anjy/atlas/Providers.kt']
+    branches: ['v127-release*', 'fix-own-folder', 'v124', 'atlas-one*', 'atlas-netguard*', 'atlas-fast*', 'self-settings']
+    paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt', 'app/src/main/java/com/anjy/atlas/SettingsRules.kt']
 permissions:
   contents: read
 # a newer push to the same branch replaces the runs of the older one (never on main or v08)
@@ -60,6 +60,7 @@ jobs:
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            bash tools/ci/offline-emulator.sh
             adb shell am instrument -w com.anjy.atlas.test/com.anjy.atlas.FilesOnDevice | tee "$RUNNER_TEMP/files.txt"
             adb root
             adb wait-for-device

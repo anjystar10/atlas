@@ -1,20 +1,43 @@
-# No test reaches the internet (branch `atlas-netguard`, from `atlas-one` `90a64e78`)
+# No test reaches the internet (branch `atlas-netguard`, from `atlas-one`)
 
 On 2027-01-02 at 06:18:32 UTC a CI test of `atlas-fast` wrote 377 made-up rows to the live sync cloud. The test had replaced Node's `fetch`, and the app had just been given a second way to the network, which went
-around it. None of King Anjy's own data was touched. A stand-in guards one door; this guards the wall.
+around it. None of King Anjy's own data was touched. A stand-in guards one door; this is the wall, in two layers.
 
-| Where | The lowest place | When it's on |
+## 1. The machine (covers what no code can: helper programs, raw sockets, web pages, anything new)
+
+| Where | How | Sure of it |
 |---|---|---|
-| PC, Node | every socket of the process (`desktop/netguard.js`) | `ATLAS_DATA`, a GitHub machine, `ATLAS_GUARD=on` |
-| PC, Electron | Chromium's name lookup: pages, the bots' browser, `net.fetch` | the same |
-| Rust, all devices | name lookup in the one HTTP client, and addresses written as numbers before they're sent (`atlas-core/src/http.rs`) | a GitHub machine, `ATLAS_GUARD=on`; on a phone only when a test calls `net_only_this_machine` |
-| Phone, Kotlin unit tests | Java's requests go to a door that opens to nobody and notes who was asked for (`app/build.gradle.kts`) | always |
-| Phone, emulator checks (Files, Hand, Erase, Touch) | the same through `ProxySelector`, and Rust's own (`NoInternet.kt`) | always; the HTTPS check has its own servers and is left out |
+| Linux jobs (`check.yml`'s Kotlin tests, `rust.yml`'s tests on Linux, two-device sync) | after everything is fetched, the tests run in a network of their own that holds only this machine: `tools/ci/offline.sh` | it first tries to get out, and stops if it can |
+| Windows jobs (`check.yml`, `real-hand.yml`) | after the downloads, Windows' firewall shuts out Node, Electron, Atlas, Python, PowerShell, curl, git and gh: `tools/ci/offline.ps1` | the same, with Node |
+| Emulator: Files, Hand, Erase | airplane mode: `tools/ci/offline-emulator.sh` | Android must say it has no network |
+| Emulator: smoke and deep | also a firewall rule on Atlas's own user id, since these turn airplane mode off again | the rule is read back |
 
-**Loud:** each refusal is printed; a real address also fails the run. Only GitHub's update file is expected: refused, without failing. So is the sync cloud in the phone's erase check, which links with a
-made-up code on purpose; its first run showed that only the emulator's switched-off network had stood in the way there.
+## 2. The code (names who was asked for, and fails the run)
 
-**Never in his installed app.** On the PC the packed app ignores a lone `CI` or `ATLAS_GUARD`: it takes made-up data, or all of GitHub's marks with its work folder really there. On the phone nothing in the app calls it, and
-Rust looks at no variable there. Tests: `netguard.test.mjs`, `the_guard_needs_all_of_githubs_marks_or_its_own`, `NoInternetTest`.
+| Where | The lowest place | When it holds |
+|---|---|---|
+| PC, Node | every socket of the process (`desktop/netguard.js`) | run from source: `ATLAS_DATA`, `ATLAS_GUARD=on`, or CI |
+| PC, Electron | Chromium is sent to a door on this machine that notes who was asked for and says no; behind it, no name but this machine's is found | the same |
+| Rust | name lookup in the one HTTP client, and addresses written as numbers (`atlas-core/src/http.rs`); it keeps a list | builds for tests: CI or `ATLAS_GUARD=on`; any other build only when a test calls `net_only_this_machine` |
+| Phone, Kotlin unit tests | Java's requests go to a door that notes who was asked for (`app/build.gradle.kts`) | always |
+| Phone, emulator checks | the same through `ProxySelector`, with Rust's list added, asked once at the very end (`NoInternet.kt`) | always; the HTTPS check has its own servers and is left out |
 
-**Not covered:** other programs a test starts (PowerShell, Python, `gh`), and raw sockets in Kotlin. IMAP in Kotlin unit tests is one of those.
+Each refusal is printed; a real address also fails the run, in every workflow with tests. Expected, and refused without failing: GitHub's update file, and the sync cloud in the phone's erase check, which links with a made-up code on purpose.
+`netguard.test.mjs` reads `package.json` and the workflows: a test step without the guard fails it, and so does a packed app started without made-up data.
+
+## His installed apps
+
+- **PC:** no variable turns it on. Only a folder that carries the file `MADE-UP-DATA` does, and then Atlas opens that folder, never his, and the page says "Test mode: made-up data, no internet". `ATLAS_DATA` naming any other folder, or his own, and
+  Atlas doesn't start.
+- **Phone:** Rust looks at no variable there, and nothing in the app calls the switch (`NoInternetTest`).
+- **Any build of Rust for release** ignores the variables.
+
+## The smoke test no longer links
+
+`tools/smoke.sh` pressed "Link a New Device" on purpose and waited for the live project, after every phone build. In the twelve runs the reviewer read the button was missed each time. That step is gone; the two-device tests cover it
+against a stand-in. The deep test asked the real Gemini once with a made-up key; now that request finds no network.
+
+## Left open
+
+- Windows jobs other than the two above (`rust.yml`, `atlas-win*`, `desktop.yml`) have the guard in the code only. `atlas-win`'s updater has its own HTTP client, which neither layer knows there; its tests use this machine only.
+- `npm run test:browser` means to open a real page (example.com) and is run by hand only.
