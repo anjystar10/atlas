@@ -14,7 +14,7 @@ import * as Y from './yes.js';   // whose yes it is, and to what: Rust's rules, 
 import { tokenOf } from './bots.js';
 import { UPDATE_BOTH, aboutLevel, aboutBudget } from './approvalid.js';
 import { TYPED, NONE } from './hearsure.js';   // an unsure hearing never approves anything
-import { LEVEL_LABELS, grantText, briefLine, worked } from './autonomy.js';   // >>> autonomy
+import { LEVEL_LABELS, grantText, briefLine, listed } from './autonomy.js';   // >>> autonomy
 import { rule, strict } from './rules.js';
 const caps = new Map();
 /** { id, tools: () => [declarations], run: async (call) => result | null, brief?: () => string | null, forBots?, forChat? } */
@@ -46,10 +46,10 @@ export function use(parts) { Object.assign(src, parts); }
 // ---- only the user's own words authorize (docs/BOTS_V2.md §8): brain.send() records the raw message the user typed or said
 let heardText = '', heardAt = 0, heardTrust = TYPED, heardHand = true;
 /** [trust]: how far the words can be trusted (hearsure.js); spoken words nobody vouched for count as unscored. [spoken]: it was said, so it answers what had been asked when they began to speak. [can]: a button that showed one request: only that. [hand]: his own hand typed it, not another program (realhand.js). */
-export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED, hand = true } = {}) {
+export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED, hand = false } = {}) {
   heardHand = hand === true;
   heardTrust = trust;
-  heardText = String(text || ''); heardAt = Date.now(); const r = Y.heard({ only: can, spoken, listened: atListen, now: put() }); answerable = r.can; missed = r.missed; atListen = null; opening = false; refused = false; naming = null;
+  heardText = String(text || ''); heardAt = Date.now(); const r = Y.heard({ only: can, spoken, listened: atListen, now: put() }); answerable = r.can; missed = r.missed; atListen = null; opening = false; refused = false; off = false; naming = null;
   clickFirst = missed && back();   // (as it was when he said it: after this his own message is the newest)
   told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
@@ -61,16 +61,18 @@ export function listening() { atListen = put(); opening = true; }
 export function hearing() { if (opening && atListen) atListen = put(); opening = false; }
 // ... and only for what Atlas's last reply put to them, word for word (R16-R10, approvalid.js closing): "yes" to Bob's
 // email must not pay a bill that came up since, or that the reply never mentioned.
-let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true, whole = () => true, missed = false, refused = false, opening = false, back = () => false, clickFirst = false;
+let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true, whole = () => true, missed = false, refused = false, opening = false, back = () => false, clickFirst = false, off = false;
 /** What the last reply put to them: { can, missed }. Nothing when something newer stands below it by now (a report, the phone's own question): then a yes may be about that. Nor when part
  *  of it never reached them: not in view in Atlas's own window (the HUD's one short line isn't all of it), nor said to its end (onscreen.js). */
 const put = () => (told.length ? Y.put({ told, newest: newest(), reached: whole() }) : { can: [], missed: false });
 /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. [last]: is it still the newest message in the chat? [reached]: did they see all it asks, or hear it to its end? */
-export function finishReply(text, raw = text, last = () => true, reached = () => true, behind = () => false) {
+export function finishReply(text, raw = text, last = () => true, reached = () => false, behind = () => false, m = null) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));
   if (refused) { text = `${MISSED}${clickFirst ? CLICK_FIRST : ''}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
+  if (off && !naming) text = `${Y.OFF}\n\n${text}`;   // (when something waits, [Y.closing] says it below that)
+  off = false;
   const r = Y.closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
-  told = r.told; newest = last; whole = reached; back = behind; naming = null; return r.text;
+  told = r.told; newest = last; whole = reached; back = behind; naming = null; if (m) Y.keepEnd(m, r); return r.text;
 }
 /** The finished reply put something to them. */
 export const asked = () => told.length > 0;
@@ -91,6 +93,7 @@ function notTold(p) {
 export function consent(text) {
   if (text != null) return crewConsent(text);
   const j = Y.judge({ text: heardText, hand: heardHand, trust: heardTrust });
+  if (j.no === 'off') off = true;   // then the reply says so itself, in the app's words
   return { yes: j.yes, always: j.always, why: j.no === 'hand' ? NOT_HAND : j.why, ...(j.no === 'unsure' ? { unsure: true } : {}) };
 }
 const NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this PC (another program can type too). Tell them so: they can press Allow on its card with the PC's own mouse or keyboard, or answer on their phone or by voice";
@@ -128,7 +131,7 @@ let doing = null;
 /** Runs one of the chat's tools. What [chatGate] let go ahead in it without asking is listed as done when it's back, and only if it worked: the tool itself says what it did (its step). */
 export async function noting(run) {
   const was = doing, mine = doing = []; let r = null;
-  try { r = await run(); return r; } finally { doing = was; if (worked(r) && r.step) for (const [what, kind] of mine) src.autonomy.noteDone(what, kind); }
+  try { r = await run(); return r; } finally { doing = was; for (const [what, kind] of mine) { const done = listed(what, r); if (done) src.autonomy.noteDone(done, kind); } }
 }
 /** The kind of a chat action (autonomy.js kindFor, with what the PC knows). */
 export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autonomy.kindFor(tool, args || {}, src.category ? src.category(what, tool, args) : null, { what, ...ctx }) : 'other');
@@ -136,8 +139,11 @@ export const kindOf = (tool, args, what, ctx = {}) => (src.autonomy ? src.autono
 export const rememberRecipients = (to) => { if (src.autonomy) src.autonomy.rememberRecipients(to); };
 export function approvedKind(kind) { const au = src.autonomy; if (!au) return; const r = au.approved(kind); if (r.offer && src.offerAlways) src.offerAlways(kind); }
 
-/** [runIt] does it after his yes and answers { out, step }: step is the line under the reply, only for what was done. [detail]: what the sentence leaves out (an email's text). */
-export function addAsk(what, runIt, detail = '') { prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref; }
+/** [runIt] does it after his yes and answers { out, step }: step is the line under the reply, only for what was done. [detail]: all that the sentence leaves out ([Y.detailOf]); it has to be given, so that no caller forgets it (ONE-S2). */
+export function addAsk(what, runIt, detail) {
+  if (typeof what !== 'string' || typeof detail !== 'string') throw new Error("a request without all it's about");   // '' says: the sentence is all of it
+  prune(); const ref = 'chat' + (++askN); asks.set(ref, { ref, what, at: Date.now(), run: runIt, detail, token: 'chat.' + crypto.randomUUID() }); naming = asks.get(ref).token; return ref;
+}
 function prune() { const now = Date.now(); for (const [k, v] of asks) if (now - v.at > ASK_TTL) asks.delete(k); }
 export const listAsks = () => { prune(); return [...asks.values()]; };
 
@@ -363,7 +369,7 @@ async function botsTool(a) {
     case 'stop': b.stop(j.id); return { out: 'Stopped.', step: 'Stopped ' + name };
     case 'answer': { const t = String(a.text || '').trim(); if (j.state !== S.AWAITING_ANSWER || !t) return { out: "Error: that bot isn't waiting for an answer." };
       if (j.budgetStop) return approveTool({ ref: 'bot:' + j.id, yes: true, answer: t });   // more budget is a yes: the same checks
-      if (unsureAnswer(t)) return { out: heardHand ? UNSURE_ANSWER : `Error: not passed on: ${NOT_HAND}.` }; b.answer(j.id, t); return { out: 'Answered the bot.', step: 'Answered ' + name }; }
+      if (unsureAnswer(t)) return { out: notPassedOn() }; b.answer(j.id, t); return { out: 'Answered the bot.', step: 'Answered ' + name }; }
     default: return { out: 'Error: unknown action ' + a.action };
   }
 }
@@ -391,6 +397,8 @@ function autonomyTool(a) {
 
 /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
 const unsureAnswer = (t) => !Y.mayPassOn({ answer: t, text: heardText, trust: heardTrust, hand: heardHand });
+/** Why not, for Atlas to say. */
+const notPassedOn = () => { if (Y.missing()) { off = true; return `Error: not passed on. ${Y.OFF}`; } return heardHand ? UNSURE_ANSWER : `Error: not passed on: ${NOT_HAND}.`; };
 const UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it.";
 
 async function approveTool(a) {
@@ -417,7 +425,7 @@ async function approveTool(a) {
     const no = notTold(p); if (no) return { out: 'Error: not allowed: ' + no };
     always = c.always && !!a.always;
   }
-  if (kind === 'bot' && p.question) { const t = String(a.answer || '').trim(); if (!t) return { out: `Error: the bot asked “${p.what}”; give the user's answer in answer.` }; if (!moreBudget && unsureAnswer(t)) return { out: heardHand ? UNSURE_ANSWER : `Error: not passed on: ${NOT_HAND}.` }; src.bots.answer(id, t); return { out: 'Gave the bot the answer.', step: 'Answered the bot' }; }
+  if (kind === 'bot' && p.question) { const t = String(a.answer || '').trim(); if (!t) return { out: `Error: the bot asked “${p.what}”; give the user's answer in answer.` }; if (!moreBudget && unsureAnswer(t)) return { out: notPassedOn() }; src.bots.answer(id, t); return { out: 'Gave the bot the answer.', step: 'Answered the bot' }; }
   if (kind === 'bot') { if (!src.bots.approve(id, yes, yes && always, yes && ['today', 'bot', 'plan'].includes(a.scope) ? a.scope : null, p.token)) return { out: 'Error: that request changed or was already answered, so nothing was allowed. Look at what is waiting now.' }; return { out: yes ? 'Allowed; the bot carries on.' : 'Denied; the bot will find another way or stop.', step: (yes ? 'Allowed: ' : 'Denied: ') + String(p.what).slice(0, 60) }; }
   if (kind === 'phone') { const ok = await src.link.answerTask(id, yes, p.token); return ok ? { out: yes ? 'Allowed on the phone.' : 'Denied on the phone.', step: yes ? 'Allowed on your phone: ' + String(p.what).slice(0, 50) : 'Denied on your phone' } : { out: 'It was already answered on the phone.' }; }
   const ask = asks.get(p.ref); asks.delete(p.ref);
@@ -430,21 +438,25 @@ async function webTool(a) {
   const br = src.browser; if (!br) return { out: "Error: the browser isn't available here." };
   const tool = WEB[a.action]; if (!tool) return { out: 'Error: unknown web action.' };
   const args = { ...a }; delete args.action;
-  const what = await br.check(CHAT_JOB, 'Quick job from the chat', tool, args);
-  if (what) {
+  // what it is now: its sentence, and all it would send (a check can say more than a sentence: botbrowser.js)
+  const look = async () => { const r = await br.check(CHAT_JOB, 'Quick job from the chat', tool, args), c = r && typeof r === 'object' ? r : { what: r }; return c.what ? { ...c, detail: Y.detailOf(tool, args, c.what, c.form ? Y.formDetail(c.form) : '') } : null; };
+  const need = await look(), stands = async () => { const n = await look(); return !!n && n.what === need.what && n.detail === need.detail; };
+  if (need) {
+    const what = need.what;
     // >>> autonomy: go / Undo / ask / never by the kind of action (autonomy.js); without it, the older per-category choice
     let mode = src.mode ? src.mode(what, tool, args) : 'ask';
-    const kind = kindOf(tool, args, what);
-    if (src.autonomy) { const g = await chatGate(kind, what); if (g.result) return g.result; mode = g.go ? 'allow' : 'ask'; }
+    const kind = kindOf(tool, args, need.riskText || what);
+    if (src.autonomy) { const g = await chatGate(kind, what, { mustAsk: !!need.mustAsk }); if (g.result) return g.result; mode = g.go ? 'allow' : 'ask'; }
+    if (need.mustAsk && mode === 'allow' && !src.autonomy) mode = 'ask';
     if (mode === 'deny') return { out: `Error: the user's standing choice is never to allow this kind of action (${what.slice(0, 80)}). Tell them; they can change it in Me → Bot Permissions.` };
-    if (mode === 'allow' && src.autonomy && (await br.check(CHAT_JOB, 'Quick job from the chat', tool, args)) !== what) return { out: "The page changed while waiting, so I didn't do it. Read it again." };
+    if (mode === 'allow' && src.autonomy && !(await stands())) return { out: "The page changed while waiting, so I didn't do it. Read it again." };
     if (mode !== 'allow') {
       const ref = addAsk(what, async () => {
         approvedKind(kind);
-        // the page must still show what they agreed to
-        if ((await br.check(CHAT_JOB, 'Quick job from the chat', tool, args)) !== what) return { out: "The page changed, so I didn't do it. Read it again and ask again." };
+        // the page must still show what they agreed to, and send the same
+        if (!(await stands())) return { out: "The page changed, so I didn't do it. Read it again and ask again." };
         return br.run(CHAT_JOB, 'Quick job from the chat', tool, args);
-      });
+      }, need.detail);
       return { out: `Needs the user's OK first [${ref}]: ${what}. Ask them in one short line; when they say yes, call answer_approval with ref ${ref}.`, step: 'Waiting for your OK: ' + what.slice(0, 60) };
     }
   }

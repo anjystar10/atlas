@@ -535,7 +535,7 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             Ok(()) => json!({ "ok": true }),
             Err(why) => json!({ "ok": false, "why": why }),
         },
-        "autonomy.worked" => json!(a::worked(x["result"].as_str())),
+        "autonomy.listed" => json!(a::listed(&text(x, "what"), x["result"].as_str(), x["step"].as_str())),
         "autonomy.briefLine" => json!(a::brief_line(policy(&x["policy"]).as_ref())),
         "approvals.connection" => {
             json!(crate::approvals::connection_category(&text(x, "tool"), &call_args(&x["args"])))
@@ -590,9 +590,30 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
                 })
                 .collect();
             let reply = text(x, "reply");
-            let (out, told) = yes::closing(&reply, &items, x["must"].as_str(), x["raw"].as_str().unwrap_or(&reply));
-            json!({ "text": out, "told": told })
+            let c = yes::closing(&reply, &items, x["must"].as_str(), x["raw"].as_str().unwrap_or(&reply));
+            let shown: Vec<Value> =
+                c.shown.iter().map(|s| json!({ "what": s.what, "detail": s.detail, "note": s.note })).collect();
+            json!({ "text": c.text, "told": c.told, "asks": c.asks, "written": c.written, "shown": shown })
         }
+        "yes.detail" => {
+            let most = x["most"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(yes::ALL);
+            json!(yes::detail_of(&text(x, "tool"), &x["args"], &text(x, "what"), &text(x, "extra"), most))
+        }
+        "yes.form" => {
+            let fields: Option<Vec<yes::Field>> = x["fields"].as_array().map(|l| {
+                l.iter()
+                    .map(|f| yes::Field {
+                        label: text(f, "label"),
+                        kind: text(f, "kind"),
+                        hint: text(f, "hint"),
+                        value: text(f, "value"),
+                        target: f["target"] == true,
+                    })
+                    .collect()
+            });
+            json!(yes::form_detail(fields.as_deref(), x["typed"].as_str()))
+        }
+        "yes.formScript" => json!(yes::form_script(x["id"].as_str())),
         "yes.answers" => json!(yes::answers(&strs(&x["can"]), &strs(&x["waiting"]))),
         "yes.join" => {
             let parts: Vec<yes::Added> = x["parts"]

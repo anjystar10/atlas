@@ -2,7 +2,7 @@
 // (0.12.7; the phone: OnScreen.kt). "In the chat" isn't enough: with the HUD's terminal closed one short line of it shows.
 // A long request counts once every strip of it was in view in Atlas's own focused window, in any order, as he scrolled.
 
-import { Seen, STRIPS, reached as reachedBy } from './yes.js';   // the rules themselves, in Rust
+import { Seen, STRIPS, endOf, reached as reachedBy } from './yes.js';   // the rules themselves, in Rust
 
 const voices = new WeakMap(), done = new WeakSet();
 let asking = null, timer = 0; const lines = new Map();   // lines: what the terminal showed for /approve
@@ -12,9 +12,9 @@ export const spokenBy = (m, live) => { voices.set(m, live); };
 export const reached = (m) => done.has(m) || heard(m);
 const heard = (m) => !!voices.get(m) && reachedBy({ seen: false, saidAll: voices.get(m).saidAll, text: m.text });
 
-/** Where the question begins in the drawn message (its first "Waiting for your OK:"), else its top. */
+/** Where what it asks begins in the drawn message: where Rust said (yes.rs, closing), never looked for in the words, which a request can hold itself (ONE-S1). Else its top. */
 function askedFrom(el) {
-  const s = [...el.querySelectorAll('strong')].find((x) => x.textContent.startsWith('Waiting for your OK:')), r = s && s.getClientRects()[0];
+  const end = asking && endOf(asking.m), s = end && end.asks !== null && end.asks === end.written ? el.querySelector('.asked p') : null, r = s && s.getClientRects()[0];
   return r ? Math.max(0, r.top - el.getBoundingClientRect().top - 2) : 0;
 }
 /** Something in it runs out of its box sideways. */

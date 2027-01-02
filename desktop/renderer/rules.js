@@ -65,7 +65,7 @@ function check(text) {
 /** What answered here so far, for self_status and the checks. */
 export const status = () => { const on = !!engine(), a = (host && host.about && host.about()) || {}; return { loaded: on, why: a.why || '', loadMs: a.loadMs || 0, ...counts }; };
 /** One plain line of it: "Rust, 5,210 answers; the old code hasn't had to step in". */
-export const line = (s) => (!s.loaded ? `the old JavaScript answers (Rust didn't load${s.why ? ': ' + s.why : ''})`
+export const line = (s) => (!s.loaded ? `the old JavaScript answers (Rust didn't load${s.why ? ': ' + s.why : ''}). Nothing but Rust checks a written or spoken yes, so those don't count until Atlas is installed again; cards still work`
   : `Rust, ${s.rust} answers; ${s.fallbacks ? `the old JavaScript stepped in ${s.fallbacks === 1 ? 'once' : s.fallbacks + ' times'}` : "the old JavaScript hasn't had to step in"}${s.differed ? `; the two copies differed ${s.differed === 1 ? 'once' : s.differed + ' times'}, and the stricter answer was used` : ''}${s.last ? ` (last: ${s.last})` : ''}`);
 
 export { rule, strict, only, same, noNaN, whole, zone, check };

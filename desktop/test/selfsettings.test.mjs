@@ -1,5 +1,6 @@
 // Atlas changes its own settings when he asks: the answers the rules must give, the real tool on this PC's own parts, and
 // that no setting in either app is missing from the list. Run: node --test test/selfsettings.test.mjs
+import { his } from './hisyes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -9,7 +10,7 @@ const root = new URL('../../', import.meta.url), read = (p) => readFileSync(new 
 const made = await import('./settingsrules.js'), app = await import('../renderer/settingsrules.js'), rust = !!globalThis.atlasRules;
 const R = rust ? { ...made, ...app } : made;   // what the app asks: Rust, where it's built (Windows, after npm ci)
 const { wire } = await import('../renderer/settingswire.js');
-const aware = await import('../renderer/aware.js');
+const aware = his(await import('../renderer/aware.js'));
 const SOURCE = read('rust/crates/atlas-rules/src/settings.json'), CAT = JSON.parse(SOURCE), LIST = CAT.settings;
 const fx = JSON.parse(read('tools/settings-fixtures.json'));
 

@@ -74,6 +74,17 @@ app.whenReady().then(async () => {
     r = await run('browser_click', { target: 'Place order' });
     assert.equal(got.orders, 1, r.out.slice(0, 600)); assert.match(r.out, /Order number 1001/);
   });
+  await check('all that a page would send is read: the form, or every box when there is none (ONE-S2)', async () => {
+    const rust = require('../rules.js').status().loaded, form = async (n, a) => (await bb.check(J, T, n, a)).form, wc = bb.jobs.get(J).win.webContents; console.log('     Rust is ' + (rust ? 'here' : 'not here: then it says it could not be read'));
+    await run('browser_open', { url: base + '/shop' });
+    const type = await form('browser_type', { target: 'Quantity', text: '2', submit: true }); assert.equal(type.typed, '2');
+    if (!rust) { assert.equal(type.fields, null); return; }
+    const say = (f) => JSON.parse(require('../rulecore/build/atlas_rules.node').call('yes.form', JSON.stringify(f)));
+    assert.equal(say(type), 'Quantity: 2'); assert.equal(say(await form('browser_click', { target: 'Place order' })), 'Quantity: 1');
+    await wc.executeJavaScript(`document.body.innerHTML = '<div contenteditable="true" aria-label="Message">I agree<br>to all</div><input type="hidden" name="t" value="secret"><input placeholder="Code" autocomplete="one-time-code" value="1234"><label><input type="checkbox" checked>Copy me</label><select aria-label="To"><option>Ada</option><option selected>Bob</option></select><textarea aria-label="Note"></textarea><button>Send</button>', 0`);
+    assert.equal(say(await form('browser_click', { target: 'Send' })), 'Code: (filled in, not shown here)\nCopy me: ticked\nTo: Bob\nMessage: I agree\nto all');
+    await wc.executeJavaScript("document.querySelector('[contenteditable]').focus(), 0"); assert.match(say(await form('browser_press', { key: 'Enter' })), /Message: I agree\nto all$/);
+  });
   await check('passwords are refused; the sign-in page is flagged', async () => {
     r = await run('browser_open', { url: base + '/login' });
     assert.match(r.out, /asks for a password/);

@@ -64,24 +64,48 @@ class YesRulesTest {
         assertTrue(YesRules.put(listOf("a"), true, true).can.isEmpty()); assertTrue(YesRules.heard(listOf("a"), false, null, YesRules.Put(listOf("a"), false)).can.isEmpty())
         assertNull(YesRules.answers(listOf("a"), listOf("a"))); assertFalse(YesRules.join(listOf(YesRules.Added(true, typed, listOf("a")))).hand)
         assertFalse(YesRules.mayPassOn("fifty", "fifty", typed, true, false)); assertFalse(YesRules.saysAll("hi")); assertFalse(YesRules.sure(typed)); assertFalse(YesRules.reached(true, true, "hi")); assertFalse(YesRules.Seen().add("m", 100, 0f, 0, 100))
-        assertEquals("the reply still comes, and asks nothing", "Shall I? [chat1]" to emptyList<String>(), ApprovalId.closing("Shall I? [chat1]", listOf(ApprovalId.Item("t", "chat1", "Email Bob", "")), null))
+        // the reply still comes and asks nothing; it says in the app's words why no yes counts, and shows what waits (ONE-S3)
+        val end = ApprovalId.closing("Shall I? [chat1]", listOf(ApprovalId.Item("t", "chat1", "Email Bob", "Dear Bob")), null)
+        assertEquals("Shall I?\n\nEmail Bob\nDear Bob\n\n" + YesRules.OFF, end.text); assertTrue(end.told.isEmpty()); assertNull(end.asks); assertEquals("Dear Bob", end.shown.single().detail); assertEquals("Hi.", ApprovalId.closing("Hi.", emptyList(), null).text)
+        assertTrue(YesRules.missing()); assertTrue(YesRules.OFF.contains("Close Atlas and open it again")); assertTrue(Situation.notPassedOn().contains(YesRules.OFF)); assertFalse(Situation.notPassedOn().contains("speech engine"))
         Situation.told = listOf("gym"); assertTrue(Situation.heard("yes", trust = typed).isEmpty()); assertFalse(Situation.consent().yes); assertFalse(Situation.wantsLevel())
     }
 
     /** What Atlas did without asking is listed as done once it is, and only if it worked: in the chat and in a bot's job. */
     @Test fun aFailedActionIsNotListedAsDone() {
-        fx.getJSONArray("worked").all { c -> if (!c.isNull("result")) assertEquals(c.toString(), c.getBoolean("out"), AutonomyRules.worked(c.getString("result"))) }
+        fx.getJSONArray("listed").all { c -> if (!c.isNull("result")) assertEquals(c.toString(), if (c.isNull("out")) null else c.getString("out"), AutonomyRules.listed(c.getString("what"), c.getString("result"), if (c.isNull("step")) null else c.getString("step"))) }
         fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
         assertTrue("every tool the chat runs is listened to", src("Conversation.kt").contains("Autonomy.noting(ctx) { Tools.run(ctx, c) }")); assertEquals(1, Regex("\\bTools\\.run\\(").findAll(src("Conversation.kt")).count())
-        val a = src("Autonomy.kt"); assertEquals("noted in one place, after the result", 1, Regex("(?<!fun )noteDone\\(").findAll(a).count()); assertTrue(a.contains("if (r.step != null && AutonomyRules.worked(r.out)) doing.what.forEach"))
+        val a = src("Autonomy.kt"); assertEquals("noted in one place, after the result", 1, Regex("(?<!fun )noteDone\\(").findAll(a).count()); assertTrue(a.contains("AutonomyRules.listed(what, r.out, r.step)?.let { noteDone(ctx, it, kind) }"))
         assertEquals(3, Regex("; noteDone\\(a, out").findAll(src("Bots.kt")).count()); assertEquals(1, Regex("Autonomy\\.noteDone\\(").findAll(src("Bots.kt")).count())
     }
 
     /** V127-R4: a yes covers only what was shown, so all of it is shown; a long email has no card to look at. */
     @Test fun aLongRequestIsShownWholeOrAYesToItDoesNotCount() {
         fun ask(detail: String, ref: String = "chat1") = ApprovalId.closing("Shall I?", listOf(ApprovalId.Item("t", ref, "Send the email “Rent” to Ada", detail)), "t")
-        val mail = (1..400).joinToString("\n") { "Line $it of the letter." }; val (text, told) = ask(mail)
+        val mail = (1..400).joinToString("\n") { "Line $it of the letter." }; val (text, told) = ask(mail).let { it.text to it.told }
         assertTrue(text.contains("Line 400 of the letter.")); assertFalse(text.contains("on its card")); assertEquals(listOf("t"), told)
-        for ((d, r) in listOf("x".repeat(20_001) to "chat1", "text: hi\n…(50 more characters)" to "bot:1")) { val (t, none) = ask(d, r); assertTrue(none.isEmpty()); assertTrue(t, t.contains("a yes here doesn't count")) }
+        for ((d, r) in listOf("x".repeat(20_001) to "chat1", "text: hi\n…(50 more characters)" to "bot:1")) { val (t, none) = ask(d, r).let { it.text to it.told }; assertTrue(none.isEmpty()); assertTrue(t, t.contains("a yes here doesn't count")) }
+    }
+
+    /** ONE-S1, S2, S5: where it begins, every word of it, and what a page would send. */
+    @Test fun aRequestIsShownWholeFromItsFirstWord() {
+        fun JSONObject.text(k: String) = if (isNull(k)) null else getString(k)
+        fx.getJSONArray("closing").all { c -> val a = c.getJSONObject("args"); val o = c.getJSONObject("out"); val why = c.getString("name")
+            val e = ApprovalId.closing(a.getString("reply"), a.getJSONArray("items").all { ApprovalId.Item(it.getString("token"), it.getString("ref"), it.getString("what"), it.getString("detail")) }, a.text("must"))
+            assertEquals(why, o.getString("text"), e.text); assertEquals(why, o.list("told"), e.told); assertEquals(why, if (o.isNull("asks")) null else o.getInt("asks"), e.asks); assertEquals(why, if (o.isNull("written")) null else o.getInt("written"), e.written)
+            assertEquals(why, o.getJSONArray("shown").all { Triple(it.getString("what"), it.getString("detail"), it.getString("note")) }, e.shown.map { Triple(it.what, it.detail, it.note) }) }
+        fx.getJSONArray("detail").all { c -> val a = c.getJSONObject("args"); if (!a.has("most")) assertEquals(c.getString("name"), c.getString("out"), YesRules.detail(a.getString("tool"), a.getJSONObject("args"), a.getString("what"), a.getString("extra"))) }
+        fx.getJSONArray("form").all { c -> val a = c.getJSONObject("args"); assertEquals(c.getString("name"), c.getString("out"), YesRules.form(a.optJSONArray("fields"), a.text("typed"))) }
+        assertEquals("every answer came from Rust", 0, RustCore.fallbacks.get())
+    }
+
+    /** ONE-S2: every place that asks in the chat says what its sentence leaves out. A new one has to be looked at. */
+    @Test fun everyRequestInTheChatBringsAllOfIt() {
+        val asks = File("src/main/java/com/anjy/atlas").listFiles()!!.filter { it.name.endsWith(".kt") }.flatMap { f -> Regex("ChatAsk\\.add\\((.*)").findAll(f.readText()).map { f.name to it.groupValues[1] } }.sortedBy { it.first }
+        assertEquals(listOf("Aware.kt", "Email.kt", "Messages.kt", "Self.kt"), asks.map { it.first })
+        for ((f, call) in asks) assertTrue("$f: $call", if (f == "Self.kt") call.startsWith("say, \"\")") else if (f == "Aware.kt") call.startsWith("what, need.detail)") else call.startsWith("need, YesRules.detail(c.name, "))
+        val long = "word ".repeat(60) + "end"; val args = JSONObject().put("to", "+234 1").put("text", long); val need = Messages.approval("send_sms", args)!!
+        assertFalse(need.contains(long)); assertTrue(YesRules.detail("send_sms", args, need).contains(long))
     }
 }

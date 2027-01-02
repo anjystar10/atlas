@@ -95,7 +95,7 @@ object ApprovalId {
      * The end of a reply: what it put to the user, shown in full, word for word, and the requests told: only those can be answered by
      * the next plain yes, and only when it is one ([YesRules.answers]). If one couldn't be shown whole, none is (yes.rs, closing).
      */
-    fun closing(reply: String, items: List<Item>, must: String?, raw: String = reply): Pair<String, List<String>> = YesRules.closing(reply, items, must, raw)
+    fun closing(reply: String, items: List<Item>, must: String?, raw: String = reply): YesRules.End = YesRules.closing(reply, items, must, raw)
 
     private val level = Regex("\\b(careful|balanced|auto ?pilot|autonomy|permissions?|ask(ing)? (me )?less|without asking|stop asking|don'?t ask)\\b", RegexOption.IGNORE_CASE)
     private val budget = Regex("\\bbudget\\b|\\bmore (time|calls|minutes)\\b|\\b(give|let|allow)\\b.{0,40}\\bmore\\b", RegexOption.IGNORE_CASE)

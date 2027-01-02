@@ -32,8 +32,21 @@ fn the_shared_cases() {
 /// What Atlas did without asking is listed as done only if it was.
 #[test]
 fn a_failed_action_is_not_done() {
-    for c in fixture("yes-fixtures.json")["worked"].as_array().unwrap() {
-        assert_eq!(call("autonomy.worked", c).unwrap(), c["out"], "{c}");
+    for c in fixture("yes-fixtures.json")["listed"].as_array().unwrap() {
+        assert_eq!(call("autonomy.listed", c).unwrap(), c["out"], "{c}");
+    }
+}
+
+/// How a request is shown: where it begins, every word of it, and what a page would send.
+#[test]
+fn all_of_a_request_is_shown() {
+    let f = fixture("yes-fixtures.json");
+    for (kind, rule) in [("closing", "yes.closing"), ("detail", "yes.detail"), ("form", "yes.form")] {
+        let cases = f[kind].as_array().unwrap();
+        assert!(cases.len() > 3);
+        for c in cases {
+            assert_eq!(call(rule, &c["args"]).unwrap(), c["out"], "{kind}: {}", c["name"]);
+        }
     }
 }
 

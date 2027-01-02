@@ -1,6 +1,7 @@
 // R17: a yes only ever approves the request it was given for. The app's real pieces run here (linkwire.js, linkcore.js,
 // botwire.js, bots.js, aware.js, brain.js) with a scripted AI and a stand-in for the cloud relay; the other device is the
 // same link code, told what to answer. The phone's side of the same cases: ApprovalIdTest.kt.
+import { his } from './hisyes.mjs';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +22,7 @@ const store = await import('../renderer/store.js'); await store.load();
 const { db } = store;
 Object.assign(db.prefs, { syncCode: CODE, provider: 'openai', keys: { openai: [{ key: 'sk-test', restUntil: 0, bad: false, fails: 0 }] } });
 const sync = await import('../renderer/sync.js'), wire = await import('../renderer/linkwire.js'), { bots } = await import('../renderer/botwire.js');
-const aware = await import('../renderer/aware.js'), brain = await import('../renderer/brain.js'), B = await import('../renderer/bots.js'), A = await import('../renderer/approvalid.js');
+const aware = his(await import('../renderer/aware.js')), brain = await import('../renderer/brain.js'), B = await import('../renderer/bots.js'), A = await import('../renderer/approvalid.js');
 brain.ui.reached = () => true;   // here he has every reply in front of him (what that takes: voicelive.test.mjs, seen.e2e.js)
 const { createLink } = await import('../renderer/linkcore.js');
 aware.use({ bots, S: B.S, labels: B.LABELS, final: B.FINAL });
@@ -55,7 +56,7 @@ test('shared with the phone: hashes, what is shown, and what each answer means',
   assert.equal(new Set(F.fingerprints.map((c) => c.fp)).size, F.fingerprints.length, 'no two alike');
   for (const c of F.details) assert.equal(A.detailOf(c.tool, c.args, c.what, c.extra), c.detail);
   for (const c of F.fits) assert.equal(A.fits('x'.repeat(c.what), 'y'.repeat(c.detail)), c.fits);
-  for (const c of F.closing) assert.deepEqual(Y.closing(c.reply, c.items, c.must), c.out, c.reply);
+  for (const c of F.closing) { const { text, told } = Y.closing(c.reply, c.items, c.must, c.raw ?? c.reply); assert.deepEqual({ text, told }, c.out, c.reply); }
   assert.deepEqual(Y.closing('Shall I pay 500 dollars?', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []); assert.deepEqual(Y.closing('Pay 500 dollars', [{ token: 'x', ref: 'chat1', what: 'Pay 50' }]).told, []);
   for (const c of F.answered) assert.equal(Y.answers(c.told, c.waiting), c.out);
   for (const c of F.words) assert.deepEqual([A.aboutLevel(c.text), A.aboutBudget(c.text)], [c.level, c.budget], c.text);

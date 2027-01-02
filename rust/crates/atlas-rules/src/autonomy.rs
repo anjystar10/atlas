@@ -517,10 +517,16 @@ js_re!(
     "i"
 );
 
-/// Did an action Atlas took without asking happen, going by what came back (`None`: it broke off)? Only then is it listed under "Done
-/// without asking": a failed one is not done.
-pub fn worked(result: Option<&str>) -> bool {
-    result.is_some_and(|r| !js::test(&NOT_DONE, r))
+js_re!(NOT_SURE, r"^\s*not sure\b", "i");
+
+/// How an action Atlas took without asking stands under "Done without asking": `what`, if the tool itself said that it did it (`step`, its
+/// own line) and what came back doesn't say otherwise. `None`: it isn't listed. An order nobody knows the fate of is listed as just that.
+pub fn listed(what: &str, result: Option<&str>, step: Option<&str>) -> Option<String> {
+    let result = result?;
+    if step.is_none_or(|s| js::trim(s).is_empty()) || js::test(&NOT_DONE, result) {
+        return None;
+    }
+    Some(if js::test(&NOT_SURE, result) { format!("{what} (sent, but not sure it arrived)") } else { what.to_owned() })
 }
 
 /// One short line for the brief, so Atlas knows how freely it may act.

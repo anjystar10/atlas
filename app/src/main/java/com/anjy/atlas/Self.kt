@@ -156,7 +156,7 @@ object Self {
             "change" -> apply(ctx, d, undoing)
             "ask" -> {
                 // his yes is for this very question: it is worked out again with it, and anything that has changed since is a no
-                val ref = ChatAsk.add(say) { c ->
+                val ref = ChatAsk.add(say, "") { c ->   // (the sentence is all of it)
                     val again = decide(d)
                     when (again.optString("do")) { "change" -> apply(c, again, undoing); "same" -> Tools.Result("Nothing was changed: ${again.optString("say")}"); else -> no(again.optString("say"), again.optString("where")) }
                 }

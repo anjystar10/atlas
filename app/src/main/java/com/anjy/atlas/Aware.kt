@@ -77,13 +77,13 @@ class Pending(val ref: String, val what: String, val from: String, val question:
 
 /** Actions the main Atlas wanted to take from the chat that need the user's OK first. */
 object ChatAsk {
-    /** [detail]: what the sentence leaves out (an email's text). */
-    class Ask(val ref: String, val what: String, val at: Long, val detail: String = "", /** Its step is the line under the reply: only for what was done. */ val run: suspend (Context) -> Tools.Result) { val token = "chat." + java.util.UUID.randomUUID() }
+    /** [detail]: all that the sentence leaves out ([YesRules.detail]); "" says that it is all in the sentence. It has to be given, so that no caller forgets it (ONE-S2). */
+    class Ask(val ref: String, val what: String, val at: Long, val detail: String, /** Its step is the line under the reply: only for what was done. */ val run: suspend (Context) -> Tools.Result) { val token = "chat." + java.util.UUID.randomUUID() }
     private val asks = CopyOnWriteArrayList<Ask>()
     private var n = 0
     private const val TTL = 30 * 60_000L
 
-    fun add(what: String, detail: String = "", run: suspend (Context) -> Tools.Result): String {
+    fun add(what: String, detail: String, run: suspend (Context) -> Tools.Result): String {
         prune()
         val ref = "chat${++n}"
         Ask(ref, what, System.currentTimeMillis(), detail, run).let { asks.add(it); Situation.mustName(it.token) }
@@ -109,7 +109,7 @@ object Situation {
     fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
         heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
-        heardText = text; answerable = YesRules.heard(can, spoken, atListen, put()).can; atListen = null; naming = null
+        heardText = text; answerable = YesRules.heard(can, spoken, atListen, put()).can; atListen = null; naming = null; off = false
         told = emptyList()   // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
         return answerable
     }
@@ -141,11 +141,15 @@ object Situation {
     /** Something was just asked in the chat: Atlas's reply has to name it. */
     internal fun mustName(token: String) { naming = token }
     /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. */
-    suspend fun finishReply(ctx: Context, text: String, raw: String): String {
+    suspend fun finishReply(ctx: Context, text: String, raw: String): YesRules.End {
         val items = pending(ctx).filter { it.token != null && it.token in briefed }.map { ApprovalId.Item(it.token!!, it.ref, it.what, it.detail) }
-        val (out, t) = ApprovalId.closing(text, items, naming?.takeIf { n -> items.any { it.token == n } }, raw)
-        told = t; naming = null; return out
+        val must = naming?.takeIf { n -> items.any { it.token == n } }
+        // (when something waits, [YesRules.closing] says it below that)
+        val end = ApprovalId.closing(if (off && must == null) "${YesRules.OFF}\n\n$text" else text, items, must, raw)
+        told = end.told; naming = null; off = false; return end
     }
+    /** A yes was refused because Rust wasn't there to check it: the reply says so itself, in the app's words (ONE-S3). */
+    @Volatile private var off = false
     /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
     fun notTold(p: Pending, all: List<Pending>): String? {
         val token = p.token ?: return ApprovalId.UPDATE_BOTH + " Tell the user that."
@@ -162,7 +166,7 @@ object Situation {
      * surely enough ([YesRules.judge]: an unsure hearing never approves anything).
      */
     fun consent(): Crew.Consent {
-        val j = judged()
+        val j = judged(); if (j.no == YesRules.No.OFF) off = true
         return Crew.Consent(j.yes, j.always, if (j.no == YesRules.No.HAND) NOT_HAND else j.why)
     }
     private fun judged() = YesRules.judge(heardText, heardHand, heardTrust)
@@ -176,7 +180,7 @@ object Situation {
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
     fun unsureAnswer(t: String): Boolean = !YesRules.mayPassOn(t, heardText, heardTrust, heardHand, othersWords)
     /** Why not, for Atlas to say. */
-    fun notPassedOn(): String = if (heardHand && !othersWords) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
+    fun notPassedOn(): String = if (YesRules.missing()) { off = true; "Error: not passed on. ${YesRules.OFF}" } else if (heardHand && !othersWords) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
     private const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
 
     /** The user's standing bots (Atlas Bot v2): what each is, today's budget use, missions running and what they need. */
@@ -487,27 +491,34 @@ object AwareTools {
     private val toolFor = mapOf("open" to "browser_open", "read" to "browser_read", "click" to "browser_click", "type" to "browser_type",
         "select" to "browser_select", "press" to "browser_press", "scroll" to "browser_scroll", "back" to "browser_back")
 
+    /** What a step on the page comes to now: [what] it needs his OK for (null: nothing), all it would send, and whether money is near. */
+    private data class Step(val label: String?, val what: String?, val detail: String, val money: Boolean)
+    private suspend fun look(ctx: Context, tool: String, args: JSONObject): Step {
+        val (label, inForm) = BotBrowser.inspect(ctx, CHAT_JOB, tool, args)
+        val sig = if (tool in BrowserRules.moneyTools) BotBrowser.signals(ctx, CHAT_JOB, tool, args) else BrowserRules.Signals()
+        val what = BrowserRules.approval(tool, args, label, inForm, BotBrowser.site(), sig)   // (on a payment page every step asks, as in a bot's job)
+        return Step(label, what, if (what == null) "" else YesRules.detail(tool, args, what, BotBrowser.form(CHAT_JOB, tool, args)), BrowserRules.moneyRisk(tool, sig))
+    }
+
     private suspend fun web(ctx: Context, a: JSONObject): Tools.Result {
         val tool = toolFor[a.optString("action")] ?: return Tools.Result("Error: unknown web action.")
         val args = JSONObject(a.toString()).apply { remove("action") }
         return withContext(Dispatchers.Main) {
-            val (label, inForm) = BotBrowser.inspect(ctx, CHAT_JOB, tool, args)
-            val what = BrowserRules.approval(tool, args, label, inForm, BotBrowser.site())
-            if (what != null) {
+            val need = look(ctx, tool, args)
+            if (need.what != null) {
+                val what = need.what
                 BotExtras.init(ctx)
                 // >>> autonomy: the kind of action (money on the page makes it a purchase), then go / Undo / ask / never (Autonomy.kt)
-                val sig = if (tool in BrowserRules.moneyTools) BotBrowser.signals(ctx, CHAT_JOB, tool, args) else BrowserRules.Signals()
-                val money = BrowserRules.moneyRisk(tool, sig)
-                val kind = Autonomy.kindFor(ctx, tool, args, BotExtras.Rules.categoryOf(tool, args, what), what, money = money)
-                Autonomy.chatGate(ctx, kind, what, mustAsk = money) {
-                    val ref = ChatAsk.add(what) { c2 -> Autonomy.approved(c2, kind); withContext(Dispatchers.Main) {
-                        // the page must still show what they agreed to
-                        if (label != null && BotBrowser.inspect(c2, CHAT_JOB, tool, args).first != label) Tools.Result("The page changed, so I didn't do it. Read it again and ask again.")
+                val kind = Autonomy.kindFor(ctx, tool, args, BotExtras.Rules.categoryOf(tool, args, what), what, money = need.money)
+                Autonomy.chatGate(ctx, kind, what, mustAsk = need.money) {
+                    val ref = ChatAsk.add(what, need.detail) { c2 -> Autonomy.approved(c2, kind); withContext(Dispatchers.Main) {
+                        // the page must still show what they agreed to, and send the same
+                        if (look(c2, tool, args) != need) Tools.Result("The page changed, so I didn't do it. Read it again and ask again.")
                         else BotBrowser.run(c2, CHAT_JOB, tool, args).let { Tools.Result(it.text, it.step) } } }
                     Tools.Result("Needs the user's OK first [$ref]: $what. Ask them in one short line; when they say yes, call answer_approval with ref $ref.", "Waiting for your OK: ${what.take(60)}")
                 }?.let { return@withContext it }
                 // the page must still show what was decided on after the Undo wait
-                if (label != null && BotBrowser.inspect(ctx, CHAT_JOB, tool, args).first != label) return@withContext Tools.Result("The page changed while waiting, so I didn't do it. Read it again.")
+                if (look(ctx, tool, args) != need) return@withContext Tools.Result("The page changed while waiting, so I didn't do it. Read it again.")
                 // <<< autonomy
             }
             val out = BotBrowser.run(ctx, CHAT_JOB, tool, args)

@@ -1285,8 +1285,16 @@ async fn take_decisions(me: &Arc<Inner>, id: &str, token: u64) {
         }
     };
     // listed as done without asking only now that it is
-    if a.auto && atlas_rules::autonomy::worked(Some(&r.out)) {
-        me.host.note_done(&a.what, a.kind.as_deref().unwrap_or("other"));
+    if a.auto {
+        // the phone's trading tools have no line of their own: what comes back says how it went
+        let own = match &r.step {
+            StepText::Text(s) => Some(s.as_str()),
+            _ if phone && bots::capability_of(&tool).0 == "trading" => Some(tool.as_str()),
+            _ => None,
+        };
+        if let Some(what) = atlas_rules::autonomy::listed(&a.what, Some(&r.out), own) {
+            me.host.note_done(&what, a.kind.as_deref().unwrap_or("other"));
+        }
     }
     let first = take(text::first_line(&r.out), 300).to_owned();
     me.with_job(id, |j| {

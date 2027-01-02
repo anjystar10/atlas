@@ -250,7 +250,7 @@ class AssistActivity : Activity() {
         said.setTextColor(MUTED); said.text = q?.text ?: ""
         answer.visibility = View.VISIBLE; answer.tag = last.shown
         answer.text = when {
-            last.shown.isNotBlank() -> formatted(last.shown)
+            last.shown.isNotBlank() -> formatted(last.shown, last.asked)
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…"
             else -> ""
         }
@@ -264,11 +264,11 @@ class AssistActivity : Activity() {
      * The reply with its light formatting shown as formatting (bold, lists, headings, code), as in the mini panel:
      * shown as written, Atlas's replies read "**Sunday**" and "## Plan" here.
      */
-    private fun formatted(md: String): CharSequence = try {
+    private fun formatted(md: String, asked: YesRules.End?): CharSequence = try {
         val st = Markdown.Style(bodyFace, semiFace, semiFace, Typeface.MONOSPACE, FG, MUTED, Palette.NIGHT.accentInk,
             Color.argb(40, 255, 255, 255), resources.displayMetrics.density, 18f)
         val out = android.text.SpannableStringBuilder()
-        Markdown.parse(md, st).forEach { b ->
+        Markdown.reply(md, asked, st).forEach { b ->
             if (out.isNotEmpty()) out.append("\n\n")
             when (b) {
                 is Markdown.Prose -> out.append(b.text)
