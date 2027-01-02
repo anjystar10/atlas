@@ -8,7 +8,7 @@ function start({ bybitKey = 'k1', bybitSecret = 's1', pxUser = 'jane', pxKey = '
   const log = [];          // every order that reached the "broker"
   const st = {
     btc: 0.002, usdt: 500, price: 67000,
-    bybitOrders: [],
+    bybitOrders: [], pairs: {},
     px: { balance: 50000, positions: [], orders: [], bracketsMode: true, tags: [], token: 'tok-1' },
   };
   const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -32,9 +32,11 @@ function start({ bybitKey = 'k1', bybitSecret = 's1', pxUser = 'jane', pxKey = '
         const b = body ? JSON.parse(body) : {};
         switch (u.pathname) {
           case '/v5/market/instruments-info':
+            if (st.pairs[q.symbol]) return send(res, 200, ok({ category: 'spot', list: [{ symbol: q.symbol, lotSizeFilter: { basePrecision: '0.0001', minOrderQty: '0.0001', minOrderAmt: '0.0001' }, priceFilter: { tickSize: '0.000001' }, ...st.pairs[q.symbol] }] }));
             if (q.symbol !== 'BTCUSDT') return send(res, 200, ok({ category: 'spot', list: [] }));
             return send(res, 200, ok({ category: 'spot', list: [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', lotSizeFilter: { basePrecision: '0.000001', quotePrecision: '0.00000001', minOrderQty: '0.000048', maxOrderQty: '71.73956243', minOrderAmt: '1', maxOrderAmt: '2000000' }, priceFilter: { tickSize: '0.01' } }] }));
           case '/v5/market/tickers':
+            if (st.pairs[q.symbol]) return send(res, 200, ok({ category: 'spot', list: [{ symbol: q.symbol, bid1Price: '10', ask1Price: '10', lastPrice: '10' }] }));
             return send(res, 200, ok({ category: 'spot', list: [{ symbol: 'BTCUSDT', bid1Price: String(st.price - 0.1), ask1Price: String(st.price + 0.1), lastPrice: String(st.price), price24hPcnt: '0.0123' }] }));
           case '/v5/account/wallet-balance': {
             const btcUsd = st.btc * st.price;

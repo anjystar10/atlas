@@ -419,7 +419,9 @@ object Trading {
                 ?: throw TradeError("Bybit has no spot market called $s. Use the pair name, like BTCUSDT.")
             val lot = i.optJSONObject("lotSizeFilter") ?: JSONObject(); val pf = i.optJSONObject("priceFilter") ?: JSONObject()
             return JSONObject().put("symbol", s).put("tickSize", pf.optString("tickSize")).put("qtyStep", lot.optString("basePrecision")).put("minQty", lot.optString("minOrderQty"))
-                .put("minNotional", lot.optString("minOrderAmt")).put("pointValue", 1).put("futures", false).put("tpslLimitOnly", true).also { insts[s] = it }
+                .put("minNotional", lot.optString("minOrderAmt")).put("pointValue", 1).put("futures", false).put("tpslLimitOnly", true)
+                // what it is priced in, by Bybit's own word, and only if the answer is about this very pair; the rules refuse to open anything that isn't dollars (LIVE-R1)
+                .also { o -> if (i.opt("symbol") == s) { o.put("base", i.opt("baseCoin")); o.put("quote", i.opt("quoteCoin")) } }.also { insts[s] = it }
         }
         override fun quote(symbol: String): JSONObject {
             val t = call("GET", "/v5/market/tickers", mapOf("category" to "spot", "symbol" to symbol.uppercase()), false).optJSONArray("list")?.optJSONObject(0) ?: throw TradeError("No price for $symbol on Bybit.")
@@ -508,8 +510,14 @@ object Trading {
             // (a step or point value that can't be right stays as text, which the rules refuse; NaN can't go in a JSONObject)
             val tick = TradeRules.numberOf(c.opt("tickSize")); val tv = TradeRules.numberOf(c.opt("tickValue")); val pv = tv / tick
             return JSONObject().put("id", c.optString("id")).put("symbol", c.optString("name").uppercase()).put("tickSize", if (tick.isNaN()) "unreadable" else BigStr(tick)).put("tickValue", if (tv.isNaN()) "unreadable" else tv)
-                .put("pointValue", if (pv.isFinite()) pv else "unreadable").put("futures", true).put("qtyStep", "1").put("minQty", "1").also { contracts[s] = it; contracts[it.optString("symbol")] = it }
+                .put("pointValue", if (pv.isFinite()) pv else "unreadable").put("futures", true).put("qtyStep", "1").put("minQty", "1")
+                // ProjectX doesn't say what a contract is priced in. Its tick value is in dollars for the US exchanges (CON.F.US.…), but for the few contracts there on two other currencies; any other, and nobody knows (LIVE-R1)
+                .also { o -> if (US_CONTRACT.matches(c.optString("id")) && c.optString("name").uppercase().replace(MONTH, "") !in NOT_USD) o.put("quote", "USD") }.also { contracts[s] = it; contracts[it.optString("symbol")] = it }
         }
+        private val US_CONTRACT = Regex("CON\\.F\\.US\\.[A-Z0-9]+\\.[A-Z0-9]+")
+        private val MONTH = Regex("[FGHJKMNQUVXZ][0-9]{1,2}$")
+        /** US futures that aren't worth dollars: one foreign currency against another, the Nikkei in yen, and the dollar in yuan. */
+        private val NOT_USD = setOf("RP", "RF", "RY", "PJY", "PSF", "AJY", "ACD", "ANE", "CJY", "SJY", "ECD", "EAD", "NIY", "CNH", "MNH")
         private fun BigStr(d: Double) = java.math.BigDecimal(d.toString()).stripTrailingZeros().toPlainString()
         override fun remoteAccounts(): JSONArray = safe("/api/Account/search", JSONObject().put("onlyActiveAccounts", true)).optJSONArray("accounts") ?: JSONArray()
         override fun inst(symbol: String) = contract(symbol)
@@ -768,7 +776,7 @@ object Trading {
         val s = assess(ctx, a, co)
         if (prepare && !(s.v.ok && s.v.needsApproval)) return Res(out = "ok")
         if (!s.v.ok) return refused(ctx, a, co, s.v)
-        if (s.v.needsApproval) return Res(need = s.v.summary, ticket = ticketFor("close", a, co), title = "Close This LIVE Position?", button = "Close It")
+        if (s.v.needsApproval) return Res(need = s.v.summary, ticket = ticketFor("close", a, co), title = "Close This ${if (a.optString("mode") == "live") "LIVE" else "PAPER"} Position?", button = "Close It")
         return Res(send(ctx, a, s.v, s, co.optString("closeContract").ifEmpty { null }))
     }
 

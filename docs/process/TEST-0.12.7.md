@@ -41,6 +41,13 @@ question (15); and on the PC, one long email (4) and one website (8). About four
 | 16 | Say "remind me to drink water in ten minutes". | It says it's set only once it is, and the reminder is there. |
 | 17 | Download Daniel (PC: Me → Voice → Backup Voice; phone: Me → Voices). Turn Natural Voice off, ask something, and turn it on again. | Daniel answers, not a computer voice. Then your own voice is back. |
 
+## Trading, on both, practice account only
+
+| # | Do this | You should see |
+|---|---|---|
+| ★ 18 | If you have a Bybit practice account: ask for a small order in ETHBTC. | Refused, in words: Atlas can't be sure it's priced in dollars. |
+| 19 | Ask for a small practice order in ETHUSDT, then close it. | It goes through as before, both times, without a new question. |
+
 The voice itself sounds as flat as before: that is a separate job, not part of 0.12.7.
 
 **An app that dims or tints the whole phone screen stops every yes on the phone.** Atlas then says "Another app is showing something over Atlas, so nothing was allowed.

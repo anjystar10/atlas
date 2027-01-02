@@ -216,7 +216,7 @@ class TradeRulesTest {
             val type = listOf("market", "market", "limit", "stop")[rnd.nextInt(4)]; val closing = rnd.nextBoolean()
             val o = JSONObject().put("symbol", "BTCUSDT").put("side", if (rnd.nextBoolean()) "buy" else "sell").put("type", type).put("closing", closing).put("qty", n(0.001))
             if (type != "market") o.put(type, n(67000)); if (rnd.nextInt(3) == 0) o.put("stopLoss", n(66000)); if (rnd.nextInt(3) == 0) o.put("takeProfit", n(68000))
-            val inst = JSONObject().put("tickSize", n("0.01")).put("qtyStep", n("0.000001")).put("minQty", n("0.000048")).put("minNotional", n("1")).put("pointValue", n(1))
+            val inst = JSONObject().put("tickSize", n("0.01")).put("qtyStep", n("0.000001")).put("minQty", n("0.000048")).put("minNotional", n("1")).put("pointValue", n(1)).put("base", "BTC").put("quote", "USDT")
             val market = JSONObject().put("bid", n(66999)).put("ask", n(67001)).put("last", n(67000))
             val a = JSONObject().put("id", "a").put("name", "A").put("mode", if (rnd.nextBoolean()) "live" else "paper").put("limits", JSONObject().put("maxOrderUsd", n(1000)).put("maxDailyLossUsd", n(1000)).put("maxOpenPositions", n(5)).put("maxOrdersPerDay", n(20)))
             val st = JSONObject().put("dayStartEquity", n(50000)).put("equity", n(49990)).put("ordersToday", n(1)).put("minuteOfDay", 600).put("isoDay", 1).put("now", 1000)

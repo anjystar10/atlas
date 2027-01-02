@@ -181,8 +181,10 @@ fn absurd_numbers_match_every_case() {
 /// The case a random test found (`every_money_path_fails_closed` in atlas-trade): an absurd holding was sized "Infinity".
 #[test]
 fn closing_an_absurd_holding_is_refused_and_says_it_is_still_open() {
-    let (inst, market) =
-        (json!({ "tickSize": "0.01", "qtyStep": "0.000001" }), json!({ "bid": 67000, "ask": 67001, "last": 67000 }));
+    let (inst, market) = (
+        json!({ "tickSize": "0.01", "qtyStep": "0.000001", "base": "BTC", "quote": "USDT" }),
+        json!({ "bid": 67000, "ask": 67001, "last": 67000 }),
+    );
     let (account, state) = (json!({ "id": "a", "name": "A", "mode": "paper" }), json!({ "openSymbols": ["BTCUSDT"] }));
     let close = |qty: Value| {
         t::check(
@@ -215,7 +217,7 @@ fn a_new_day_resets_the_count_and_the_starting_equity() {
 #[test]
 fn a_size_or_price_with_two_signs_is_no_number() {
     // traderules.js: Number("--0.001") is NaN, so the order is refused ("size"); a second sign must not slip through
-    let inst = json!({ "tickSize": "0.01", "qtyStep": "0.001", "minQty": "0.0001", "pointValue": 1 });
+    let inst = json!({ "tickSize": "0.01", "qtyStep": "0.001", "minQty": "0.0001", "pointValue": 1, "base": "BTC", "quote": "USDT" });
     let market = json!({ "ask": 30000, "bid": 30000, "last": 30000 });
     let account = json!({ "id": "a", "name": "P", "mode": "paper" });
     let state = json!({ "day": "d", "dayStartEquity": 1000, "equity": 1000, "ordersToday": 0, "openSymbols": [],

@@ -20,8 +20,8 @@ export function wild(count, seed) {
     if (!futures && !closing && rnd() < 0.4) order.notional = n(() => pick([50, '40', 900])); else order.qty = n(() => (futures ? pick([1, '1', 2]) : pick([0.0005, '0.001', 0.0123456789, 0.0000001])));
     if (type === 'limit') order.limit = n(() => off(-0.001 * dir)); if (type === 'stop') order.stop = n(() => off(0.001 * dir));
     if (rnd() < 0.5) order.stopLoss = n(() => off(-0.002 * dir)); if (rnd() < 0.3) order.takeProfit = n(() => off(0.004 * dir));
-    const inst = futures ? { tickSize: n('0.25'), qtyStep: '1', minQty: n('1'), pointValue: n(() => pick([2, 20])), futures: true }
-      : { tickSize: n('0.01'), qtyStep: n('0.000001'), minQty: n('0.000048'), minNotional: n('1'), pointValue: n(1) };
+    const inst = futures ? { tickSize: n('0.25'), qtyStep: '1', minQty: n('1'), pointValue: n(() => pick([2, 20])), futures: true, quote: 'USD' }
+      : { tickSize: n('0.01'), qtyStep: n('0.000001'), minQty: n('0.000048'), minNotional: n('1'), pointValue: n(1), base: 'BTC', quote: 'USDT' };
     const market = { bid: n(p - 1), ask: n(p + 1), last: n(p) };
     const limits = { maxOrderUsd: n(1000), maxContracts: n(2), maxDailyLossUsd: n(1000), maxOpenPositions: n(5), maxOrdersPerDay: n(20), allowDerivatives: true };
     const account = { id: 'a', name: 'Acct', mode: live ? 'live' : 'paper', limits };

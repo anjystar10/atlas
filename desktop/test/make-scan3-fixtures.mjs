@@ -30,13 +30,13 @@ function appendKeys(text, keys) {
 
 // ------------------------------------------------------------------ trading: check() on generated orders
 const INSTS = [
-  { symbol: 'BTCUSDT', tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1, futures: false, tpslLimitOnly: true, px: 67000 },
-  { symbol: 'BTCUSDT', tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1, futures: false, px: 67000 },
-  { symbol: 'DOGEUSDT', tickSize: '0.00001', qtyStep: '0.1', minQty: '1', minNotional: '5', pointValue: 1, futures: false, tpslLimitOnly: true, px: 0.16 },
-  { symbol: 'ETHBTC', tickSize: '0.000001', qtyStep: '0.0001', minQty: '0.0001', minNotional: '0.0001', pointValue: 1, futures: false, px: 0.037 },
-  { symbol: 'NQZ6', tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 20, futures: true, px: 21000 },
-  { symbol: 'MNQZ6', tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 2, futures: true, px: 21000 },
-  { symbol: 'GCG7', tickSize: '0.1', qtyStep: '1', minQty: '1', pointValue: 100, futures: true, px: 2650.3 },
+  { symbol: 'BTCUSDT', tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1, futures: false, tpslLimitOnly: true, base: 'BTC', quote: 'USDT', px: 67000 },
+  { symbol: 'BTCUSDT', tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1, futures: false, base: 'BTC', quote: 'USDT', px: 67000 },
+  { symbol: 'DOGEUSDT', tickSize: '0.00001', qtyStep: '0.1', minQty: '1', minNotional: '5', pointValue: 1, futures: false, tpslLimitOnly: true, base: 'DOGE', quote: 'USDT', px: 0.16 },
+  { symbol: 'ETHBTC', tickSize: '0.000001', qtyStep: '0.0001', minQty: '0.0001', minNotional: '0.0001', pointValue: 1, futures: false, base: 'ETH', quote: 'BTC', px: 0.037 },
+  { symbol: 'NQZ6', tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 20, futures: true, quote: 'USD', px: 21000 },
+  { symbol: 'MNQZ6', tickSize: '0.25', qtyStep: '1', minQty: '1', pointValue: 2, futures: true, quote: 'USD', px: 21000 },
+  { symbol: 'GCG7', tickSize: '0.1', qtyStep: '1', minQty: '1', pointValue: 100, futures: true, quote: 'USD', px: 2650.3 },
 ];
 function genCase(i) {
   const ins = pick(INSTS); const { px, ...inst } = ins;
