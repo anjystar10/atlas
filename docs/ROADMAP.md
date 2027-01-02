@@ -122,9 +122,12 @@ or use, one safety fix or finished piece, and the next step of the rewrite that 
 working on it anyway, not ahead of time. One builder and one reviewer by default, to save compute. Nothing skips its review, and
 you still say yes to each release.
 
-**One Atlas (your decision, 2027-01-02).** The finished Rust work and the newest features are joined into one line of code, the branch
-`atlas-one`. New work is built there, in Rust where that part already has Rust, so nothing finished sits waiting on its own branch. 0.12.7
-still goes out first, and you still say yes to each release.
+**Rust is part of every job (your decision, 2027-01-02).** There is no separate rewrite running beside the features any more. A job that adds or
+fixes something also writes, connects and tests the Rust for the part it touches: one job, one branch, one release. It is done only when
+the new behaviour really runs through the Rust on that device, or the notes say why that part can't yet (today's Windows app is Electron
+until M7 replaces it, so there both sides must pass the same shared cases). Jobs that don't touch the same files run at the same time.
+The branch `atlas-one` is the one-time catch-up that joins the Rust already written with the newest features. 0.12.7 goes out first, and
+you still say yes to each release.
 
 ### When things compete
 
