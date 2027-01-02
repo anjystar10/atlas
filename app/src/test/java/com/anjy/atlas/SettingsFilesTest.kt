@@ -184,7 +184,7 @@ class SettingsFilesTest {
         }
     }
     private fun used() = JSONObject(trading.readText()).getJSONObject("plans").getJSONObject("a").getInt("used")
-    private val sells = """{"symbol":"BTCUSDT","side":"sell","type":"market","qty":"0.001","closing":true}"""; private val closing = """{"symbol":"BTCUSDT"}"""
+    private val sells = """{"symbol":"BTCUSDT","side":"sell","type":"market","qty":"0.0002","closing":true}"""; private val closing = """{"symbol":"BTCUSDT"}"""
     /** LIVE-R2: two closes at once never share the last place in a plan, and one the broker refuses gives it back. */
     @Test fun twoClosesNeverShareTheLastPlaceInAPlan() {
         toClose = JSONObject(sells); var other: Trading.Res? = null
@@ -447,12 +447,12 @@ class SettingsFilesTest {
     /** R26-R9: the last look before sending. A number the rules let through by mistake never reaches a broker. */
     @Test fun aNumberTheRulesLetThroughByMistakeIsNeverSent() {
         trading.writeText("""{"accounts":[$account]}"""); val a = Trading.accounts(ctx).single()
-        val assessed = Class.forName("com.anjy.atlas.Trading\$Assessed").declaredConstructors.single { it.parameterCount == 5 }.apply { isAccessible = true }
+        val assessed = Class.forName("com.anjy.atlas.Trading\$Assessed").declaredConstructors.single { it.parameterCount == 6 }.apply { isAccessible = true }
         val send = Trading::class.java.declaredMethods.single { it.name == "send" }.apply { isAccessible = true }
         fun go(more: String): String {
             val o = JSONObject("""{"symbol":"BTCUSDT","side":"buy","type":"market","qty":"0.0002","closing":false}"""); JSONObject("{$more}").let { m -> for (k in m.keys()) o.put(k, m.get(k)) }
             val v = TradeRules.Verdict(true, order = o)
-            return try { send.invoke(Trading, ctx, a, v, assessed.newInstance(v, JSONObject(price()), broker, broker.inst(""), JSONObject()), null, false) as String } catch (e: java.lang.reflect.InvocationTargetException) { (e.cause as Trading.TradeError).message!! }
+            return try { send.invoke(Trading, ctx, a, v, assessed.newInstance(v, JSONObject(price()), broker, broker.inst(""), JSONObject().put("openSymbols", JSONArray()), 0L), null, false) as String } catch (e: java.lang.reflect.InvocationTargetException) { (e.cause as Trading.TradeError).message!! }
         }
         for (bad in listOf("\"qty\":\"Infinity\"", "\"qty\":\"1e+21\"", "\"qty\":\"0\"", "\"type\":\"limit\",\"price\":\"5x\"", "\"stopLoss\":\"NaN\"")) go(bad).let { assertTrue("$bad: $it", it.contains("nothing was sent")) }
         assertEquals(0, placed); assertTrue(go("").startsWith("Sent")); assertEquals(1, placed)
