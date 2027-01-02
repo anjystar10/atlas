@@ -430,16 +430,25 @@ object BotExtras {
     @Volatile private var unsaved = false
     /** Everything here is on the disk when this returns (a save that failed is tried again); it throws when it isn't. */
     private fun saved() { if (unsaved) persist(); check(!unsaved) { "Atlas couldn't save your bots just now." } }
+    /**
+     * Saves carry a number: two at the same moment can reach the file in the other order, and an older one never goes over a newer.
+     * (It could: sync had noted a skill it had just brought in, the file lost it again, and after a restart it read as deleted by him,
+     * and went from the PC too. Not one lock for both: [applySynced] saves while it holds [lock].)
+     */
+    private var made = 0L; private var onDisk = 0L
     private val then = AfterSave()
     /** He deleted it here: noted once that is saved, so it stays deleted even if sync's place is lost before the next sync (SY-R2). Call before [persist]. */
     private fun gone(kind: String, id: String) = then.add { if (::app.isInitialized) try { Sync.noteDeleted(app, kind, listOf(id)) } catch (e: Exception) { Log.w(TAG, "noting a deletion (${SecretStore.why(e)})") } }
     private fun persist() {
         if (closed) return   // it couldn't be read: never written over
+        var n = 0L
         val (taken, d) = synchronized(lock) {
+            n = ++made
             then.take() to JSONObject().put("skills", JSONArray(skills)).put("routines", JSONArray(routines)).put("specialists", JSONArray(specialists)).put("policy", policy).put("seeded", seeded).also { o -> held?.let { h -> o.put("held", h) } }.toString()
         }
         val done = synchronized(this) {
-            try { file().write(JSONObject(d)); unsaved = false; true } catch (e: Exception) { unsaved = true; then.back(taken); Log.w(TAG, "save failed (${SecretStore.why(e)})"); false }
+            if (n <= onDisk) true   // a newer one is there, with all of this in it
+            else try { file().write(JSONObject(d)); onDisk = n; unsaved = false; true } catch (e: Exception) { unsaved = true; then.back(taken); Log.w(TAG, "save failed (${SecretStore.why(e)})"); false }
         }
         if (done) then.run(taken)
     }

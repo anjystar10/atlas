@@ -102,7 +102,9 @@ object Threads {
     private fun persist() {
         if (!::app.isInitialized) return
         if (closed) { recovered(); return }   // it couldn't be read: never written over (and saved by [recovered] once it's here)
+        var n = 0L
         val (taken, text) = synchronized(lock) {
+            n = ++made
             val arr = org.json.JSONArray()
             for (t in threads) {
                 val o = t.json()
@@ -113,14 +115,17 @@ object Threads {
             then.take() to JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s).put("aside", aside)).toString()
         }
         val done = synchronized(this) {
-            try {
+            if (n <= onDisk) true   // a newer one is there, with all of this in it
+            else try {
                 val f = file(); val out = f.startWrite()
                 try { out.write(text.toByteArray(Charsets.UTF_8)); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
-                unsaved = false; true
+                onDisk = n; unsaved = false; true
             } catch (e: Exception) { unsaved = true; then.back(taken); Log.w(TAG, "save failed (${e.javaClass.simpleName})"); false }
         }
         if (done) then.run(taken)
     }
+    /** An older save never goes over a newer, as in [BotExtras]. */
+    private var made = 0L; private var onDisk = 0L
     private val then = AfterSave()
     /** The last save failed: what's here isn't on the disk. */
     @Volatile private var unsaved = false
