@@ -388,6 +388,7 @@ object BotExtras {
         val f = file(); val r = f.read()
         var unread = r.problem == SettingsFile.Problem.UNREAD
         if (r.problem == SettingsFile.Problem.DAMAGED) try { held = JSONObject().put("aside", f.keepAside()); Sync.forgetProgress(app) } catch (e: Exception) { unread = true }
+        if (r.problem == null && r.value == null) Sync.lostAltogether(app, listOf("skill", "routine", "specialist", "botpolicy"))
         if (r.problem != null && !(unread && closed)) Log.w(TAG, "botx.json: ${r.problem} (${r.why}); kept as it is")
         closed = unread
         policy = if (r.problem != null) strictPolicy(if (unread) 0 else System.currentTimeMillis()) else emptyPolicy()

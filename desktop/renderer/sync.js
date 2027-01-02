@@ -232,6 +232,8 @@ export function registerKind(kind, { list, apply, absentMeansDeleted = true, sav
   kinds.set(kind, { list, apply, absentMeansDeleted, saved });
 }
 const known = (kind) => BUILT_IN.includes(kind) || kinds.has(kind);
+/** Of the records put by, those only a newer Atlas knows. The others wait for a file here that can't be read just now (V127-T9). */
+const newer = (parked) => Object.keys(parked || {}).filter((k) => !known(kindOf(k))).length;
 function devicesOf(o, me) {
   return Object.entries(o || {}).filter(([id]) => id !== me)
     .map(([id, j]) => ({ id, platform: j.platform || '', name: j.name || '', app: j.app || '', protocol: Number(j.proto) || 2, seenMs: Number(j.said) || 0, outdated: (Number(j.proto) || 2) < PROTOCOL }))
@@ -398,13 +400,15 @@ async function runInner() {
     const tried = Object.keys(dirty).filter((k) => dirty[k].up);
     for (const k of tried) if (!(k in local) && !(k in sent) && deletes.includes(kindOf(k)) && !skip.includes(kindOf(k))) sent[k] = '?';
     stampR(sent, dirty, local, goneAt, now, first, skip, deletes);
+    // a kind that couldn't be read until now, with records put by for it: what is here isn't an edit made now, and goes by its own time
+    for (const k of Object.keys(parked)) if (k in local && !(k in sent) && dirty[k] && !dirty[k].del) dirty[k].at = Math.max(1, local[k].ownTime || 0);
     for (const k of tried) if (dirty[k] && !dirty[k].del) dirty[k].up = true;
     devices[me] = presence;
     if (!first) await save();        // an edit made offline keeps the time it was noticed, however long sending takes
     status.pendingOut = Object.keys(dirty).length > 0;
 
     // 2. take in what the phone changed, unless this PC's own unsent edit is newer
-    let got = 0, blocked = false; const touched = new Set();
+    let got = 0; const touched = new Set();
     /**
      * Whether a record this PC sent itself has to be taken in like anyone's (R27-R7). One that isn't here, with no deletion
      * waiting, was lost here, not deleted: noted as sent, the next sync would delete it everywhere. While catching up from
@@ -419,19 +423,20 @@ async function runInner() {
       return !!rec && !(k in local) && !older.some((x) => x.id === id);
     };
     const takeIn = async (rows, replay) => {
-      const applied = [], recOf = {}, taking = {};
+      const applied = [], recOf = {}, taking = {}, joined = new Set();
       for (const r of rows) {
         const k = r.kind + ':' + r.id;
-        if (!known(r.kind) || r.kind === 'device' || (!replay && alreadyTakenR(seen[k] === undefined ? -1 : seen[k], Number(r.rev) || 0)) || (r.device === me && !fresh && k in local)) continue;
+        if (!known(r.kind) || skip.includes(r.kind) || r.kind === 'device' || (!replay && alreadyTakenR(seen[k] === undefined ? -1 : seen[k], Number(r.rev) || 0)) || (r.device === me && !fresh && k in local)) continue;
         try { taking[k] = r.deleted ? null : await fp(JSON.parse(await decrypt(c, r.payload))); } catch {}
       }
       if (Object.keys(taking).length) await save(taking);
       for (const r of rows) {
         const k = r.kind + ':' + r.id, rev = Number(r.rev) || 0;
         if (!replay && alreadyTakenR(seen[k] === undefined ? -1 : seen[k], rev)) continue;
-        if (skip.includes(r.kind)) { blocked = true; break; }       // can't merge this kind right now: stop here, take it next time
-        if (!known(r.kind)) {
-          // a kind this version doesn't know (made by a newer Atlas): kept, and taken in once Atlas knows it
+        if (!known(r.kind) || skip.includes(r.kind)) {
+          // a kind this version doesn't know (made by a newer Atlas), or one whose file can't be read just now: kept, and taken in once it
+          // can be. What comes after it, a reminder or a trading stop, never waits for it (V127-T4, T8)
+          if (skip.includes(r.kind) && r.device === me && !fresh) { seen[k] = rev; continue; }   // our own, coming back: nothing new
           if (!parked[k] || (Number(parked[k].rev) || 0) <= rev) parked[k] = r;
           seen[k] = rev; continue;
         }
@@ -444,8 +449,10 @@ async function runInner() {
         if (rec && d && !d.del && d.fp === await fp(rec)) { sent[k] = d.fp; delete dirty[k]; continue; }
         // deleted here on purpose, and the cloud hasn't heard yet
         if (rec && !d && !(k in local) && goneAt[k] !== undefined && mineWinsR(goneAt[k], me, r.updated_ms, r.device)) { dirty[k] = { at: goneAt[k], del: true }; continue; }
-        if (r.device === me && !takesBack(k, rec, r, replay)) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
-        if (d && mineWinsR(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
+        // a conversation written in on both devices: neither replaces the other, they are put together, and that goes up (V127-T1, T10)
+        const joins = r.kind === 'thread' && !!rec && !!d && !d.del;
+        if (!joins && r.device === me && !takesBack(k, rec, r, replay)) { if (!d) { if (r.deleted) delete sent[k]; else sent[k] = await fp(rec); } continue; }   // our own, coming back
+        if (!joins && d && mineWinsR(d.at, me, r.updated_ms, r.device)) continue;        // ours is newer: it goes up below
         delete dirty[k];
         try {
           const w = await applyRecord(r.kind, r.id, rec);
@@ -453,7 +460,7 @@ async function runInner() {
           if (w === KEPT_MINE) { delete sent[k]; if (local[k]) dirty[k] = { at: now, fp: local[k].fp }; continue; }
           if (w) touched.add(w); got++;
           if (r.deleted) delete sent[k]; else sent[k] = await fp(rec);
-          if (rec) { applied.push(k); recOf[k] = rec; }
+          if (rec) { applied.push(k); recOf[k] = rec; if (joins) joined.add(k); }
         } catch (e) {
           // couldn't be taken in just now: kept and tried again next time, not lost
           console.warn('sync: a record could not be taken in', r.kind, e && e.message);
@@ -466,6 +473,7 @@ async function runInner() {
         for (const k of applied) {
           // the other device has no name set and this one has: that's news for it, not a way of writing the record (it goes up)
           if (kindOf(k) === 'profile' && mine[k] && mine[k].name && !recOf[k].name) continue;
+          if (joined.has(k) && mine[k] && await fp(mine[k]) !== await fp(recOf[k])) { const i = k.indexOf(':'); byKey[k] = { kind: k.slice(0, i), id: k.slice(i + 1), json: mine[k] }; delete sent[k]; dirty[k] = { at: now, fp: await fp(mine[k]) }; continue; }
           if (mine[k]) sent[k] = await fp(mine[k]); else delete sent[k];   // it didn't stay here: that is no deletion
         }
       }
@@ -477,23 +485,20 @@ async function runInner() {
       await takeIn(rows, true);
     }
     let pos = cursor, top = cursor;
-    while (!blocked) {
+    while (true) {
       const page = await rpc('sync_pull', { p_owner: own, p_since: pos, p_limit: PULL.limit });
       if (!page.length) break;
       await takeIn(page, false);
       if (touched.has('state')) saveState(true);
       if (touched.has('chat')) saveChat(true);
-      if (blocked) break;
       pos = Math.max(...page.map((r) => Number(r.rev) || 0)); top = Math.max(top, pos);
       await save();
       if (page.length < PULL.limit) break;
     }
     // where to pull from next time: a little behind the newest position, in case two sends were numbered out of order
-    if (!blocked) {
-      fresh = false;
-      [cursor, recent] = advanceR(cursor, [...recent, [Date.now(), top]], Date.now());
-      for (const k of Object.keys(seen)) if (seen[k] <= cursor) delete seen[k];
-    }
+    fresh = false;
+    [cursor, recent] = advanceR(cursor, [...recent, [Date.now(), top]], Date.now());
+    for (const k of Object.keys(seen)) if (seen[k] <= cursor) delete seen[k];
     const pk = Object.keys(parked);
     if (pk.length > 3000) for (const k of pk.sort((a, b) => (Number(parked[a].rev) || 0) - (Number(parked[b].rev) || 0)).slice(0, pk.length - 3000)) delete parked[k];
 
@@ -536,7 +541,7 @@ async function runInner() {
     await save();
     await dropGone(Object.keys(gone).filter((k) => !dirty[k] && !skip.includes(kindOf(k))));
     status.pendingOut = Object.keys(dirty).length > 0; status.pending = Object.keys(dirty).length;
-    status.others = devicesOf(devices, me); status.tooBig = Object.keys(tooBig).length; status.waiting = Object.keys(parked).length;
+    status.others = devicesOf(devices, me); status.tooBig = Object.keys(tooBig).length; status.waiting = newer(parked);
     failures = 0; status.problem = null;
     if (again) syncSoon(1500);
     if (put) for (const fn of pushedHooks) { try { fn(); } catch {} }   // the device link tells the phone to fetch them now
@@ -560,7 +565,7 @@ export async function loadStatus() {
   try {
     const st = JSON.parse((await host.read('sync-state.json')) || '{}');
     status.others = devicesOf(st.devices, db.state.deviceId); status.pending = Object.keys(st.dirty || {}).length;
-    status.tooBig = Object.keys(st.tooBig || {}).length; status.waiting = Object.keys(st.parked || {}).length;
+    status.tooBig = Object.keys(st.tooBig || {}).length; status.waiting = newer(st.parked);
     if (!status.at) status.at = Number(st.lastAt) || 0; status.skew = Number(st.skew) || 0;
   } catch {}
 }

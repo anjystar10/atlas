@@ -10,7 +10,9 @@
 //!    taken in: each record's fingerprint is compared with the one last sent (`stamp`).
 //! 2. **Take in what the other device changed**, page by page from the last position, unless this device's own
 //!    unsent edit of the same record is newer (`mine_wins`). Records of a kind this version doesn't know are
-//!    *parked* (kept, and taken in once it does); a record a screen couldn't take in just now is parked too.
+//!    *parked* (kept, and taken in once it does); so is a record a screen couldn't take in just now, or whose file can't be
+//!    read: what comes after it, a reminder or a trading stop, never waits for it (V127-T4). A conversation with bots that
+//!    was written in on both devices is put together by the host, and that goes up (V127-T1, V127-T10).
 //! 3. **Send what changed here**, each with the time of its edit, in sends the cloud accepts; a send the cloud
 //!    refuses because it already holds a newer edit is dropped (that edit comes in next time).
 //!
@@ -146,7 +148,7 @@ pub struct Outcome {
     pub pending: usize,
     /// Records too big for the cloud.
     pub too_big: usize,
-    /// Records parked (a kind this version doesn't know yet, or one that couldn't be taken in).
+    /// Records parked (a kind this version doesn't know yet, one that couldn't be taken in, or whose file can't be read).
     pub parked: usize,
     /// Every device as it last said (`id` → presence), this one included.
     pub devices: Map<String, Value>,
@@ -483,6 +485,17 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
         }
     }
     rules::stamp(&mut st.sent, &mut st.dirty, &local, &gone_at, f(now), st.first, &skip, &cfg.implicit);
+    // a kind that couldn't be read until now, with records put by for it: what is here isn't an edit made now, and goes by
+    // its own time
+    for k in st.parked.keys() {
+        if let Some(r) = by_key.get(k)
+            && !st.sent.contains_key(k)
+            && let Some(d) = st.dirty.get_mut(k).and_then(Value::as_object_mut)
+            && !bool_of(d.get("del"))
+        {
+            d.insert("at".into(), json!(made_at(&r.json).max(1.0) as i64));
+        }
+    }
     for k in &tried {
         mark_up(st.dirty.get_mut(k));
     }
@@ -494,7 +507,8 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
 
     // 2. take in what the other device changed, unless this device's own unsent edit is newer
     let mut got = 0usize;
-    let mut blocked = false;
+    // conversations put together with the other device's: what goes up instead of what was here when this sync began
+    let mut together: HashMap<String, Value> = HashMap::new();
     let older: std::cell::OnceCell<HashSet<String>> = std::cell::OnceCell::new();
     let is_older = |k: &str| -> Result<bool, Stop> {
         if older.get().is_none() {
@@ -531,9 +545,14 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
             .filter(Value::is_object)
     };
     let skew_now = skew;
-    let mut take_in = |rows: Vec<Value>, replay: bool, st: &mut State, blocked: &mut bool| -> Result<(), Stop> {
+    let mut take_in = |rows: Vec<Value>,
+                       replay: bool,
+                       st: &mut State,
+                       together: &mut HashMap<String, Value>|
+     -> Result<(), Stop> {
         let mut changes: Vec<Change> = Vec::new();
         let mut row_of: HashMap<String, Value> = HashMap::new();
+        let mut joined: HashSet<String> = HashSet::new();
         // said before they come in: if this device stops before its place is saved, the next sync knows they came from
         // the cloud, and doesn't send them back as edits made here (SY-R1)
         let mut taking: Map<String, Value> = Map::new();
@@ -541,7 +560,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
             let (kind, k) = (str_of(r.get("kind")), key(&str_of(r.get("kind")), &str_of(r.get("id"))));
             let seen = !replay && rules::already_taken(f(long_or(st.seen.get(&k), -1)), f(long(r.get("rev"))));
             let ours = str_of(r.get("device")) == me && !st.fresh && by_key.contains_key(&k);
-            if !known.contains(kind.as_str()) || kind == "device" || seen || ours {
+            if !known.contains(kind.as_str()) || skip_set.contains(kind.as_str()) || kind == "device" || seen || ours {
                 continue;
             }
             if bool_of(r.get("deleted")) {
@@ -566,11 +585,12 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                 continue;
             }
             if !known.contains(kind.as_str()) || skip_set.contains(kind.as_str()) {
-                if skip_set.contains(kind.as_str()) {
-                    *blocked = true; // can't merge this kind right now: stop here, take it next time
-                    break;
+                if skip_set.contains(kind.as_str()) && str_of(r.get("device")) == me && !st.fresh {
+                    st.seen.insert(k, json!(rev)); // our own, coming back: nothing new
+                    continue;
                 }
-                // a kind this version doesn't know (made by a newer Atlas): kept, and taken in once Atlas knows it
+                // a kind this version doesn't know (made by a newer Atlas), or one whose file can't be read just now: kept,
+                // and taken in once it can be
                 let keep = st.parked.get(&k).is_none_or(|old| long(old.get("rev")) <= rev);
                 if keep {
                     st.parked.insert(k.clone(), r.clone());
@@ -630,7 +650,9 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                 st.dirty.insert(k, json!({"at": *at as i64, "del": true}));
                 continue;
             }
-            if from == me && !takes_back(st, &k, del, updated, replay)? {
+            // a conversation written in on both devices: neither replaces the other
+            let joins = kind == "thread" && !del && d0.as_ref().is_some_and(|d| !bool_of(d.get("del")));
+            if !joins && from == me && !takes_back(st, &k, del, updated, replay)? {
                 // our own, coming back
                 if d0.is_none() {
                     match &plain {
@@ -644,7 +666,8 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                 }
                 continue;
             }
-            if let Some(d) = st.dirty.get(&k)
+            if !joins
+                && let Some(d) = st.dirty.get(&k)
                 && rules::mine_wins(f(long(d.get("at"))), me, f(updated), &from)
             {
                 continue; // ours is newer: it goes up below
@@ -657,6 +680,9 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                 Some(p) => {
                     st.sent.insert(k.clone(), json!(fp(p)));
                 }
+            }
+            if joins {
+                joined.insert(k.clone());
             }
             row_of.insert(k, r);
             changes.push(Change { kind, id, json: plain });
@@ -701,7 +727,14 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
                     if c.kind == "profile" && m.json.get("name").is_some() && rec.get("name").is_none() {
                         continue;
                     }
-                    st.sent.insert(k, json!(fp(&m.json)));
+                    let here = fp(&m.json);
+                    if joined.contains(&k) && here != fp(rec) {
+                        st.sent.shift_remove(&k);
+                        st.dirty.insert(k.clone(), json!({"at": now, "fp": here}));
+                        together.insert(k, m.json.clone());
+                        continue;
+                    }
+                    st.sent.insert(k, json!(here));
                 }
             }
         }
@@ -721,11 +754,11 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
     if !ready.is_empty() {
         let mut rows: Vec<Value> = ready.iter().filter_map(|k| st.parked.get(k).cloned()).collect();
         rows.sort_by_key(|r| long(r.get("rev")));
-        take_in(rows, true, st, &mut blocked)?;
+        take_in(rows, true, st, &mut together)?;
     }
     let mut pos = st.cursor;
     let mut top = st.cursor;
-    while !blocked {
+    loop {
         let text =
             cloud.rpc("sync_pull", &json!({"p_owner": owner_id, "p_since": pos, "p_limit": PAGE}), Duration::ZERO)?;
         let page: Vec<Value> = match serde_json::from_str::<Value>(&text) {
@@ -737,10 +770,7 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
         }
         let n = page.len();
         let page_top = page.iter().map(|r| long(r.get("rev"))).max().unwrap_or(pos);
-        take_in(page, false, st, &mut blocked)?;
-        if blocked {
-            break;
-        }
+        take_in(page, false, st, &mut together)?;
         pos = page_top;
         top = top.max(pos);
         save_state(host, cfg, st, skew)?;
@@ -749,20 +779,18 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
         }
     }
     // where to pull from next time: a little behind the newest position, in case two sends were numbered out of order
-    if !blocked {
-        let wall = host.wall_ms();
-        let mut recent: Vec<(f64, f64)> = st.recent.iter().map(|(t, r)| (f(*t), f(*r))).collect();
-        recent.push((f(wall), f(top)));
-        let (c, rest) = rules::advance(f(st.cursor), &recent, f(wall));
-        #[allow(clippy::cast_possible_truncation)] // these were i64 before the rule took them as f64
-        {
-            st.cursor = c as i64;
-            st.recent = rest.into_iter().map(|(t, r)| (t as i64, r as i64)).collect();
-        }
-        st.fresh = false;
-        let cursor = st.cursor;
-        st.seen.retain(|_, v| long(Some(v)) > cursor);
+    let wall = host.wall_ms();
+    let mut recent: Vec<(f64, f64)> = st.recent.iter().map(|(t, r)| (f(*t), f(*r))).collect();
+    recent.push((f(wall), f(top)));
+    let (c, rest) = rules::advance(f(st.cursor), &recent, f(wall));
+    #[allow(clippy::cast_possible_truncation)] // these were i64 before the rule took them as f64
+    {
+        st.cursor = c as i64;
+        st.recent = rest.into_iter().map(|(t, r)| (t as i64, r as i64)).collect();
     }
+    st.fresh = false;
+    let cursor = st.cursor;
+    st.seen.retain(|_, v| long(Some(v)) > cursor);
     // never keep more than a few thousand parked records (the oldest go)
     if st.parked.len() > PARKED_MAX {
         let mut by_rev: Vec<(i64, String)> = st.parked.iter().map(|(k, v)| (long(v.get("rev")), k.clone())).collect();
@@ -787,11 +815,11 @@ fn sync(cloud: &dyn Cloud, host: &dyn Host, cfg: &RunConfig, st: &mut State, out
             ));
             continue;
         }
-        let Some(r) = by_key.get(&k) else { continue };
-        let mut payload = key_.encrypt(&r.json.to_string()).map_err(|e| Stop::Other(e.to_string()))?;
+        let Some(json) = together.get(&k).or_else(|| by_key.get(&k).map(|r| &r.json)) else { continue };
+        let mut payload = key_.encrypt(&json.to_string()).map_err(|e| Stop::Other(e.to_string()))?;
         if payload.len() > rules::MAX_RECORD && kind == "chat" {
             // a huge message: the other device gets it cut short (the whole of it stays here)
-            let mut cut = r.json.clone();
+            let mut cut = json.clone();
             if let Some(o) = cut.as_object_mut() {
                 let text = str_of(o.get("text"));
                 o.insert(

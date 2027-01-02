@@ -464,10 +464,23 @@ test('a reset keeps the deletions sync still had to send, also when the file is 
   held = false; files.mayWrite('sync-state.json'); assert.deepEqual(kept, [['sync-state.json', PLACE]]); assert.equal(fs.readFileSync(f, 'utf8'), '{}');
 });
 
-// What is missing after one of these was lost wasn't deleted: each kind the page syncs from a file of its own is in main.js's list (KEPT-R1).
+// What is missing after one of these was lost wasn't deleted: every file the page syncs records from is in main.js's list.
 // state.json isn't: a new one has a new device id, and sync starts over by that (freshStart).
 test('every file whose records sync starts sync over when it is lost', () => {
   const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   const list = /if \(\[([^\]]+)\]\.includes\(name\)\) pageFiles\.reset\('sync-state\.json'\)/.exec(main);
-  assert.ok(list); for (const f of ['botx.json', 'threads.json', 'chat.json', 'bot-mirror.json']) assert.ok(list[1].includes(`'${f}'`), f);
+  assert.ok(list); for (const f of ['botx.json', 'threads.json', 'chat.json', 'bots.json', 'bot-mirror.json']) assert.ok(list[1].includes(`'${f}'`), f);
+});
+
+// V127-T5: a file that is gone altogether, though sync has sent records of it, was lost too.
+test('a missing file is told about, and only what sync has sent of it makes sync start over', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-absent-')), gone = [];
+  const files = createPageFiles({ fs, dir: d, wait: async () => {}, ask: async () => 'again', absent: (n) => gone.push(n) });
+  assert.equal(await files.read('threads.json'), null); assert.deepEqual(gone, ['threads.json']);
+  fs.writeFileSync(path.join(d, 'threads.json'), '{"threads":[]}'); await files.read('threads.json'); assert.equal(gone.length, 1);
+  const { hasSent } = require('../settingsfile.js'), place = JSON.stringify({ cursor: 5, sent: { 'thread:th-1': 'x', 'memory:m1': 'y' } });
+  assert.ok(hasSent(place, ['thread'])); assert.ok(!hasSent(place, ['botview'])); for (const odd of ['', '{}', 'null', '{"sent":[]}']) assert.ok(!hasSent(odd, ['thread']), odd);
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8'), synced = /const SYNCED = (\{[^\n]+\});/.exec(main);
+  assert.ok(synced && /absent: \(name\) => \{[^\n]*hasSent\([^\n]*reset\('sync-state\.json'\)/.test(main)); for (const f of ['botx.json', 'threads.json', 'chat.json', 'bots.json', 'bot-mirror.json']) assert.ok(synced[1].includes(`'${f}'`), f);
+  fs.rmSync(d, { recursive: true, force: true });
 });

@@ -108,11 +108,15 @@ internal fun MainActivity.fillHome(p: MindPage) {
     val noBrain = !Conversation.online(this) && !ModelManager.ready && ModelManager.modelName(this) == null
     p.title.text = HomeList.greeting(Instant.ofEpochMilli(now).atZone(Engine.zone).hour) + (if (name.isEmpty()) "" else ", $name") + ".\n" + HomeList.countLine(items.size)
     val unread = Store.notice(this); val damage = if (unread == null) Store.damage(this) else null
-    if (!p.drawn.isNew(listOf(items, pc, noBrain, unread, damage))) return
+    // files that were damaged or can't be read now: what it says, and how to put it away (null: it goes by itself once the file reads)
+    val files = listOf(Triple("Your conversation with Atlas", Conversation.notice(this), { Conversation.dismissNotice(this) }.takeIf { !Conversation.isClosed() }),
+        Triple("Conversations with your bots", Threads.notice(), { Threads.dismissNotice() }.takeIf { !Threads.isClosed() }), Triple("Your bots' jobs", Bots.notice(), { Bots.dismissNotice() }.takeIf { !Bots.isClosed() }))
+    if (!p.drawn.isNew(listOf(items, pc, noBrain, unread, damage, files.map { it.second }))) return
     p.list.removeAllViews()
     fun add(v: View) = p.list.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
     if (unread != null) add(plainRow("Reminders and memories", unread, noteColor = WARM))
     if (damage != null) add(plainRow("Reminders and memories", "$damage Tap to put this message away.", noteColor = WARM) { Store.dismissDamage(this); fillHome(p) })
+    for ((title, note, away) in files) if (note != null) { if (away == null) add(plainRow(title, note, noteColor = WARM)) else add(plainRow(title, "$note Tap to put this message away.", noteColor = WARM) { away(); fillHome(p) }) }
     for (it in items) add(when (it.kind) {
         HomeList.Kind.APPROVAL -> plainRow(it.title, it.note).apply { addView(approvalKeys(it.id, it.token), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }) }
         HomeList.Kind.PC -> plainRow(it.title, it.note, noteColor = WARM) { pcPage(it.id) }

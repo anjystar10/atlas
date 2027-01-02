@@ -172,6 +172,8 @@ const SAVED_WORDS = { 'chat.json': null, 'bots.json': null, 'threads.json': null
 const settingsFiles = require('./settingsfile');
 const PAGE_FILE = { 'state.json': 'your tasks, memories and log', 'chat.json': 'your conversation', 'prefs.json': 'your settings', 'secrets.json': 'your saved keys', 'botx.json': 'your bots and what they may do without asking', 'bots.json': "your bots' jobs", 'threads.json': "your bots' threads" };
 const textOf = (name) => { try { return fs.readFileSync(file(name), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; throw e; } };
+/** What sync sends of each file (state.json isn't here: a new one has a new device id, and sync starts over by that). */
+const SYNCED = { 'botx.json': ['skill', 'routine', 'specialist', 'botpolicy'], 'threads.json': ['thread'], 'chat.json': ['chat'], 'bots.json': ['botview'], 'bot-mirror.json': ['botview'] };
 const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => console.log('[files] ' + l), wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   checks: { 'botx.json': settingsFiles.checkBots }, never: ['secrets.json'],
   before: (name, text) => { if (name !== 'sync-state.json') return; const old = textOf('sync-gone.json'), g = settingsFiles.keepDeletions(text, old); if (g) writeAtomic('sync-gone.json', g); },
@@ -186,9 +188,11 @@ const pageFiles = settingsFiles.createPageFiles({ fs, dir: DATA(), log: (l) => c
     if (b === 'Quit Atlas') { quitting = true; app.quit(); return 'quit'; }
     return b === 'Set It Aside and Start' ? 'aside' : 'again';
   },
+  // a file that is gone altogether, though sync has sent records of it: lost, not deleted (V127-T5)
+  absent: (name) => { const of = SYNCED[name]; try { if (of && settingsFiles.hasSent(textOf('sync-state.json'), of)) pageFiles.reset('sync-state.json'); } catch {} },
   lost: (name, copy) => {
     // what's missing here was lost, not deleted: sync starts afresh instead of telling the phone to delete its copies
-    if (['botx.json', 'threads.json', 'chat.json', 'bot-mirror.json'].includes(name)) pageFiles.reset('sync-state.json');
+    if (['botx.json', 'threads.json', 'chat.json', 'bots.json', 'bot-mirror.json'].includes(name)) pageFiles.reset('sync-state.json');
     if (PAGE_FILE[name]) dialog.showMessageBox({ type: 'warning', buttons: ['OK'], title: 'Atlas', message: `Atlas starts without ${PAGE_FILE[name]}.`,
       detail: `The file was damaged or couldn't be read. Atlas kept it (unopened\\${copy} in its data folder) and started a new one.${name === 'botx.json' ? ' Until you choose again in Me, Atlas asks before everything.' : ''}` }).catch(() => {});
   } });

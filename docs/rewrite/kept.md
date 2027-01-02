@@ -79,6 +79,20 @@ The engine in `atlas-sync` doesn't check marks itself: whoever gives it a place 
 **0.12.6 and 0.12.7:** the database fault can't happen there, as they have no database. The `threads.json` one can: one damaged or
 unreadable file on the phone is enough, and the conversations are then lost on both devices. An older file put back by hand does it too, on either device.
 
+## From 0.12.7 (`v127-threads2`), and the same in the Rust engine
+
+The phone's conversations, chat and bots' jobs follow one rule (`KeptFile` in `SettingsFile.kt`): read whole or not at all, kept when damaged, left alone when unread. What
+sync does with them is now the same in the Kotlin engine, in `atlas-sync/src/engine.rs` and in `sync.js`:
+
+- **Put together (V127-T1, T10).** A conversation with bots that was written in on both devices is joined by message, and the joined one goes up. It ends by itself: a
+  device only sends a joined copy when it had unsent words of its own.
+- **Nothing waits (V127-T4, T8).** Records whose file can't be read are put by, and what comes after them arrives. When the file reads again, what was in it counts by its own
+  time, not as an edit made now.
+- **A file that is gone (V127-T5)** though sync has sent records of it makes sync start over (`Sync.lostAltogether`; `SYNCED` in `main.js`).
+- **Pictures (V127-T7).** While a damaged copy of the chat is kept, no picture older than it is deleted; none at all when a saved chat can't be read.
+- **New Chat (V127-T9)** waits while the chat can't be read, and Your Devices counts only records that really need a newer Atlas.
+- With New Engine for bots on, a `bots.json` that can't be read keeps the Kotlin runtime for that start, so it isn't taken for empty.
+
 ## KEPT-R2 to KEPT-R5
 
 - **R2:** "told" is kept apart for damaged files and for database copies, and the message names every database copy he hasn't read about.
@@ -89,7 +103,6 @@ unreadable file on the phone is enough, and the conversations are then lost on b
 ## Not done / Next
 
 - The mark on the PC (`state.json`), for a file put back by hand.
-- `threads.json` on the phone should also be fixed in whatever 0.12.x release goes out before this branch.
 - Nobody has seen the message or the button on a real phone.
 - `keep_aside` in `atlas-agents/src/host.rs` (damaged bots' files) names its copy by the clock alone. Two different damaged files in the same
   millisecond would share a name. Nothing compares those times.

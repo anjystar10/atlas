@@ -1324,6 +1324,7 @@ class MainActivity : Activity() {
     /** New chat: what you've said so far is kept under Chats, and a fresh conversation starts. */
     private fun newChat() {
         if (Conversation.messages.isEmpty()) { showBanner("This is already a new chat.", MUTED); return }
+        if (Conversation.isClosed()) { showBanner("Atlas couldn't read your conversation just now. Try New Chat again in a moment.", MISS); return }
         haptic()
         val kept = Conversation.newChat(applicationContext)
         render()

@@ -82,6 +82,11 @@ object Sync {
     @Volatile internal var forgets = 0; private set
     /** Something that syncs was lost here (its file was damaged): what's missing wasn't deleted, so the other device is never told to delete it. */
     fun forgetProgress(ctx: Context) { synchronized(placeLock) { forgets++; resetPlace(ctx) }; loadedFor = null }
+    /** A file that sync sends [kinds] of isn't there at all. If sync's place says it has sent some, they were lost, not deleted: start over (V127-T5). */
+    internal fun lostAltogether(ctx: Context, kinds: List<String>) {
+        val sent = try { JSONObject(stateFile(ctx).readText()).optJSONObject("sent") } catch (_: Exception) { null } ?: return
+        if (sent.keys().asSequence().any { it.substringBefore(':') in kinds }) { Log.w(TAG, "a file that syncs is gone: starting over"); forgetProgress(ctx) }
+    }
     private val placeLock = Any()
     /** For a sync that begins now: to be given to [savePlace]. */
     internal fun begin() = forgets
@@ -287,12 +292,14 @@ object Sync {
             others = devicesOf(st.optJSONObject("devices"), Store.read(ctx) { it.deviceId })
             pendingCount = st.optJSONObject("dirty")?.length() ?: 0
             tooBigCount = st.optJSONObject("tooBig")?.length() ?: 0
-            parkedCount = st.optJSONObject("parked")?.length() ?: 0
+            parkedCount = newer(st.optJSONObject("parked"))
             if (lastAt == 0L) lastAt = st.optLong("lastAt")
             loadedFor = "x"
         } catch (_: Exception) {}
         return Status(linked(ctx), running, lastAt, pendingCount, problem, others, tooBigCount, parkedCount)
     }
+    /** Of the records put by, those only a newer Atlas knows. The others wait for a file here that can't be read just now (V127-T9). */
+    private fun newer(parked: JSONObject?): Int = parked?.keys()?.asSequence()?.count { !known(it.substringBefore(':')) } ?: 0
     private fun devicesOf(o: JSONObject?, me: String): List<Device> = o?.keys()?.asSequence()?.filter { it != me }?.mapNotNull { id ->
         o.optJSONObject(id)?.let { j -> Device(id, j.optString("platform"), j.optString("name"), j.optString("app"), j.optInt("proto", 2), j.optLong("said")) }
     }?.sortedByDescending { it.seenMs }?.toList() ?: emptyList()
@@ -419,7 +426,7 @@ object Sync {
                 .put("proto", SyncPlan.PROTOCOL).put("said", said)
             val (recs, skip) = records(ctx, presence)
             if (forgets != began) { syncSoon(ctx, 1000); return "Syncing again." }   // a file turned out damaged just now: start over
-            val byKey = recs.associateBy { "${it.kind}:${it.id}" }
+            val byKey = recs.associateByTo(LinkedHashMap<String, Rec>()) { "${it.kind}:${it.id}" }
             // its own time, by the cloud's clock when this phone made the edit (SY-R3); never later than now
             fun madeAt(j: JSONObject): Long { val t = ownTime(j); return if (t <= 0) t else minOf(now, if (j.optString("deviceId") == me) t + skew else t) }
             // the last sync stopped between bringing these in and noting it
@@ -437,6 +444,8 @@ object Sync {
             val tried = dirty.keys().asSequence().toList().filter { dirty.optJSONObject(it)?.optBoolean("up") == true }
             for (k in tried) { val kind = k.substringBefore(':'); if (k !in byKey && !sent.has(k) && kind !in skip && (kind in deletes || kind in SyncPlan.IMPLICIT_DELETES)) sent.put(k, "?") }
             SyncPlan.stamp(sent, dirty, byKey.mapValues { SyncPlan.Local(fp(it.value.json), madeAt(it.value.json)) }, goneAt, now, first, skip, deletes)
+            // a kind that couldn't be read until now, with records put by for it: what is here isn't an edit made now, and goes by its own time
+            for (k in parked.keys()) if (k in byKey && !sent.has(k)) dirty.optJSONObject(k)?.takeIf { !it.optBoolean("del") }?.put("at", maxOf(1L, madeAt(byKey.getValue(k).json)))
             for (k in tried) dirty.optJSONObject(k)?.takeIf { !it.optBoolean("del") }?.put("up", true)
             devices.put(me, presence)
             if (!first) saveState()           // an edit made offline keeps the time it was noticed, however long sending takes
@@ -444,7 +453,6 @@ object Sync {
 
             // 2. take in what the other device changed, unless this device's own unsent edit is newer
             var got = 0
-            var blocked = false
             val older by lazy { olderToo(ctx) }
             /**
              * Whether a record this phone sent itself has to be taken in like anyone's (R27-R7). One that isn't here, with no
@@ -462,10 +470,10 @@ object Sync {
             fun takeIn(rows: List<JSONObject>, replay: Boolean) {
                 val changes = mutableListOf<Triple<String, String, JSONObject?>>()
                 val revs = HashMap<String, Long>(); val rowOf = HashMap<String, JSONObject>()
-                val taking = JSONObject()
+                val taking = JSONObject(); val joined = HashSet<String>()
                 for (r in rows) {
                     val kind = r.getString("kind"); val k = "$kind:${r.getString("id")}"
-                    if (!known(kind) || kind == "device" || (!replay && SyncPlan.alreadyTaken(seen.optLong(k, -1), r.optLong("rev"))) || (r.optString("device") == me && !fresh && k in byKey)) continue
+                    if (!known(kind) || kind in skip || kind == "device" || (!replay && SyncPlan.alreadyTaken(seen.optLong(k, -1), r.optLong("rev"))) || (r.optString("device") == me && !fresh && k in byKey)) continue
                     if (r.optBoolean("deleted")) taking.put(k, JSONObject.NULL) else try { taking.put(k, fp(JSONObject(decrypt(code, r.getString("payload"))))) } catch (_: Exception) {}
                 }
                 if (taking.length() > 0) saveState(taking)
@@ -473,8 +481,9 @@ object Sync {
                     val kind = r.getString("kind"); val id = r.getString("id"); val k = "$kind:$id"; val rev = r.optLong("rev")
                     if (!replay && SyncPlan.alreadyTaken(seen.optLong(k, -1), rev)) continue
                     if (!known(kind) || kind in skip) {
-                        if (kind in skip) { blocked = true; break }        // can't merge this kind right now: stop here, take it next time
-                        // a kind this version doesn't know (made by a newer Atlas): kept, and taken in once Atlas knows it
+                        // a kind this version doesn't know (made by a newer Atlas), or one whose file can't be read just now: kept, and taken
+                        // in once it can be. What comes after it, a reminder or a trading stop, never waits for it (V127-T4)
+                        if (kind in skip && r.optString("device") == me && !fresh) { seen.put(k, rev); continue }   // our own, coming back: nothing new
                         val old = parked.optJSONObject(k)
                         if (old == null || old.optLong("rev") <= rev) parked.put(k, r)
                         seen.put(k, rev); continue
@@ -490,10 +499,12 @@ object Sync {
                     // deleted here on purpose, and the cloud hasn't heard yet
                     val wiped = goneAt[k]
                     if (!del && d0 == null && k !in byKey && wiped != null && SyncPlan.mineWins(wiped, me, r.optLong("updated_ms"), from)) { dirty.put(k, JSONObject().put("at", wiped).put("del", true)); continue }
-                    if (from == me && !takesBack(k, del, r, replay)) { if (d0 == null) { if (del) sent.remove(k) else sent.put(k, fp(plain!!)) }; continue }   // our own, coming back
+                    // a conversation written in on both devices: neither replaces the other, they are put together, and that goes up (V127-T1, T10)
+                    val joins = kind == "thread" && !del && d0 != null && !d0.optBoolean("del")
+                    if (!joins && from == me && !takesBack(k, del, r, replay)) { if (d0 == null) { if (del) sent.remove(k) else sent.put(k, fp(plain!!)) }; continue }   // our own, coming back
                     val d = dirty.optJSONObject(k)
-                    if (d != null && SyncPlan.mineWins(d.optLong("at"), me, r.optLong("updated_ms"), from)) continue   // ours is newer: it goes up below
-                    dirty.remove(k)
+                    if (!joins && d != null && SyncPlan.mineWins(d.optLong("at"), me, r.optLong("updated_ms"), from)) continue   // ours is newer: it goes up below
+                    dirty.remove(k); if (joins) joined.add(k)
                     if (del) sent.remove(k) else sent.put(k, fp(plain!!))
                     changes.add(Triple(kind, id, plain)); revs[k] = rev; rowOf[k] = r
                 }
@@ -512,6 +523,7 @@ object Sync {
                     changes.forEach { (kind, id, rec) -> val k = "$kind:$id"; if (rec != null && k !in failed && k !in kept) mine[k]?.let {
                         // the other device has no name set and this one has: that's news for it, not a way of writing the record (it goes up)
                         if (kind == "profile" && it.json.has("name") && !rec.has("name")) return@let
+                        if (k in joined && fp(it.json) != fp(rec)) { byKey[k] = it; sent.remove(k); dirty.put(k, JSONObject().put("at", now).put("fp", fp(it.json))); return@let }
                         sent.put(k, fp(it.json))
                     } }
                 }
@@ -523,23 +535,20 @@ object Sync {
                 takeIn(rows, replay = true)
             }
             var pos = cursor; var top = cursor
-            while (!blocked) {
+            while (true) {
                 val page = JSONArray(post("sync_pull", JSONObject().put("p_owner", ownerId).put("p_since", pos).put("p_limit", 500)))
                 if (page.length() == 0) break
                 val rows = (0 until page.length()).map { page.getJSONObject(it) }
                 takeIn(rows, replay = false)
-                if (blocked) break
                 pos = rows.maxOf { it.getLong("rev") }; top = maxOf(top, pos)
                 saveState()
                 if (page.length() < 500) break
             }
             // where to pull from next time: a little behind the newest position, in case two sends were numbered out of order
-            if (!blocked) {
-                val wall = System.currentTimeMillis()
-                val (c, rest) = SyncPlan.advance(cursor, recent + (wall to top), wall)
-                cursor = c; recent = rest; fresh = false
-                for (k in seen.keys().asSequence().toList()) if (seen.optLong(k) <= cursor) seen.remove(k)
-            }
+            val wall = System.currentTimeMillis()
+            val (c, rest) = SyncPlan.advance(cursor, recent + (wall to top), wall)
+            cursor = c; recent = rest; fresh = false
+            for (k in seen.keys().asSequence().toList()) if (seen.optLong(k) <= cursor) seen.remove(k)
             // never keep more than a few thousand parked records (the oldest go)
             if (parked.length() > 3000) parked.keys().asSequence().toList().sortedBy { parked.optJSONObject(it)?.optLong("rev") ?: 0 }.take(parked.length() - 3000).forEach { parked.remove(it) }
 
@@ -586,7 +595,7 @@ object Sync {
             saveState()
             dropGone(ctx, gone.keys.filter { !dirty.has(it) && it.substringBefore(':') !in skip })
             pendingOut = dirty.length() > 0; pendingCount = dirty.length()
-            others = devicesOf(devices, me); tooBigCount = tooBig.length(); parkedCount = parked.length(); loadedFor = "x"
+            others = devicesOf(devices, me); tooBigCount = tooBig.length(); parkedCount = newer(parked); loadedFor = "x"
             failures = 0; problem = null
             if (again) syncSoon(ctx, 1500)
             if (put > 0) try { Link.pingSync() } catch (_: Exception) {}   // the other device fetches them now (when the live link is up)
@@ -628,7 +637,7 @@ object Sync {
         lastAt = o.lastAt
         pendingOut = o.pending > 0u; pendingCount = o.pending.toInt()
         others = devicesOf(try { JSONObject(o.devicesJson) } catch (_: Exception) { null }, Store.read(ctx) { it.deviceId })
-        tooBigCount = o.tooBig.toInt(); parkedCount = o.parked.toInt(); loadedFor = "x"
+        tooBigCount = o.tooBig.toInt(); parkedCount = if (o.parked == 0u) 0 else try { newer(JSONObject(stateFile(ctx).readText()).optJSONObject("parked")) } catch (_: Exception) { 0 }; loadedFor = "x"
         failures = 0; problem = null
         if (o.again) syncSoon(ctx, 1500)
         if (o.put > 0u) try { Link.pingSync() } catch (_: Exception) {}
@@ -697,7 +706,8 @@ object Sync {
         val chat = changes.filter { it.first == "chat" }
         if (chat.isNotEmpty()) {
             val done = java.util.concurrent.CountDownLatch(1)
-            main.post { try { Conversation.mergeFromSync(ctx, chat.map { it.second to it.third }) } catch (e: Exception) { Log.w(TAG, "chat merge", e) } finally { done.countDown() } }
+            val merge = Runnable { try { Conversation.mergeFromSync(ctx, chat.map { it.second to it.third }) } catch (e: Exception) { Log.w(TAG, "chat merge", e); synchronized(failed) { chat.forEach { failed.add("chat:${it.second}") } } } finally { done.countDown() } }
+            if (Looper.myLooper() == Looper.getMainLooper()) merge.run() else main.post(merge)
             // not taken in (the app is stuck): stop here, so these records are pulled again next time rather than lost
             if (!done.await(20, java.util.concurrent.TimeUnit.SECONDS)) throw IllegalStateException("the chat was busy")
         }

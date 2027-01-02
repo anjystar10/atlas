@@ -51,12 +51,12 @@ open class KeptSyncTest {
     private fun restart() {
         RustStore.closeForTests(); RustParts.restartForTests(); RustParts.init(ctx)
         set(Store::class.java, "cached", null); set(Store::class.java, "closed", false); set(BotExtras::class.java, "loaded", false)
-        for (n in listOf("threads", "links", "seen")) clear(n); set(Threads::class.java, "loaded", false); Sync.kinds.remove("thread")
+        for (n in listOf("threads", "links", "seen")) clear(n); set(Threads::class.java, "loaded", false); set(Threads::class.java, "closed", false); set(Threads::class.java, "aside", null); Sync.kinds.remove("thread")
     }
     private fun on(d: Device) { now = d; restart() }
 
     @Before fun up() {
-        RustCore.forceKotlin = false; RustStore.forceKotlin = false; RustParts.forTests = true
+        KeptFile.retryMs = 0; RustCore.forceKotlin = false; RustStore.forceKotlin = false; RustParts.forTests = true
         assertTrue("the Rust core must load for this test: ${RustCore.failure}", RustCore.enabled)
         cloud = PretendCloud(); PretendCloud.now = cloud
         val box = object : SecretStore.Box { override fun seal(plain: ByteArray) = plain; override fun open(sealed: ByteArray) = sealed }
@@ -66,7 +66,7 @@ open class KeptSyncTest {
     }
     @After fun down() {
         for (d in listOf(phone, pc)) d.openDb()
-        restart(); RustParts.restartForTests(); RustParts.forTests = false; RustStore.forceKotlin = false; RustStore.fallbacks.set(0)
+        restart(); KeptFile.retryMs = 2_000; RustParts.restartForTests(); RustParts.forTests = false; RustStore.forceKotlin = false; RustStore.fallbacks.set(0)
         PretendCloud.close(); PretendCloud.now = null; RustSync.testBase = null; set(Secrets::class.java, "store", null)
         for (d in listOf(phone, pc)) d.dir.deleteRecursively()
     }

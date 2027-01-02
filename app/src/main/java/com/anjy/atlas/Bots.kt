@@ -70,9 +70,9 @@ object Bots {
     /** A snapshot of the jobs, read on the main thread where they change (null: not ready, or busy). */
     fun jobsForSync(): List<BotJob>? {
         if (!loaded) return null
-        if (Looper.myLooper() == Looper.getMainLooper()) return visible()
+        if (Looper.myLooper() == Looper.getMainLooper()) return if (recovered()) visible() else null
         val latch = java.util.concurrent.CountDownLatch(1); var out: List<BotJob>? = null
-        main.post { try { out = visible().toList() } finally { latch.countDown() } }
+        main.post { try { if (recovered()) out = visible().toList() } finally { latch.countDown() } }
         return if (latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) out else null
     }
     /** The other device's jobs changed: the screens showing jobs refresh. */
@@ -90,27 +90,25 @@ object Bots {
 
     private fun file() = AtomicFile(File(app.filesDir, "bots.json"))
 
-    /** Loads the journal once and picks up where things were left. Main thread. */
-    fun init(ctx: Context) {
-        if (loaded) return
-        app = ctx.applicationContext
-        loaded = true
-        BotExtras.init(app)
-        // >>> rust: with the switch on, the Rust runtime owns the journal for this whole run (RustBots.kt)
-        if (RustBots.start(app)) {
-            refreshFromRust()
-            scope.launch { try { RustBots.runtime?.init() } catch (e: Exception) { RustBots.fellBack("init", e) } }
-            return
-        }
-        // <<< rust
-        try {
-            val f = file()
-            if (f.baseFile.exists()) jobs.addAll(BotJob.parseList(KeyEcho.cleanSaved(app, String(f.readFully(), Charsets.UTF_8))))
-        } catch (e: Exception) { Log.w(TAG, "journal unreadable", e) }
+    /** bots.json can't be read now: it isn't written over, and these jobs aren't said to be gone. */
+    @Volatile private var held = false
+    private var noRoom = false
+    private val retry = KeptFile.Retry()
+    private const val ASIDE = "bots_aside"; private const val WHAT = "your bots' jobs"
+
+    /** Reads bots.json ([KeptFile]) and picks up where things were left. */
+    private fun take() { take(read()) }
+    private fun read(): KeptFile.Read<MutableList<BotJob>> = KeptFile.read(app, "bots.json", listOf("botview")) { BotJob.parseList(KeyEcho.cleanSaved(app, it)) }
+    private fun take(r: KeptFile.Read<MutableList<BotJob>>) {
+        held = r.closed; noRoom = r.noRoom
+        if (r.problem != null) Log.w(TAG, "bots.json: ${r.problem}; kept")
+        r.aside?.let { Store.putString(app, ASIDE, it) }
+        val came = r.value.orEmpty().filter { j -> job(j.id) == null }
+        jobs.addAll(came)
         // a request saved by an older Atlas shows what its sentence leaves out too, so it can still be allowed (R16-R11)
-        jobs.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
+        came.forEach { j -> j.approval?.takeIf { it.decision == null && it.detail.isEmpty() }?.let { it.detail = detailFor(it) } }
         val now = System.currentTimeMillis()
-        jobs.forEach { j ->
+        came.forEach { j ->
             val to = BotRules.recover(j.state, j.pending != null)
             if (to != j.state) {
                 // straight from running: not a normal move, so set it directly and note it
@@ -118,6 +116,40 @@ object Bots {
                 if (to == BotRules.NEEDS_REVIEW) { j.current = null; notifyAlert(j, "Needs a check", "Atlas was closed while the bot was doing: ${j.pending}. It may or may not have happened.") }
             }
         }
+    }
+    /** Tries the file again when it couldn't be read before; jobs sent meanwhile stay beside the saved ones. Main thread. True: it's here. */
+    private fun recovered(): Boolean {
+        if (!held) return true
+        if (!retry.due()) return false
+        take()
+        if (!held) { persist(); main.post { pump() } }   // (the screens are told there)
+        return !held
+    }
+    /** What he is told about the file itself, or null. Main thread. */
+    fun notice(): String? = if (!loaded) null else if (!recovered()) KeptFile.closedWords(WHAT, noRoom)
+        else Store.getString(app, ASIDE)?.ifEmpty { null }?.let { "The file of $WHAT was damaged. It's kept aside ($it), and Atlas started a new one. Jobs that were working or waiting for you have stopped, and what they were doing may or may not have happened: send them again if you still want them." }
+    fun isClosed() = held
+    fun dismissNotice() = Store.putString(app, ASIDE, "")
+
+    /** The jobs, from the file. */
+    internal fun open(ctx: Context) { app = ctx.applicationContext; loaded = true; take() }
+
+    /** Loads the journal once and picks up where things were left. Main thread. */
+    fun init(ctx: Context) {
+        if (loaded) { recovered(); return }
+        app = ctx.applicationContext
+        loaded = true
+        BotExtras.init(app)
+        val r = read()
+        // >>> rust: with the switch on, the Rust runtime owns the journal for this whole run (RustBots.kt); not one that can't be read now
+        if (!r.closed && RustBots.start(app)) {
+            r.aside?.let { Store.putString(app, ASIDE, it) }   // (kept, and sync starts over, as below)
+            refreshFromRust()
+            scope.launch { try { RustBots.runtime?.init() } catch (e: Exception) { RustBots.fellBack("init", e) } }
+            return
+        }
+        // <<< rust
+        take(r)
         persist()
         pump()
     }
@@ -149,7 +181,7 @@ object Bots {
     private var savedSeq = 0L
     private fun write(seq: Long, bytes: ByteArray) {
         synchronized(this) {
-            if (seq <= savedSeq) return
+            if (seq <= savedSeq || held) return
             val f = file(); val out = f.startWrite()
             try { out.write(bytes); f.finishWrite(out); savedSeq = seq } catch (e: Exception) { f.failWrite(out); Log.w(TAG, "save failed", e) }
         }

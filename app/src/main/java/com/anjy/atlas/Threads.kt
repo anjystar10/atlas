@@ -43,36 +43,42 @@ object Threads {
 
     private fun now() = System.currentTimeMillis()
     private fun file() = AtomicFile(File(app.filesDir, "threads.json"))
-    /** The same file, read by the rule every other one follows (R13): a file that couldn't be read is never written over. */
-    private fun settings() = SettingsFile(FilesDisk(app.filesDir), "threads.json", { require(it.opt("threads") is org.json.JSONArray) { "threads" } })
     /** threads.json can't be read now: nothing is written, and nothing of it syncs, until it can be. */
     @Volatile private var closed = false
+    @Volatile private var noRoom = false
+    private val retry = KeptFile.Retry()
+    /** The copy of a damaged file, until he has read about it. */
+    @Volatile private var aside: String? = null
 
     /**
-     * Reads threads.json into memory. In [lock]. Until 2027 a file that couldn't be read, or was damaged, was "no conversations": it was
-     * written over at once, and the next sync deleted every conversation on the PC too. Now it's kept as it is and tried again, or, when
-     * damaged, kept aside, and sync starts over, which brings back what the PC has.
+     * Reads threads.json into memory, by the rule of the other files ([KeptFile]). In [lock]. Until 0.12.7 a file that was damaged or
+     * couldn't be read was "no conversations": it was written over at once, and the next sync deleted them on the PC too.
      */
     private fun take() {
-        val f = settings(); val r = f.read()
-        closed = r.problem == SettingsFile.Problem.UNREAD
-        if (r.problem == SettingsFile.Problem.DAMAGED) try { f.keepAside(); Sync.forgetProgress(app) } catch (e: Exception) { closed = true }
-        if (r.problem != null) Log.w(TAG, "threads.json: ${r.problem} (${r.why}); kept")
-        val d = r.value?.let { JSONObject(KeyEcho.cleanSaved(app, it.toString())) } ?: return
+        val r = KeptFile.read(app, "threads.json", listOf("thread")) { text -> JSONObject(KeyEcho.cleanSaved(app, text)).also { require(it.opt("threads") is org.json.JSONArray) { "threads" } } }
+        closed = r.closed; noRoom = r.noRoom; r.aside?.let { aside = it }
+        if (r.problem != null) Log.w(TAG, "threads.json: ${r.problem}; kept")
+        val d = r.value ?: return
         d.optJSONArray("threads")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
             val t = ThreadRules.cleanThread(o); join(t)
             o.optJSONObject("links")?.let { l -> val m = links.getOrPut(t.id) { HashMap() }; l.keys().forEach { k -> l.optJSONObject(k)?.let { x ->
                 if (k !in m) m[k] = Link(x.optString("bot"), x.optString("q").ifEmpty { null }, x.optString("a").ifEmpty { null }, x.optBoolean("done")) } } }
         } }
-        d.optJSONObject("local")?.let { l -> since = l.optLong("since"); l.optJSONObject("seen")?.let { s -> s.keys().forEach { k -> seen[k] = maxOf(seen[k] ?: 0L, s.optLong(k)) } } }
+        d.optJSONObject("local")?.let { l -> since = l.optLong("since"); aside = l.optString("aside").ifEmpty { null }; l.optJSONObject("seen")?.let { s -> s.keys().forEach { k -> seen[k] = maxOf(seen[k] ?: 0L, s.optLong(k)) } } }
     }
     /** Tries the file again when it couldn't be read before; what was said meanwhile is put together with it. True: it's here. */
     private fun recovered(): Boolean {
         if (!closed) return true
+        if (!retry.due()) return false
         synchronized(lock) { if (closed) take() }
         if (!closed) { persist(); emit() }
         return !closed
     }
+    private const val WHAT = "your conversations with your bots"
+    /** What he is told about the file itself, or null. */
+    fun notice(): String? = if (!recovered()) KeptFile.closedWords(WHAT, noRoom) else aside?.let { KeptFile.asideWords(app, WHAT, it, "Syncing brings back the conversations your PC has.") }
+    fun isClosed() = closed
+    fun dismissNotice() { aside = null; persist() }
 
     /** Loads once (main thread) and starts following the bots. */
     fun init(ctx: Context) {
@@ -81,7 +87,7 @@ object Threads {
         open(ctx)
         Bots.listen { watch() }
         BotExtras.listen { emit() }
-        persist(); watch()
+        watch()
     }
 
     /** The conversations, from the file, and syncing from here on. */
@@ -90,11 +96,12 @@ object Threads {
         synchronized(lock) { take(); if (since == 0L) since = now() }   // missions from before this version stay on their own pages
         loaded = true
         Sync.register("thread", Sync.Kind(list = { _ -> syncList() }, apply = { _, id, rec -> syncApply(id, rec) }, saved = { saved() }))
+        if (!closed) persist()
     }
 
     private fun persist() {
         if (!::app.isInitialized) return
-        if (closed) { recovered(); return }   // (it saves by itself once the file is here)
+        if (closed) { recovered(); return }   // it couldn't be read: never written over (and saved by [recovered] once it's here)
         val (taken, text) = synchronized(lock) {
             val arr = org.json.JSONArray()
             for (t in threads) {
@@ -103,7 +110,7 @@ object Threads {
                 arr.put(o.put("links", l))
             }
             val s = JSONObject(); seen.forEach { (k, v) -> s.put(k, v) }
-            then.take() to JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s)).toString()
+            then.take() to JSONObject().put("v", 2).put("threads", arr).put("local", JSONObject().put("since", since).put("seen", s).put("aside", aside)).toString()
         }
         val done = synchronized(this) {
             try {
@@ -184,10 +191,11 @@ object Threads {
 
     private fun add(t: ThreadRules.Thread, from: String, text: String, kind: String? = null, mission: String? = null, mentions: List<String> = emptyList()): ThreadRules.Msg {
         // never at the same moment as the one before (two in one millisecond keep their order after a merge), as on the PC
-        val at = synchronized(lock) { maxOf(now(), (t.messages.lastOrNull()?.at ?: 0L) + 1) }
+        val here = get(t.id) ?: t   // (the file may have been read, or a sync taken in, since [t] was asked for: then another one stands in its place)
+        val at = synchronized(lock) { maxOf(now(), (here.messages.lastOrNull()?.at ?: 0L) + 1, (t.messages.lastOrNull()?.at ?: 0L) + 1) }
         val m = ThreadRules.Msg("m-" + UUID.randomUUID().toString().take(12), at, from, text.take(ThreadRules.MAX_TEXT), mentions, mission, kind)
-        synchronized(lock) { t.messages.add(m); while (t.messages.size > ThreadRules.MAX_MESSAGES) t.messages.removeAt(0) }
-        touch(t); return m
+        synchronized(lock) { for (x in if (here === t) listOf(t) else listOf(here, t)) { x.messages.add(m); while (x.messages.size > ThreadRules.MAX_MESSAGES) x.messages.removeAt(0) } }
+        touch(here); return m
     }
     private fun link(t: ThreadRules.Thread, missionId: String, botId: String) { synchronized(lock) { links.getOrPut(t.id) { HashMap() }.putIfAbsent(missionId, Link(botId)) } }
     private fun linkedAnywhere(missionId: String) = synchronized(lock) { links.values.any { it.containsKey(missionId) } }

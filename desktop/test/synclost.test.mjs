@@ -113,3 +113,28 @@ test('a damaged botx.json: skills, bots and routines made here come back, with w
   const f = extras.data.specialists.find((x) => x.id === fin.id); assert.ok(!f.remade); assert.equal(f.access.web, 'write'); assert.deepEqual([...cloud.deletedEver], []);
   extras.removeSkill(extras.data.skills[0].id); await run(2); assert.equal([...cloud.deletedEver].length, 1, 'one he removes himself goes');
 });
+
+// V127-T1: opened before the first sync after a loss was over, a bot's conversation is made anew and newer than the whole one.
+test('a conversation made anew here is put together with the whole one, and that goes up', async () => {
+  await begin(); const full = { id: 'dm-sp-t1', kind: 'direct', title: 'A', participants: ['user', 'sp-t1'], updatedAt: 5, messages: [{ id: 'm1', at: 5, from: 'user', text: 'hello', mentions: [] }] };
+  await phone('thread', full.id, full); await wait(); lose();
+  const t = threads.direct('sp-t1', 'A'); t.messages.push({ id: 'm2', at: Date.now(), from: 'user', text: 'new', mentions: [] }); t.updatedAt = Date.now(); await run(3);
+  assert.deepEqual(threads.get(full.id).messages.map((m) => m.text), ['hello', 'new']);
+  assert.deepEqual((await inCloud('thread:' + full.id)).messages.map((m) => m.text), ['hello', 'new']);
+});
+
+// V127-T10: outside the catching up too.
+test('what is said on both devices at once ends up on both', async () => {
+  await begin(); const at = Date.now(), t = threads.direct('sp-t10', 'A'); t.messages.push({ id: 'a', at, from: 'user', text: 'first', mentions: [] }); t.updatedAt = at; await run(2);
+  const theirs = { ...(await inCloud('thread:' + t.id)), updatedAt: at + 1 }; theirs.messages = [...theirs.messages, { id: 'b', at: at + 1, from: 'user', text: 'on the phone', mentions: [] }];
+  await phone('thread', t.id, theirs); await wait(); const mine = threads.get(t.id); mine.messages.push({ id: 'c', at: Date.now(), from: 'user', text: 'on the PC', mentions: [] }); mine.updatedAt = Date.now(); await run(3);
+  const all = ['first', 'on the phone', 'on the PC']; assert.deepEqual(threads.get(t.id).messages.map((m) => m.text), all); assert.deepEqual((await inCloud('thread:' + t.id)).messages.map((m) => m.text), all);
+});
+
+// V127-T4, T8: a kind this PC waits for is put by, and what comes after it arrives.
+test('a kind that cannot be read just now holds up nothing', async () => {
+  await begin(); let shut = true; const got = []; sync.registerKind('waits', { list: () => (shut ? null : {}), apply: (id) => { got.push(id); }, absentMeansDeleted: false });
+  await phone('waits', 'w1', { id: 'w1' }); await phone('memory', 'after', { id: 'after', text: 'after it', at: 5 }); await run(2);
+  assert.ok(mem('after')); assert.deepEqual(got, []); assert.equal(sync.status.waiting, 0, 'a newer Atlas would not help');
+  shut = false; await run(2); assert.deepEqual(got, ['w1']);
+});

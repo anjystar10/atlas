@@ -28,6 +28,8 @@ struct Device {
     dir: PathBuf,
     /// keys whose apply should fail once ("the screen was busy")
     fail_once: RefCell<Vec<String>>,
+    /// kinds whose file can't be read now
+    unread: RefCell<Vec<String>>,
 }
 
 impl Device {
@@ -42,6 +44,7 @@ impl Device {
             registered: registered.iter().map(|s| (*s).to_owned()).collect(),
             dir,
             fail_once: RefCell::default(),
+            unread: RefCell::default(),
         }
     }
 
@@ -106,13 +109,15 @@ impl Host for Device {
     }
 
     fn records(&self) -> Result<Snapshot, String> {
-        let records = self
+        let records: Vec<Record> = self
             .recs
             .borrow()
             .iter()
             .map(|((kind, id), json)| Record { kind: kind.clone(), id: id.clone(), json: json.clone() })
             .collect();
-        Ok(Snapshot { records, skip: vec![] })
+        let skip = self.unread.borrow().clone();
+        let records = records.into_iter().filter(|r| !skip.contains(&r.kind)).collect();
+        Ok(Snapshot { records, skip })
     }
 
     fn apply(&self, changes: Vec<Change>) -> Result<Applied, String> {
@@ -126,6 +131,19 @@ impl Host for Device {
                 continue;
             }
             match c.json {
+                // as both apps do it: a conversation is put together by its messages
+                Some(mut v) if c.kind == "thread" => {
+                    let here = self.recs.borrow().get(&(c.kind.clone(), c.id.clone())).cloned();
+                    let mut all = v["messages"].as_array().cloned().unwrap_or_default();
+                    for m in here.iter().flat_map(|h| h["messages"].as_array().into_iter().flatten()) {
+                        if all.iter().all(|x| x["id"] != m["id"]) {
+                            all.push(m.clone());
+                        }
+                    }
+                    all.sort_by_key(|m| m["at"].as_i64());
+                    v["messages"] = json!(all);
+                    self.put(&c.kind, &c.id, v);
+                }
                 Some(v) => self.put(&c.kind, &c.id, v),
                 None => self.del(&c.kind, &c.id),
             }
@@ -437,4 +455,82 @@ fn another_client_carries_on_after_no_connection_and_nothing_goes_twice() {
     // no answer after sending isn't "couldn't connect": nobody else may try
     phone.put("memory", "m2", json!({"id": "m2", "text": "x", "createdAt": now()}));
     assert!(!phone.sync(&LosesConnectionAtPush(&cloud, CloudError::Unreachable)).could_not_connect);
+}
+
+fn thread(messages: &[(&str, i64)]) -> Value {
+    let all: Vec<Value> =
+        messages.iter().map(|(id, at)| json!({"id": id, "at": at, "from": "user", "text": id})).collect();
+    json!({"id": "dm-a", "kind": "direct", "title": "A", "updatedAt": messages.last().unwrap().1, "messages": all})
+}
+
+fn said(d: &Device) -> Vec<String> {
+    let t = d.recs.borrow()[&("thread".to_owned(), "dm-a".to_owned())].clone();
+    t["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_owned()).collect()
+}
+
+/// V127-T1: after damage a conversation made anew, and newer, never replaces the whole one, whoever had sent that.
+/// V127-T10: nor do two devices that write in it at the same time lose each other's words, on either side.
+#[test]
+fn a_conversation_written_in_on_both_sides_is_put_together() {
+    for by_phone in [true, false] {
+        let cloud = Pretend::new();
+        let (phone, pc) = (Device::new("phone", &["thread"]), Device::new("pc", &["thread"]));
+        let (first, second) = if by_phone { (&phone, &pc) } else { (&pc, &phone) };
+        first.put("thread", "dm-a", thread(&[("m1", 5), ("m2", 6)]));
+        for d in [first, second] {
+            assert!(d.sync(&cloud).problem.is_none());
+        }
+        assert_eq!(said(second), ["m1", "m2"]);
+        // the phone lost its file, and he opened the conversation before the next sync
+        tick();
+        std::fs::remove_file(phone.dir.join("sync-state.json")).unwrap();
+        phone.put("thread", "dm-a", thread(&[("m3", now())]));
+        for d in [&phone, &pc, &phone] {
+            assert!(d.sync(&cloud).problem.is_none());
+        }
+        assert_eq!(said(&phone), ["m1", "m2", "m3"], "sent by the phone: {by_phone}");
+        assert_eq!(said(&pc), ["m1", "m2", "m3"], "sent by the phone: {by_phone}");
+        // and both write before they sync again
+        tick();
+        let (a, b) = (now(), now() + 1);
+        phone.put("thread", "dm-a", thread(&[("m1", 5), ("m2", 6), ("m3", 7), ("phone", a)]));
+        pc.put("thread", "dm-a", thread(&[("m1", 5), ("m2", 6), ("m3", 7), ("pc", b)]));
+        tick();
+        for d in [&pc, &phone, &pc] {
+            assert!(d.sync(&cloud).problem.is_none());
+        }
+        for d in [&phone, &pc] {
+            assert_eq!(said(d), ["m1", "m2", "m3", "phone", "pc"], "{}", d.name);
+            let o = d.sync(&cloud);
+            assert_eq!((o.put, o.again), (0, false), "and it ends: {o:?}");
+        }
+    }
+}
+
+/// V127-T4: while one file can't be read, what comes after its records still arrives; its records do once it can be, and what
+/// was here all the time doesn't win over them as if it had been written now.
+#[test]
+fn a_kind_that_cant_be_read_holds_up_nothing() {
+    let cloud = Pretend::new();
+    let kinds = ["specialist", "tradestop"];
+    let (phone, pc) = (Device::new("phone", &kinds), Device::new("pc", &kinds));
+    phone.put("specialist", "s1", json!({"id": "s1", "name": "old", "updatedAt": now() - 5000}));
+    *phone.unread.borrow_mut() = vec!["specialist".into()];
+    pc.put("specialist", "s1", json!({"id": "s1", "name": "new", "updatedAt": now()}));
+    assert!(pc.sync(&cloud).problem.is_none());
+    tick();
+    pc.put("tradestop", "pc", json!({"id": "pc", "on": true, "updatedAt": now()}));
+    pc.put("memory", "m1", json!({"id": "m1", "text": "after it", "createdAt": now()}));
+    assert!(pc.sync(&cloud).problem.is_none());
+    let o = phone.sync(&cloud);
+    assert_eq!((o.got, o.parked), (2, 1), "{o:?}");
+    assert!(phone.recs.borrow().contains_key(&("tradestop".into(), "pc".into())));
+    tick();
+    phone.unread.borrow_mut().clear();
+    let o = phone.sync(&cloud);
+    assert_eq!((o.got, o.parked), (1, 0), "{o:?}");
+    assert!(pc.sync(&cloud).problem.is_none());
+    for d in [&phone, &pc] {
+        assert_eq!(d.recs.borrow()[&("specialist".to_owned(), "s1".to_owned())]["name"], "new", "{}", d.name);
+    }
 }
