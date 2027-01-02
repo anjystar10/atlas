@@ -48,7 +48,8 @@ CODES = {name: code for code, name in LANGUAGES.items() if code != "tl"}
 
 state = {"ready": False, "error": None, "model": None, "device": None, "scoring": None, "scoring_error": None}
 lock = threading.Lock()                    # one recording at a time: the card has one model in memory
-room = threading.BoundedSemaphore(2)       # the one being written down, and one waiting
+ROOM = 2
+room = threading.BoundedSemaphore(ROOM)    # the one being written down, and one waiting
 
 # The exact models this was tested with: a name alone could one day bring a different one.
 REVISIONS = {"Qwen/Qwen3-ASR-1.7B": "7278e1e70fe206f11671096ffdd38061171dd6e5",
@@ -201,6 +202,11 @@ def looped(raw, text):
     return repeats(body) > 2.4 or len(norm(body)) > len(norm(text)) + 2
 
 
+def over(deadline):
+    """Is the time up? A deadline is a moment, or a question to ask (an early listen also ends when a real one comes)."""
+    return deadline is not None and (deadline() if callable(deadline) else time.monotonic() > deadline)
+
+
 def scored(m, wav, context, name, deadline=None):
     """One recording written down: (text, language names, confidence, weakest, doubt). Same steps as the package's
     transcribe (qwen_asr 0.0.6, _infer_asr_transformers), plus what it throws away: the score of each word piece, and
@@ -219,7 +225,7 @@ def scored(m, wav, context, name, deadline=None):
 
     class Late(StoppingCriteria):
         def __call__(self, ids, scores, **kw):
-            stop = deadline is not None and time.monotonic() > deadline
+            stop = over(deadline)
             if stop:
                 late.append(1)
             return torch.full((ids.shape[0],), stop, dtype=torch.bool, device=ids.device)
@@ -296,8 +302,10 @@ def hear(req):
     if rate != RATE:
         import librosa
         pcm = librosa.resample(pcm, orig_sr=rate, target_sr=RATE).astype(np.float32)
-    # one is written down and one may wait; after that the caller is better off asking the cloud at once
     deadline = time.monotonic() + wait
+    if req.get("early") is True:
+        return early(pcm, hint, name, seconds, deadline)
+    # one is written down and one may wait; after that the caller is told to come back
     if not room.acquire(blocking=False):
         return 503, {"error": "busy"}
     try:
@@ -317,12 +325,36 @@ def hear(req):
             lock.release()
     finally:
         room.release()
+    return 200, finished(text, names, seconds, conf, t, hint, low, doubt, name)
+
+
+def early(pcm, hint, name, seconds, deadline):
+    """Words so far, asked for while he may still be talking (has he finished his question?). It only ever uses a card that has nothing to do:
+    it takes no place a real recording could need, doesn't wait, and stops at the next word when a real one comes (FAST-R3)."""
+    if state["scoring"] is False or room._value < ROOM or not lock.acquire(blocking=False):   # (without scores it couldn't be stopped halfway)
+        return 503, {"error": "busy"}
+    try:
+        t = time.time()
+        text, names, conf, low, doubt = transcribe(pcm, hint, name, lambda: time.monotonic() > deadline or room._value < ROOM)
+    except TookTooLong:
+        return 504, {"error": "it gave way"}
+    except Exception as e:
+        if not out_of_memory(e):
+            raise
+        free_memory()
+        return 507, {"error": "the graphics card ran out of memory"}
+    finally:
+        lock.release()
+    return 200, finished(text, names, seconds, conf, t, hint, low, doubt, name)
+
+
+def finished(text, names, seconds, conf, t, hint, low, doubt, name):
     got = answer(text, names, seconds, conf, (time.time() - t) * 1000, hint, low)
     # left to work out the language, it writes Yoruba, Hausa and Igbo down as some language it knows: anything but
     # English is then doubtful, and the caller has a cloud model listen too
     guessed = name is None and got["language"] != "en"
     got["unsure"] = bool(got["text"]) and (got["unsure"] or bool(doubt) or conf is None or guessed)
-    return 200, got
+    return got
 
 
 def free_memory():

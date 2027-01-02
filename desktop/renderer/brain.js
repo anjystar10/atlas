@@ -639,6 +639,8 @@ How you talk:
 - Before anything that sends a message, posts, buys, deletes, or changes an account, say exactly what you're about to do and wait for their go-ahead, unless they already asked for that exact action.
 - Never delete files or change system settings unless they clearly asked.
 - Never type passwords or payment details unless they give them to you in this chat for that purpose.`),
+    part(aware.BRIEF_RULES),
+    part(aware.newAbilities()),
     ...aware.PROMPT_PARTS,
     part(`Using the PC:
 - open_app by name; open_path for files and folders; list_files / read_file to look around.
@@ -665,7 +667,7 @@ ${spoken ? manner(pref('voiceSir', false)) + heardNote(lastHeard.language, lastH
 export function facts(brief = '') {
   const now = Date.now();
   return { now: `${When.fmtLong(now, When.localZone())} (${When.fmtLocal(now, When.localZone())}, time zone ${When.localZone()}).`,
-    brief: `${brief ? brief + '\n' : ''}Where you're running (so you can say why something is held back; don't bring it up otherwise):\n- ${fitRules.line(device.now())}`, log: logContext() };
+    brief: `${brief ? brief + '\n' : ''}Where you're running:\n- ${fitRules.line(device.now())}`, log: logContext() };
 }
 const factsText = (f) => `Now: ${f.now}\n\nWhat's going on right now (for you; don't read it out):\n${f.brief}\n\n${f.log}`;
 /** All of it as one text: what is sent when Rust isn't here to choose. */
@@ -707,7 +709,9 @@ export async function send(text, { spoken = false, attachments = [], live = null
     const prep = async (to) => { const r = await prepareAttachments(attachments, to, keyFor(to.id), (st) => { convo.status = st; changed('chat'); }); return r; };
     let prepared = attachments.length ? await prep(p) : { media: [], text: '' }; let prepStyle = p.style;
     let media = prepared.media;
-    let full = q + prepared.text;
+    const inside = fast.data({ now: '', brief: '', log: '' }, '') !== null;   // null without Rust: then the facts stand in the instructions, as they always did, and there is no mark
+    const foreign = (t) => (inside ? fast.harmless(t) : t);   // (what others wrote can't carry the app's own mark: a file, a page, an email. His own words go as they are)
+    let full = q + foreign(prepared.text);
     // <<< attachments
     reply.source = p.name;
     const all = [...TOOLS, ...conn.declarations('chat'), ...aware.chatTools()];   // connections + the capability registry
@@ -715,9 +719,9 @@ export async function send(text, { spoken = false, attachments = [], live = null
     // >>> what goes along with this request, and what changes from moment to moment next to his words (fast.js, R42)
     let brief = await aware.brief({ markSeen: true }).catch(() => ''), now = facts(brief), keep = fast.policy(p, baseOf(p), modelOf(p));
     const chosen = fast.plan({ text: q, all, pending: aware.pending().length > 0, media: attachments.length > 0, keeps: keep.keeps });
-    const apart = (t) => fast.data(now, t);   // null without Rust: then it stands in the instructions, as it always did
+    const apart = (t) => fast.data(now, t);
     const instructions = () => { const t = chosen.system(promptParts(spoken)); return inside ? t : t + '\n\n' + factsText(now); };
-    const inside = apart('') !== null, asking = (t) => (inside ? apart(t) : t);
+    const asking = (t) => (inside ? apart(t) : t);
     // (off unless he turns it on in Me, Brain) a simple question to the service's smaller model; it runs no tool: the moment it wants one, or fails, the big one takes over
     let small = pref('quickAnswers', false) === true ? chosen.smaller({ base: baseOf(p), model: modelOf(p) }) : null;
     let sess = session(p, keyFor(p.id), hist, asking(full), media, chosen.tools(), { ...how, keep, ...(small ? { model: small } : {}) });
@@ -745,14 +749,14 @@ export async function send(text, { spoken = false, attachments = [], live = null
         if (!(e instanceof Switch)) throw e;
         if (tried.has(e.to.id)) throw new Failure(e.message);
         tried.add(e.to.id); p = await guardLocal(e.to); tried.add(p.id); reply.source = p.name; convo.status = 'Switching to ' + p.name; changed('chat');
-        if (attachments.length && p.style !== prepStyle) { prepared = await prep(p); prepStyle = p.style; media = prepared.media; full = q + prepared.text; }   // >>> attachments
+        if (attachments.length && p.style !== prepStyle) { prepared = await prep(p); prepStyle = p.style; media = prepared.media; full = q + foreign(prepared.text); }   // >>> attachments
         const done = reply.steps.length ? `\n\n(Note for you, Atlas: you already did these steps for this request before the service changed, don't repeat them: ${reply.steps.join('; ')}. Continue from there.)` : '';
         keep = fast.policy(p, baseOf(p), modelOf(p));
         sess = session(p, keyFor(p.id), hist, asking(full + done), media, chosen.tools(), { ...how, keep }); steps--; continue;
       }
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       if (!turn.calls.length) { final = turn.text; break; }
-      const put = turn.calls.map((c) => chosen.wants(c));   // a tool that was left out, or the one that brings it: answered here, ready in the next step
+      const put = chosen.wants(turn.calls);   // tools that were left out when this turn was sent, or the one that brings them: answered here, all ready in the next step
       if (turn.calls.some((c) => c.name !== 'more_tools' && changes(c.name))) act = true;
       const ahead = act ? planOnly(plainReply(turn.text)) : beforeTool(turn.text);   // before a tool: only what Atlas is about to do; what it says was done isn't known yet
       if (turn.text && !aware.mayAsk()) hear(() => live.turn(ahead));
@@ -767,7 +771,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
         // (what stands alone may be allowed without asking, and is then listed as done: aware.js noting. What only reads is never asked about)
         const one = (i) => (put[i] != null ? { out: put[i] } : lane.length > 1 ? runTool(turn.calls[i]) : aware.noting(() => runTool(turn.calls[i])));
         const got = await Promise.all(lane.map(one));
-        lane.forEach((i, k) => { const r = got[k]; if (r.step) reply.steps.push(r.step); results.push({ call: turn.calls[i], out: r.out, image: r.image }); });
+        lane.forEach((i, k) => { const r = got[k]; if (r.step) reply.steps.push(r.step); results.push({ call: turn.calls[i], out: put[i] != null ? r.out : foreign(String(r.out ?? '')), image: r.image }); });
         changed('chat');
       }
       // fresh after each step, so a finished action shows; with Rust only what changed is told again

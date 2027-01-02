@@ -949,7 +949,7 @@ object Trading {
         val list = accounts(ctx); if (list.isEmpty()) return null
         val days = state(ctx).optJSONObject("days"); val plans = state(ctx).optJSONObject("plans")
         return "Trading${if (killed(ctx)) " (STOPPED: the stop switch is on)" else ""}: " + list.joinToString("; ") { a -> val d = days?.optJSONObject(a.optString("id"))
-            "${a.optString("name")} ${if (a.optString("mode") == "live") "LIVE" else "PAPER"}${if (d != null && d.optString("day") == localNow().first) ", ${d.optInt("ordersToday")}/${TradeRules.limitsFor(a).maxOrdersPerDay} trades today" else ""}${if (plans?.optJSONObject(a.optString("id"))?.optBoolean("confirmed") == true) ", plan active" else ""}" } + ". \"Stop all trading\" → trade_stop_all."
+            "${a.optString("name")} ${if (a.optString("mode") == "live") "LIVE" else "PAPER"}${if (d != null && d.optString("day") == localNow().first) ", ${d.optInt("ordersToday")}/${TradeRules.limitsFor(a).maxOrdersPerDay} trades today" else ""}${if (plans?.optJSONObject(a.optString("id"))?.optBoolean("confirmed") == true) ", plan active" else ""}" } + "."
     }
 
     val cap: Capabilities.Cap by lazy {

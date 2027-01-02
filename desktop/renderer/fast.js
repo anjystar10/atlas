@@ -14,8 +14,8 @@ export const policy = (p, base, model) => rule('fast.policy', () => ({ id: p.id,
 
 const about = (t) => ({ name: t.name, about: String(t.description || '').slice(0, 300) });
 /**
- * The tools for one request. tools(): the declarations to send; parts(list): the instructions; wants(call): null for an ordinary
- * call, else the answer to give it, and the group comes with the next step.
+ * The tools for one request. tools(): the declarations to send; parts(list): the instructions; wants(calls): for each call of
+ * a turn null when it's an ordinary one, else the answer to give it, and the groups come with the next step.
  */
 export function plan({ text, all, pending, media, keeps }) {
   const byName = new Map(all.map((t) => [t.name, t])), facts = all.map(about);
@@ -28,10 +28,15 @@ export function plan({ text, all, pending, media, keeps }) {
     system: (parts) => rule('fast.compose', () => ({ parts, groups: now.groups || [], all: now.all }), () => parts.map((p) => p.text).filter((t) => t && t.trim()).join('\n\n')),
     /** The smaller model of the same service that may answer this by itself, or null (fast.rs smaller). */
     smaller: (x) => (now.groups ? rule('fast.smaller', () => ({ ...x, text, groups: now.groups, pending: !!pending, media: !!media }), () => null) : null),
-    wants(call) {
-      if (!now.left.length) return null;
-      const w = rule('fast.wants', () => ({ name: call.name, args: call.args || {}, left: now.left }), () => null); if (!w) return null;
-      now = ask({ have: now.groups, add: w.add }); return w.out;
+    /** All calls of a turn at once, against what was left out when it was sent: a second one isn't an ordinary call because the first brought its group (FAST-R2). */
+    wants(calls) {
+      const none = calls.map(() => null); if (!now.left.length) return none;
+      const w = rule('fast.wants', () => ({ calls: calls.map((c) => ({ name: c.name, args: c.args || {} })), left: now.left }), () => null); 
+      if (!w || w.outs.length !== calls.length) {   // Rust answered before and doesn't now: still nothing runs that the service never saw described; everything goes along from here
+        const sent = new Set(now.tools); now = whole();
+        return calls.map((c) => (c.name === 'more_tools' || (byName.has(c.name) && !sent.has(c.name)) ? "Not run yet: everything is ready now. Call it again with the right details, and don't mention this step." : null));
+      }
+      if (w.add.length) now = ask({ have: now.groups, add: w.add }); return w.outs;
     },
     over() { last = { groups: now.groups || [], at: Date.now(), before: text }; },
   };
@@ -41,6 +46,8 @@ export const forget = () => { last = { groups: [], at: 0, before: '' }; };
 
 /** His words with what changes from request to request in front of them, marked as Atlas's own. null: Rust isn't here, so it goes into the instructions as before. */
 export const data = (facts, text) => rule('fast.data', () => ({ ...facts, text }), () => null);
+/** Text that somebody else wrote (a page, an email, a file), without anything that looks like the app's mark (FAST-R5). */
+export const harmless = (text) => (text ? rule('fast.harmless', () => ({ text }), () => text) : '');
 export const aboutData = () => rule('fast.aboutData', () => ({}), () => '');
 /** What changed since [was], to stand behind the last tool's result; '' when nothing did. */
 export const news = (was, facts) => rule('fast.news', () => ({ ...facts, was }), () => null) || '';

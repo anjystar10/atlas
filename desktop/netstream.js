@@ -44,7 +44,7 @@ async function netStream(url, opts = {}, onPart = () => {}, signal = null, doFet
     held += dec.decode(); if (held) onPart(maskExact(held, secrets) + '\n');
     return { ...base, streamed: true, text: null };
   } catch (err) {
-    return { status: 0, ok: false, error: mask(late ? 'timed out' : err.name === 'AbortError' ? 'stopped' : (err.cause && err.cause.code) || err.message, secrets) };
+    return { status: 0, ok: false, error: mask(late ? 'timed out' : err.name === 'AbortError' ? 'stopped' : (err.cause && err.cause.code) || require('./fastnet').codeOf(err) || err.message, secrets) };
   } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', stop); }
 }
 

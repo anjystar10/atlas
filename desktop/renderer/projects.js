@@ -84,7 +84,7 @@ function refreshBrief() {
   briefAt = Date.now();
   host.projects.list().then((l) => {
     const list = Array.isArray(l) ? l.slice(0, 5) : [];
-    briefCache = list.length ? 'Projects on this PC (project_* tools): ' + list.map((p) => `${p.name}${p.status ? ` (${p.status})` : ''}`).join(', ') : '';
+    briefCache = list.length ? 'Projects on this PC: ' + list.map((p) => `${p.name}${p.status ? ` (${p.status})` : ''}`).join(', ') : '';
   }).catch(() => {});
 }
 

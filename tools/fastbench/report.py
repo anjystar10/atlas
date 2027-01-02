@@ -19,3 +19,4 @@ for q in ("plain", "mail", "trade", "doubt"):
 print("\n| first word after, ms | before | only the line kept ready | only less sent | now |\n|---|---|---|---|---|")
 for q in ("plain", "mail", "trade", "doubt"): print("| " + " | ".join(map(str, (q, *(r[q][k] for k in ("before", "lineOnly", "lessOnly", "now"))))) + " |")
 print("\nThe line itself:", json.dumps(r["line"]))
+print("\nA line that was gone (the question's own answer, once, on one new line):", json.dumps(r["gone"]))

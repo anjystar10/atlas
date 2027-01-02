@@ -283,11 +283,11 @@ function canChangeLevel(from, to, { byTap = false, consentYes = false } = {}) {
 /** How an action Atlas took without asking stands under "Done without asking", or null: it isn't listed. Only when the tool itself says that it did it (its [step]) and what came back ([r]; null: it broke off) doesn't say otherwise. (Rust: autonomy.listed.) */
 const listed = (what, r) => (r == null || typeof r.out !== 'string' || !String(r.step || '').trim() || /^\s*(error\b|nothing |not (done|sent)\b|(the|that) (page|draft|screen|user|message|request) (changed|clicked|tapped|said|isn't)|this (mailbox|app|phone) has no\b|that's a password field)/i.test(r.out) ? null
   : /^\s*not sure\b/i.test(r.out) ? `${what} (sent, but not sure it arrived)` : what);
-/** One short line for the brief, so Atlas knows how freely it may act. */
+/** One short line for the brief, so Atlas knows how freely it may act (the fact; what always asks stands in the instructions: aware.js BRIEF_RULES). */
 function briefLine(policy) {
   const lv = levelOf(policy);
   const n = ((policy && policy.grants) || []).length;
-  return `Autonomy: ${lv}${n ? ` (${n} standing permission${n === 1 ? '' : 's'})` : ''}. Small private actions just happen with Undo; money, deleting, new people and security always ask.`;
+  return `Autonomy: ${lv}${n ? ` (${n} standing permission${n === 1 ? '' : 's'})` : ''}.`;
 }
 
 // ------------------------------------------------------------------ Rust decides (rules.js)

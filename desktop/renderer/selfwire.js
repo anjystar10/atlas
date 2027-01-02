@@ -87,7 +87,11 @@ function state() {
   };
 }
 export const identity = () => U.identityLine(version, 'their Windows PC');
-export const briefLines = () => { try { return U.briefLines(cl, state()); } catch { return []; } };
+const updateLines = () => { try { return U.briefLines(cl, state()); } catch { return []; } };
+/** For the brief: which version, since when, the other device's. */
+export const briefLines = () => updateLines().filter((l) => !l.startsWith('  '));
+/** What came new with the last update, for the instructions (brain.js): some of it says what counts as his yes, and that is no mere fact (FAST-R1). */
+export const abilities = () => updateLines().filter((l) => l.startsWith('  ')).map((l) => l.trim());
 export const about = () => U.aboutText(cl, state());
 
 function post(text) {
@@ -208,7 +212,7 @@ aware.register({
     }
   },
 });
-aware.use({ self: { aroundLines, briefLines, identity } });
+aware.use({ self: { aroundLines, briefLines, abilities, identity } });
 
 /** Once, after the app's data is loaded: the "I've been updated" line, then a background check now and every 12 h. */
 export async function start() {

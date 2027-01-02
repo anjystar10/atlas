@@ -84,17 +84,17 @@ function briefLines(cl, s) {
   if (s.updatedAt && now - s.updatedAt < RECENT_DAYS * 86400000) {
     const abil = between(cl, s.from || null, s.version).flatMap((e) => e.abilities);
     const days = Math.floor((now - s.updatedAt) / 86400000);
-    out.push(`Updated to ${s.version}${s.from ? ` from ${s.from}` : ''} ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}. New since then (use these; about_atlas has the full list):`);
+    out.push(`Updated to ${s.version}${s.from ? ` from ${s.from}` : ''} ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}.`);
     for (const a of abil.slice(0, 4)) out.push('  ' + a.slice(0, 160));
   }
   for (const o of s.others || []) {
     if (!o || !o.app) continue;
     const c = compareVersions(o.app, s.version);
     const who = o.platform === 'android' ? 'phone' : o.platform === 'windows' ? 'PC' : (o.name || 'other device');
-    if (c !== 0) out.push(`The ${who} runs Atlas ${o.app} (${c < 0 ? 'older than this one: tell the user if it matters' : 'newer than this one'}).`);
+    if (c !== 0) out.push(`The ${who} runs Atlas ${o.app} (${c < 0 ? 'older than this one' : 'newer than this one'}).`);
   }
   if (s.latest && isNewer(s.latest, { version: s.version, versionCode: s.versionCode })) {
-    out.push(`Update available: Atlas ${s.latest.version} (this is ${s.version}). Mention it once if it fits; update_atlas when the user says to.`);
+    out.push(`Update available: Atlas ${s.latest.version} (this is ${s.version}).`);
   }
   let text = out.join('\n');
   if (text.length > BRIEF_MAX) text = text.slice(0, text.lastIndexOf('\n', BRIEF_MAX - 2) > 0 ? text.lastIndexOf('\n', BRIEF_MAX - 2) : BRIEF_MAX - 2) + '\n…';

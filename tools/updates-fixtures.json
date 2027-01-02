@@ -223,12 +223,12 @@
     "latest": null
    },
    "out": [
-    "Updated to 0.11.0 from 0.10.2 yesterday. New since then (use these; about_atlas has the full list):",
+    "Updated to 0.11.0 from 0.10.2 yesterday.",
     "  Standing bots are the user's team: each has its own instructions, access and daily budget, and you can see them in the brief (\"Standing bots\").",
     "  Missions split into agents and sub-agents that work in parallel; a checker reviews a bot's report before the user sees it.",
     "  A bot that used up today's budget stops and asks; give it more only when the user says so.",
     "  Standing bots resume after the phone restarts; a step that was cut off half-way is marked for checking, never simply repeated.",
-    "The PC runs Atlas 0.10.1 (older than this one: tell the user if it matters)."
+    "The PC runs Atlas 0.10.1 (older than this one)."
    ]
   },
   {
@@ -257,7 +257,7 @@
     }
    },
    "out": [
-    "Update available: Atlas 0.11.0 (this is 0.10.2). Mention it once if it fits; update_atlas when the user says to."
+    "Update available: Atlas 0.11.0 (this is 0.10.2)."
    ]
   },
   {

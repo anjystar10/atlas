@@ -99,17 +99,17 @@ object Updates {
         if (s.updatedAt > 0 && s.now - s.updatedAt < RECENT_DAYS * DAY) {
             val abil = between(cl, s.from, s.version).flatMap { it.abilities }
             val days = Math.floorDiv(s.now - s.updatedAt, DAY)
-            out.add("Updated to ${s.version}${if (!s.from.isNullOrEmpty()) " from ${s.from}" else ""} ${if (days <= 0) "today" else if (days == 1L) "yesterday" else "$days days ago"}. New since then (use these; about_atlas has the full list):")
+            out.add("Updated to ${s.version}${if (!s.from.isNullOrEmpty()) " from ${s.from}" else ""} ${if (days <= 0) "today" else if (days == 1L) "yesterday" else "$days days ago"}.")
             abil.take(4).forEach { out.add("  " + it.take(160)) }
         }
         for (o in s.others) {
             if (o.app.isEmpty()) continue
             val c = compareVersions(o.app, s.version)
             val who = when (o.platform) { "android" -> "phone"; "windows" -> "PC"; else -> o.name.ifEmpty { "other device" } }
-            if (c != 0) out.add("The $who runs Atlas ${o.app} (${if (c < 0) "older than this one: tell the user if it matters" else "newer than this one"}).")
+            if (c != 0) out.add("The $who runs Atlas ${o.app} (${if (c < 0) "older than this one" else "newer than this one"}).")
         }
         if (s.latest != null && isNewer(s.latest, s.version, s.versionCode)) {
-            out.add("Update available: Atlas ${s.latest.version} (this is ${s.version}). Mention it once if it fits; update_atlas when the user says to.")
+            out.add("Update available: Atlas ${s.latest.version} (this is ${s.version}).")
         }
         var text = out.joinToString("\n")
         if (text.length > BRIEF_MAX) { val cut = text.lastIndexOf('\n', BRIEF_MAX - 2); text = text.substring(0, if (cut > 0) cut else BRIEF_MAX - 2) + "\n…" }

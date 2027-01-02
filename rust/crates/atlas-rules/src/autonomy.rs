@@ -529,15 +529,13 @@ pub fn listed(what: &str, result: Option<&str>, step: Option<&str>) -> Option<St
     Some(if js::test(&NOT_SURE, result) { format!("{what} (sent, but not sure it arrived)") } else { what.to_owned() })
 }
 
-/// One short line for the brief, so Atlas knows how freely it may act.
+/// One short line for the brief, so Atlas knows how freely it may act. The fact alone: what always asks is a rule, and stands in the instructions (FAST-R1).
 pub fn brief_line(p: Option<&Policy>) -> String {
     let lv = level_of(p);
     let n = p.map_or(0, |p| p.grants.len());
     let grants =
         if n == 0 { String::new() } else { format!(" ({n} standing permission{})", if n == 1 { "" } else { "s" }) };
-    format!(
-        "Autonomy: {lv}{grants}. Small private actions just happen with Undo; money, deleting, new people and security always ask."
-    )
+    format!("Autonomy: {lv}{grants}.")
 }
 
 /// The level labels for the settings screen.

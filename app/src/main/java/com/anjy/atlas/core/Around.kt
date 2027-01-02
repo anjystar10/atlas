@@ -77,7 +77,7 @@ object Around {
 
     /** Lines with "(NEW: …)" on alerts not told yet, and the keys to remember (only those still true). */
     fun markNew(list: List<Alert>, seen: Collection<String>): Pair<List<String>, List<String>> =
-        list.map { it.text + if (it.key in seen) "" else " (NEW: mention it briefly if it matters)" } to list.map { it.key }
+        list.map { it.text + if (it.key in seen) "" else " (NEW)" } to list.map { it.key }
 
     /** The brief's "Around you" lines and the keys to remember; kept under [SECTION_MAX]. */
     fun section(f: JSONObject, c: JSONObject, seen: Collection<String>): Pair<List<String>, List<String>> =

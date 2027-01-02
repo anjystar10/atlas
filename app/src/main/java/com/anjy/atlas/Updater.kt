@@ -74,7 +74,12 @@ object Updater {
         return Updates.State(version(ctx), versionCode(ctx), "the phone", p.getString("from", null), p.getLong("updatedAt", 0), System.currentTimeMillis(), others, latest(ctx))
     }
 
-    fun briefLines(ctx: Context): List<String> = try { Updates.briefLines(changelog(ctx), state(ctx)) } catch (_: Exception) { emptyList() }
+    private fun updateLines(ctx: Context): List<String> = try { Updates.briefLines(changelog(ctx), state(ctx)) } catch (_: Exception) { emptyList() }
+    /** For the brief: which version, since when, the other device's. */
+    fun briefLines(ctx: Context): List<String> = updateLines(ctx).filter { !it.startsWith("  ") }
+    /** What came new with the last update, for the instructions: some of it says what counts as his yes, and that is no mere fact (FAST-R1). Empty after a few days. */
+    fun abilities(ctx: Context): String = abilitiesText(updateLines(ctx))
+    internal fun abilitiesText(lines: List<String>): String = lines.filter { it.startsWith("  ") }.let { l -> if (l.isEmpty()) "" else "New in you since the last update (use these; about_atlas has the full list):\n" + l.joinToString("\n") { "- ${it.trim()}" } }
     fun about(ctx: Context): String = Updates.aboutText(changelog(ctx), state(ctx))
 
     /** Looks for a newer release (background thread). [force]: even if checked recently. Returns a sentence. */

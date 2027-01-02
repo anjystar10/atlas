@@ -648,15 +648,35 @@ const ears = () => {
 };
 /** Who hears right now, for Me → Voice. */
 export const hearingBy = () => ears().map(([id]) => ({ laptop: 'this laptop', groq: 'Groq', openai: 'OpenAI', gemini: 'Gemini' }[id]));
-/** One piece written down on this laptop. A failure rests it for two minutes, so the next sentences don't each wait for it. */
-async function transcribeLaptop(b64, h) {
-  const r = await host.atlasHear.hear(b64, h, language() || 'auto');
+/**
+ * One piece written down on this laptop. A failure rests it for two minutes, so the next sentences don't each wait for it. Busy is no failure: it is
+ * asked again until it has time (his phone's recordings are written down here too), rather than sending what he said to the cloud (FAST-R3).
+ */
+const BUSY_MS = 250, BUSY_TRIES = 60;
+async function transcribeLaptop(b64, h, go = () => true) {
+  let r = null;
+  for (let i = 0; ; i++) {
+    r = await host.atlasHear.hear(b64, h, language() || 'auto');
+    if (!(r && r.busy) || i >= BUSY_TRIES) break;
+    await new Promise((ok) => setTimeout(ok, BUSY_MS)); if (!go()) throw new Error('Cancelled.');
+  }
   if (!r || !r.ok) {
     if (!(r && (r.unsupported || r.loading))) localEars.restUntil = Date.now() + 120_000;
     throw Object.assign(new Error(`Couldn't make out the words on this laptop (${(r && r.error) || 'no answer'}).`), { passing: !cloudEars().length });
   }
   const trust = laptopTrust(r);
   return { text: r.text.trim(), language: r.language, unsure: trust === UNSURE, trust };
+}
+/**
+ * His words so far, in a silence (R42): only to see whether his question is whole. Never more than one unfinished, whatever he does meanwhile; the
+ * server lets it use the card only while nothing else needs it; and a failure changes nothing: no rest, no other service, no words (FAST-R3).
+ */
+let peeking = false;
+async function wordsSoFar(b64, h) {
+  if (peeking) return '';
+  peeking = true;
+  try { const r = await host.atlasHear.hear(b64, h, language() || 'auto', true); return r && r.ok && laptopTrust(r) !== UNSURE ? String(r.text || '').trim() : ''; }
+  catch { return ''; } finally { peeking = false; }
 }
 // how this person talks, learned as they do (the same rules as the phone): their pace, how loud, words to expect
 export const talkPace = () => Pace.parse(pref('hearPace', ''));
@@ -712,16 +732,16 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
     }
     if (stopped) { stream.getTracks().forEach((t) => t.stop()); return ''; }
     let ctx = null; const ep = new Endpointer({ maxMs, byItself, endSilenceMs: endSilenceMs(), minVoice: minVoiceFor(voiceLevel()) }); const pcm = [], loud = []; let verdict = 'going'; let shownCue = null;
-    // >>> has he plainly finished? (R42) In a silence this laptop's own hearing writes down what he said so far: nothing leaves it. A whole question ends
+    // >>> has he plainly finished? (R42) In a silence this laptop's own hearing writes down what he said so far: nothing leaves it, and if it can't, the wait is simply the usual one. A whole question ends
     // the wait sooner (fast.rs silence: never when something waits for his OK, never a request). Those words are only used for that: what counts is
     // written down afresh at the end, from all of the recording, so something said softly in the pause isn't lost.
     let peek = null, peeks = 0;
     const sooner = (e, all, l) => {
       if (e.quietMs < 300 || !e.speaking) { peek = null; return false; }
       if (e.quietMs < 300 + FRAME_MS) prepare();   // (in a long talk the line opened at its start may be closed by now; at most once in half a minute)
-      if (!peek && peeks < 4 && e.speechMs >= 700 && e.quietMs < 900 && all.length * FRAME_MS < 20000 && !byItself && !patient() && (ears()[0] || [])[0] === 'laptop' && !aware.pending().length) {
+      if (!peek && !peeking && peeks < 4 && e.speechMs >= 700 && e.quietMs < 900 && all.length * FRAME_MS < 20000 && !byItself && !patient() && (ears()[0] || [])[0] === 'laptop' && !aware.pending().length) {
         const mine = peek = { text: '' }; peeks++;
-        transcribeLaptop(wavBase64(all.slice(Math.max(0, e.startFrame - 15))), hint()).then((t) => { if (t && !t.unsure) mine.text = t.text || ''; }, () => {});
+        wordsSoFar(wavBase64(all.slice(Math.max(0, e.startFrame - 15))), hint()).then((t) => { mine.text = t; });
       }
       if (!peek || !peek.text) return false;
       const p = talkPace(); return e.quietMs >= silence({ text: peek.text, need: e.needMs, p90: p.p90, n: p.n, pending: aware.pending().length > 0, patient: patient(), byItself });
@@ -807,7 +827,7 @@ async function writePiece(b64, h, go) {
   for (const [id, key] of ears()) {
     if (!go()) throw new Error('Cancelled.');
     try {
-      const t = id === 'laptop' ? await transcribeLaptop(b64, h) : id === 'gemini' ? await transcribeGemini(key, b64, h) : heardFrom(await transcribeWhisper(id, key, b64, h, go));
+      const t = id === 'laptop' ? await transcribeLaptop(b64, h, go) : id === 'gemini' ? await transcribeGemini(key, b64, h) : heardFrom(await transcribeWhisper(id, key, b64, h, go));
       if (unsure && t.text && !(t.unsure && id !== 'openai')) return settle(unsure, t);
       if (unsure && from !== 'laptop') return unsure;
       if (unsure) {   // this laptop wasn't sure

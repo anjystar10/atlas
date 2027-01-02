@@ -45,10 +45,11 @@ const constraints = (appDir) => path.join(appDir, 'hear-server', 'constraints.tx
 /** How long to wait for a recording's words before the cloud is asked instead: a few seconds, and more for a long one. */
 const waitMs = (b64Length) => Math.min(45_000, 6_000 + Math.round((b64Length * 3 / 4 / 32_000) * 500));
 /** The server's answer as { ok, ... } for the page: an error object can't cross from the main process whole. */
+const EARLY_MS = 2000;   // after that nobody needs his words so far any more
 function reading(status, body) {
   const o = body && typeof body === 'object' ? body : {};
   if (status === 200 && typeof o.text === 'string') return { ok: true, text: o.text, language: typeof o.language === 'string' ? o.language : null, unsure: o.unsure !== false, ms: Number(o.ms) || 0 };
-  return { ok: false, status, unsupported: status === 422, loading: status === 503, error: String(o.error || `status ${status}`).slice(0, 200) };
+  return { ok: false, status, unsupported: status === 422, loading: status === 503, busy: status === 503 && o.error === 'busy', error: String(o.error || `status ${status}`).slice(0, 200) };
 }
 
 // ------------------------------------------------------------------ the running side (main process)
@@ -141,13 +142,13 @@ function create({ dataDir, appDir, onChange = () => {}, launch = spawn, get = fe
   }
   function stop() { wanted = false; crashes = 0; clearInterval(poll); poll = null; const p = proc; proc = null; if (p) close(p); st.ready = false; st.port = 0; }
 
-  /** One recording's words: { ok: true, text, language, unsure } or { ok: false, unsupported, error }. Never throws. */
-  async function hear(wav, hint, language) {
+  /** One recording's words: { ok: true, text, language, unsure } or { ok: false, unsupported, busy, error }. Never throws. [early]: his words so far, only if nothing else has to be written down (server.py early). */
+  async function hear(wav, hint, language, early = false) {
     if (!st.ready || !proc || !st.port) return { ok: false, status: 503, loading: true, error: 'not running' };
     if (typeof wav !== 'string' || !wav || wav.length > MAX_WAV_B64) return { ok: false, status: 413, error: 'no recording, or too long' };
     try {
-      const r = await get(`http://127.0.0.1:${st.port}/hear`, { method: 'POST', signal: AbortSignal.timeout(waitMs(wav.length)),
-        headers: { 'Content-Type': 'application/json', 'X-Atlas-Token': token }, body: JSON.stringify({ audio: wav, hint: String(hint || '').slice(0, 2000), language: String(language || 'auto').slice(0, 20), wait_ms: waitMs(wav.length) - 500 }) });
+      const r = await get(`http://127.0.0.1:${st.port}/hear`, { method: 'POST', signal: AbortSignal.timeout(early ? EARLY_MS + 500 : waitMs(wav.length)),
+        headers: { 'Content-Type': 'application/json', 'X-Atlas-Token': token }, body: JSON.stringify({ audio: wav, hint: String(hint || '').slice(0, 2000), language: String(language || 'auto').slice(0, 20), wait_ms: early ? EARLY_MS : waitMs(wav.length) - 500, ...(early ? { early: true } : {}) }) });
       const got = reading(r.status, await r.json().catch(() => null));
       if (got.ok) crashes = 0;   // it works: a model that dies on every recording is not started for ever
       return got;

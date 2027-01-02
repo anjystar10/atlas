@@ -161,7 +161,7 @@ pub fn mark_new(list: &[Alert], seen: &[String]) -> (Vec<String>, Vec<String>) {
             if seen.contains(&a.key) {
                 a.text.clone()
             } else {
-                format!("{} (NEW: mention it briefly if it matters)", a.text)
+                format!("{} (NEW)", a.text)
             }
         })
         .collect();

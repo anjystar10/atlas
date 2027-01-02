@@ -85,7 +85,7 @@ if (host && host.trading) {
       if (last && last.unread) return `Trading: ${last.notice}`;
       if (!last || !last.accounts || !last.accounts.length) return null;
       const parts = last.accounts.map((a) => `${a.name} ${a.mode === 'live' ? 'LIVE' : 'PAPER'}${a.today ? `, ${a.today.ordersToday || 0}/${a.limits.maxOrdersPerDay} trades today` : ''}${a.plan && a.plan.confirmed ? ', plan active' : ''}`);
-      return `Trading${last.killed ? ' (STOPPED: the stop switch is on)' : ''}: ${parts.join('; ')}. "Stop all trading" → trade_stop_all.`;
+      return `Trading${last.killed ? ' (STOPPED: the stop switch is on)' : ''}: ${parts.join('; ')}.`;
     },
   });
   // a stop or a restart here (any way: chat, a bot, Me → Trading, the tray): the other device hears it straight away

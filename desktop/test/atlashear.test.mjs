@@ -57,6 +57,36 @@ test('a failure goes to the cloud at once with the same recording, then the lapt
   assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, n, 'it was asked again while resting');
   voice.localEars.restUntil = 0; laptop = async () => ({ ok: true, text: 'back', language: 'en', unsure: false }); assert.equal(await talk(), 'back');
 });
+// ---- FAST-R3: looking early whether he has finished never sends his recording anywhere
+const step = async (l, ms) => { for (let i = 0; i < ms / 20; i++) { mic.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(320).fill(l) } }); if (i % 10 === 9) await new Promise((r) => setImmediate(r)); } };
+const open = async () => { mic = null; const c = voice.listen(); c.done.catch(() => {}); for (let i = 0; i < 200 && !(mic && mic.onaudioprocess); i++) await new Promise((r) => setImmediate(r)); return c; };
+const early = (a) => a[3] === true;
+test('early listens that hang, fail or find the card busy: one at a time, no rest, and the recording that counts stays on this laptop', async () => {
+  let letGo = () => {};   // (really the program ends it after 2.5 s: atlashear.js)
+  for (const [why, answer] of [['it hangs', () => new Promise((r) => { letGo = () => r(null); })], ['it fails', async () => ({ ok: false, status: 0, error: 'it took too long' })], ['no room', async () => ({ ok: false, status: 503, loading: true, busy: true, error: 'busy' })],
+    ['out of memory', async () => ({ ok: false, status: 507, error: 'the graphics card ran out of memory' })], ['it throws', async () => { throw new Error('gone'); }]]) {
+    fresh(); let now = 0, most = 0;
+    laptop = async (...a) => { if (!early(a)) return { ok: true, text: 'what he said', language: 'en', unsure: false }; now++; most = Math.max(most, now); try { return await answer(); } finally { now--; } };
+    const c = await open(); await step(0.001, 300);
+    for (let i = 0; i < 4; i++) { await step(0.1, 900); await step(0.001, 700); }   // he goes on talking after each pause
+    await step(0.1, 500); await step(0.001, 2400);
+    assert.equal(await c.done, 'what he said', why); assert.ok(asked.some(early), `${why}: an early listen was made`); assert.ok(most <= 1, `${why}: ${most} at once`);
+    assert.equal(calls.length, 0, `${why}: nothing went to the cloud`); assert.equal(voice.localEars.restUntil, 0, `${why}: the laptop isn't rested`); assert.equal(asked.filter((a) => !early(a)).length, 1);
+    letGo(); await new Promise((r) => setImmediate(r));
+  }
+});
+test('busy with a real recording: it is asked again, not the cloud; a Cancel ends the asking', async () => {
+  fresh(); let n = 0; laptop = async (...a) => (early(a) ? { ok: false, busy: true, loading: true } : ++n < 4 ? { ok: false, status: 503, loading: true, busy: true, error: 'busy' } : { ok: true, text: 'here', language: 'en', unsure: false });
+  assert.equal(await talk(), 'here'); assert.equal(n, 4); assert.equal(calls.length, 0);
+  fresh(); n = 0; laptop = async () => { n++; return { ok: false, status: 503, loading: true, busy: true, error: 'busy' }; };
+  const c = await open(); await step(0.001, 300); await step(0.1, 1000); await step(0.001, 2100); await new Promise((r) => setTimeout(r, 400)); c.cancel(); assert.equal(await c.done, ''); const was = n; await new Promise((r) => setTimeout(r, 600)); assert.equal(n, was); assert.equal(calls.length, 0);
+});
+test('an early listen says so to the server, and waits only a moment', async () => {
+  const sent = []; const { a } = world(async (url, o) => { sent.push([url, o]); return url.endsWith('/health') ? { status: 200, json: async () => ({ ready: true, languages: [] }) } : { status: 503, json: async () => ({ error: 'busy' }) }; });
+  a.start(); await null; await a.health(); const r = await a.hear('AAAA', '', 'en', true); assert.equal(r.busy, true); const b = JSON.parse(sent.at(-1)[1].body); assert.equal(b.early, true); assert.ok(b.wait_ms <= 2000);
+  await a.hear('AAAA', '', 'en'); assert.ok(!('early' in JSON.parse(sent.at(-1)[1].body))); a.stop();
+  for (const f of ['main.js', 'preload.js']) assert.match(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'), /hint, language, early === true\)/, f);
+});
 test('still loading, or a language it does not know: the cloud, with no rest', async () => {
   for (const o of [{ loading: true }, { unsupported: true }]) { fresh(); laptop = async () => ({ ok: false, error: 'x', ...o }); assert.equal(await talk(), 'from the cloud'); assert.equal(voice.localEars.restUntil, 0); }
   for (const l of ['yo', 'ha', 'ig']) { fresh(); db.prefs.hearLang = l; assert.equal(await talk(), 'from the cloud'); assert.equal(asked.length, 0, l); }

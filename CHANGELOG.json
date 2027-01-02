@@ -14,6 +14,8 @@
       "**The new engine now checks trading, but only by comparing.** After each trading action on your phone, it works out what it would have done and counts any difference, which you can see in Me → About. It can't place, change or stop an order.",
       "**Restoring a backup on your phone keeps a copy first** of the reminders, memories and Log you have now. If something is missing afterwards, Me → Put Back What Was Kept adds it again. It asks first, because it can also bring back things you deleted.",
       "If your phone can't open the database and the old file is missing too, Atlas says so and changes nothing, instead of starting empty.",
+      "**Atlas on your PC starts answering sooner after a pause**, by about 0.4 seconds, probably more. It keeps the line to your AI service open and gets it ready while you type or talk. That was measured with a stand-in for the service, over a slow line like yours, not on your PC.",
+      "A new switch in Me → Brain, Quick Answers, is off. With NVIDIA's big Nemotron, it sends simple questions of general knowledge to a smaller model, which knows a little less.",
       "Fixed: Atlas on your phone could crash when a second finger touched the screen while you swiped between pages."
     ],
     "abilities": [

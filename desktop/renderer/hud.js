@@ -47,7 +47,7 @@ function registerTool() {
   aware.register({
     id: 'hud', forChat: true, forBots: false,
     tools: () => (isOn() ? [H.SHOW_PANELS] : []),
-    brief: () => (isOn() ? 'The PC is in HUD mode: for research, comparisons, numbers, pictures, videos or links, also lay the findings out with show_panels (only addresses your tools found).' : null),
+    brief: () => (isOn() ? 'The PC is in HUD mode.' : null),
     run: async (call) => {
       if (call.name !== 'show_panels') return null;
       const r = H.cleanPanels(call.args || {});

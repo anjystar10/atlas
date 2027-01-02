@@ -98,7 +98,7 @@ test('the brief: "Around you" comes right after what is waiting, "This Atlas" be
   const b = await aware.brief({ markSeen: false });
   assert.ok(b.length <= aware.MAX_CHARS);
   assert.match(b, /^Around you:\n- Now: Wed 18 Nov 02:30 \(Africa\/Lagos\) · battery 9% · Wi-Fi\n- Battery at 9% and not charging while the trading bot is running/m);
-  assert.match(b, /This Atlas \(about_atlas and self_status have the details\):\n- Updated to 0\.11\.0 from 0\.10\.2 today/);
+  assert.match(b, /This Atlas:\n- Updated to 0\.11\.0 from 0\.10\.2 today/);
   assert.match(b, /The phone runs Atlas 0\.10\.2 \(older than this one/);
   assert.ok(b.indexOf('Around you') < b.indexOf('This Atlas'));
   aware.use({ self: null });

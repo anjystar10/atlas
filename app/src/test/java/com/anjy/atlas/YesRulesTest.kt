@@ -77,7 +77,9 @@ class YesRulesTest {
         fun src(f: String) = File("src/main/java/com/anjy/atlas/$f").readText()
         assertTrue("every tool the chat runs is listened to", src("Conversation.kt").contains("Autonomy.noting(ctx) { Tools.run(ctx, turn.calls[i]) }"))
         // (the AI's calls, and a timer he asks for plainly, which needs no AI: every one of them is listened to)
-        assertEquals(Regex("\\bTools\\.run\\(").findAll(src("Conversation.kt")).count(), Regex("Autonomy\\.noting\\(ctx\\) \\{ Tools\\.run\\(").findAll(src("Conversation.kt")).count())
+        // Exactly two: a third place that runs a tool is looked at by somebody first (FAST-R9)
+        assertEquals(2, Regex("\\bTools\\.run\\(").findAll(src("Conversation.kt")).count())
+        assertEquals(2, Regex("Autonomy\\.noting\\(ctx\\) \\{ Tools\\.run\\(").findAll(src("Conversation.kt")).count())
         val a = src("Autonomy.kt"); assertEquals("noted in one place, after the result", 1, Regex("(?<!fun )noteDone\\(").findAll(a).count()); assertTrue(a.contains("AutonomyRules.listed(what, r.out, r.step)?.let { noteDone(ctx, it, kind) }"))
         assertEquals(3, Regex("; noteDone\\(a, out").findAll(src("Bots.kt")).count()); assertEquals(1, Regex("Autonomy\\.noteDone\\(").findAll(src("Bots.kt")).count())
     }

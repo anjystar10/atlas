@@ -266,9 +266,7 @@ pub fn brief_lines(cl: &[Entry], s: &Value, now_fallback: f64) -> Vec<String> {
             format!("{} days ago", js::num_str(days))
         };
         let from_s = from.map(|f| format!(" from {f}")).unwrap_or_default();
-        out.push(format!(
-            "Updated to {version}{from_s} {when}. New since then (use these; about_atlas has the full list):"
-        ));
+        out.push(format!("Updated to {version}{from_s} {when}."));
         for a in abil.iter().take(4) {
             out.push(format!("  {}", js::take(a, 160)));
         }
@@ -280,17 +278,14 @@ pub fn brief_lines(cl: &[Entry], s: &Value, now_fallback: f64) -> Vec<String> {
         let app = js::to_str(o.get("app"));
         let c = compare_versions(&app, &version);
         if c != 0 {
-            let rel = if c < 0 { "older than this one: tell the user if it matters" } else { "newer than this one" };
+            let rel = if c < 0 { "older than this one" } else { "newer than this one" };
             out.push(format!("The {} runs Atlas {app} ({rel}).", who(o, true)));
         }
     }
     if let Some(latest) = s.get("latest").filter(|l| js::truthy(Some(l))) {
         let installed = json!({ "version": s.get("version"), "versionCode": s.get("versionCode") });
         if is_newer(latest, &installed) {
-            out.push(format!(
-                "Update available: Atlas {} (this is {version}). Mention it once if it fits; update_atlas when the user says to.",
-                js::to_str(latest.get("version"))
-            ));
+            out.push(format!("Update available: Atlas {} (this is {version}).", js::to_str(latest.get("version"))));
         }
     }
     let mut text = out.join("\n");

@@ -1168,6 +1168,7 @@ ${Connections.promptLine(ctx)}
 
 Now: ${now.format(stampFmt)} (${Engine.zone.id}).
 ${Tools.logContext(ctx)}
+(If it says that something isn't known or may be missing, say so in your report when it matters.)
 """.trim()
     }
 

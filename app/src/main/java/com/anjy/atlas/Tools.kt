@@ -125,8 +125,8 @@ object Tools {
 
     /** Context for the model: what's in the Log right now. */
     fun logContext(ctx: Context): String = Store.read(ctx) { s ->
-        val sb = StringBuilder(Store.notice(ctx)?.let { "Not known right now: tell the user this if it matters: $it\n" }
-            ?: Store.damage(ctx)?.let { "What's listed here is right, but older entries may be missing: tell the user this if it matters: $it\n" } ?: "")
+        val sb = StringBuilder(Store.notice(ctx)?.let { "Not known right now: $it\n" }
+            ?: Store.damage(ctx)?.let { "What's listed here is right, but older entries may be missing: $it\n" } ?: "")
         val open = s.tasks.filter { it.status in Engine.OPEN }.sortedWith(compareBy({ it.startAt == null }, { it.startAt }))
         sb.append("Open reminders:")
         if (open.isEmpty()) sb.append(" none")

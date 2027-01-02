@@ -3,6 +3,8 @@
 King Anjy, 2027-01-02: "improve latency to the absolute max". Branch from `atlas-one` `111c97c8` with `atlas-one-pc` `f6435d44` joined in.
 His case: NVIDIA Nemotron 3 Ultra on NVIDIA's own address, the voice Fable on the device, an OPPO phone and a Windows laptop, in Lagos.
 
+**What can be promised: on the PC, after a pause, about 0.4 s sooner, probably more.** That part is the network's and was measured. Everything else below is either assumed, and says so, or not measured at all.
+
 ## What was slow
 
 | Part | Before | Why |
@@ -24,10 +26,13 @@ run side by side, when a line is opened ahead, and the sentence in Me, Voice. Ko
 1. **Less is sent.** Every tool belongs to a group (trading, email, this device, the other one, bots, files …). His words pick the groups, generously. Everything goes when
    something waits for his OK, when nothing says what a request is about, in a language these words don't cover, or when he points at something unseen ("do it again").
    - **Left out wrongly?** One small tool, `more_tools`, names what was left out and brings it with the next step. A tool the model calls although it was left out is *not run* on guessed
-     details: it comes back with its description, and the model calls it properly. Either way the price is one more round to the service, and only then.
+     details: it comes back with its description, and the model calls it properly. Either way the price is one more round to the service, and only then. All calls of a turn are held against what
+     was left out when that turn was sent, so a second call doesn't run because the first one brought its group (FAST-R2).
    - **Never left out:** honesty, accuracy, what must wait for his OK, never delete, no passwords, whose words count, `answer_approval`, reminders, memory, the web search.
 2. **What stays the same comes first.** Instructions and tools are the same letter for letter between requests. The time, the brief and the Log stand in front of his words in
-   the last message, in a block marked as the app's own. Quoted text inside it can't open or close the block. His yes is still judged by the app's own code from what he typed or said,
+   the last message, in a block marked as the app's own. **Only facts stand there**: every rule about them (what asks him first, how a request is shown, what
+   the last update changed about his yes) stands in the instructions, in the part that always goes (`BRIEF_RULES`, `Situation.RULES`; `tools/fast-fixtures.json` lists the sentences, and a test on each device fails when one
+   lands in the block: FAST-R1). Saved memories stay in the block, named there as his own wishes. Quoted text inside it can't open or close the block, and neither can a page, an email or a file outside of it (FAST-R5). His yes is still judged by the app's own code from what he typed or said,
    which never sees this block.
    - In the middle of a request only what changed is told again, behind the last tool's result; something that no longer waits is said too.
    - Earlier messages drop out sixteen at a time, not one by one (40 to 55 go along; it was 48).
@@ -35,18 +40,30 @@ run side by side, when a line is opened ahead, and the sentence in Me, Voice. Ko
    count to his 40 a minute. At most once in half a minute, when he begins and at a pause in a long talk: nothing runs to keep a line alive. On the PC the calls to the AI now go through Electron's own network
    code (Chrome's): lines stay open for minutes and speak HTTP/2, which NVIDIA offers. **Only the AI's calls**: sync, the Device Link and everything else stay on Node's.
 4. **Gathering runs side by side,** the bots' file list is read while he speaks and never waited for longer than 0.15 s. What waits for his OK is always read afresh.
-5. **Tools that only read run side by side** (searching, reading pages, the Log, the calendar). Anything that acts, every trading and email tool, and every connection's tool runs alone.
+5. **Tools that only read run side by side** (searching, reading pages, the Log). The calendar and the contacts run alone: the first time they ask for Android's permission, and only one question can wait (FAST-R6). Anything that acts, every trading and email tool, and every connection's tool runs alone.
 
 ## What the services document (read on 2027-01-02)
 
 | Service | Remembers the beginning of a request? | What Atlas does |
 |---|---|---|
 | **NVIDIA's own address** | **Nothing documented.** The answer's own counts don't say either. Only for servers you run yourself is there a switch ([NIM](https://archive.docs.nvidia.com/nim/large-language-models/1.13.0/kv-cache-reuse.html)) | counts on nothing: sends less. The steady order costs nothing and helps if it does |
-| Claude | yes, marked with `cache_control` ([docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching.md)) | marks the end of the instructions and of the chat so far |
+| Claude | yes, marked with `cache_control` ([docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching.md)). It keeps a processed form of the instructions and the chat in memory for five minutes, each use starting the time again; the text itself isn't stored | marks the end of the instructions and of the chat so far. **Costs:** writing it is 1.25 times the normal price, reading it a tenth. One question by itself costs a little more, a second within five minutes much less |
 | Gemini, OpenAI, Groq (gpt-oss), Cerebras, DeepSeek, xAI, Fireworks, Mistral, Z.AI, OpenRouter | yes, by itself | the steady order; the field each names for finding the same machine again (`prompt_cache_key`, OpenRouter `session_id`) with a random word of this run |
 | Cohere, OVHcloud, SambaNova, one he added | no, or not for every model | nothing |
 
+Cerebras remembers by itself and says that the field may be left out ([docs](https://inference-docs.cerebras.ai/capabilities/prompt-caching), read on 2027-01-02); whether every model and account takes it isn't said there, so Atlas doesn't send it. A question never
+fails over a field that is only a hint (FAST-R8).
+
 For a service that remembers, what was sent isn't taken out again for five minutes: a shorter list would be a new one to it.
+
+## What the line trusts, and what opening it tells (FAST-R7, FAST-R8)
+
+- **Opening the line tells the service one thing:** that somebody at this address has begun to type or talk, also when he then sends nothing. No words, no key, no account.
+- **Chrome's network code would trust more than Node's did**: Windows' own proxy setting, and every certificate authority in Windows' list, where some antivirus programs and companies put their own so that they can read what goes over secure lines.
+  Decided: **the new line takes neither.** No proxy, and only authorities that are publicly known. What it refuses goes to Node, which decides as it always did, and for ten minutes that service isn't tried here again. A CI job on Windows plants such an
+  authority and a dead proxy setting and checks this (`tools/fastbench/trust.js`). The price: behind a company's proxy Atlas reaches no AI service, as before.
+- **A line that is gone.** If the service dropped it while he was quiet, Chrome notices at the next question and opens another; the question is answered once (bench, `gone.dropped`). When the PC wakes from sleep Atlas lets go of every line, because a dead one may not show it
+  (`gone.slept` tests the letting go; a real sleep was not tried). If a line breaks in the middle of an answer, he is told the same as before, never one of Chrome's own error names.
 
 ## The end of speech (PC, with the laptop's own hearing)
 
@@ -55,6 +72,8 @@ Now, in that silence, the laptop's own hearing writes down what he said so far (
 0.25 s once his pace is known (never under 0.7 s).
 
 - It stays as it was for: a request to do something, a yes or a no, fewer than four words, a sentence that ends on "and" or "the", two questions in a row, "Give Me Time to Finish", a microphone Atlas opened by itself, and **whenever something waits for his OK**.
+- **Early listening can't get in the way of his recording (FAST-R3).** Never more than one is unfinished. The laptop's hearing lets it use the graphics card only while that has nothing else to do, and breaks it off at the next word when a real recording comes. If it
+  fails, nothing changes: no rest for the laptop's hearing, no cloud, only the usual wait. And when the hearing is busy with a real recording (the phone's are written down here too), Atlas asks it again for up to 15 s instead of sending his words to the cloud at once.
 - The early words are used only for this. What counts is written down afresh from the whole recording, so a soft "not that one" in the pause isn't lost (the reason `fix-early-hearing` was held back, R34-R12).
 - **The phone and cloud hearing keep their wait.** His words would have to be sent out before he has finished, and he said no to that.
 
@@ -66,7 +85,8 @@ starts one; if it doesn't work, the AI gets the request. Everything else goes to
 ## Quick Answers: a smaller model for simple questions (built, **off**)
 
 A switch in Me, Brain on both devices. On, a short question of general knowledge goes to `nvidia/nemotron-3-super-120b-a12b` instead of Ultra: the same service, the same key. Rust decides (`smaller`):
-never while something waits for his OK, never anything about him, money, trading, messages, health, law or today, never a follow-up, never anything that calls for a tool. The smaller model runs
+never while something waits for his OK, never a follow-up, never anything that calls for a tool, and not when a word points to him, money, trading, messages, health, law or today. **That last part is a list of words and can miss one** (it has the common medicines, illnesses and poisons since
+FAST-R4), so the switch promises "most questions", and says to leave it off for anything that matters. The smaller model runs
 no tool: when it reaches for one, or fails, Ultra answers.
 
 | | Ultra (now) | Super |

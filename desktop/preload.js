@@ -159,7 +159,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
     install: () => ipcRenderer.invoke('hear:install'),
     start: () => ipcRenderer.invoke('hear:start'),
     stop: () => ipcRenderer.invoke('hear:stop'),
-    hear: (wav, hint, language) => ipcRenderer.invoke('hear:hear', wav, hint, language),
+    hear: (wav, hint, language, early) => ipcRenderer.invoke('hear:hear', wav, hint, language, early === true),
   },
   // <<< atlas hearing
   // >>> connections

@@ -2598,7 +2598,7 @@ class MainActivity : Activity() {
             brain.add(tr, 8)
         }
         brain.add(switchRow(null, "Quick Answers", Fast.quick(this)) { on -> Fast.setQuick(this, on); render(keepScroll = true) }, 14)
-        brain.add(text("With NVIDIA's big Nemotron: a simple question of general knowledge goes to its smaller one, which starts sooner but knows a little less. Anything about you, money, messages, health or today, and anything that needs doing, always goes to the big one.", 13f, MUTED), 6)
+        brain.add(text("With NVIDIA's big Nemotron: a simple question of general knowledge goes to its smaller one, which starts sooner but knows a little less. Most questions about you, money, messages, health or today go to the big one, and so does anything that needs doing. It can miss one: for anything that matters, leave this off.", 13f, MUTED), 6)
         brain.add(switchRow(null, "Don't Switch Services", KeyRouter.dontSwitch(this)) { on -> KeyRouter.setDontSwitch(this, on); render(keepScroll = true) }, 14)
         brain.add(text(if (KeyRouter.dontSwitch(this)) "Atlas stays on ${active?.name ?: "the service you chose"}, even when it runs out or there's no internet. Your other ${active?.name ?: ""} keys can still take over.".replace("  ", " ")
             else "Off: when a service keeps failing (Atlas tries it 3 times first) or all its keys run out, Atlas moves to another service with a key and carries on.", 13f, MUTED), 6)

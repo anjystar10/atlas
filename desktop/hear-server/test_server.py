@@ -331,6 +331,54 @@ def test_one_runs_one_waits_and_the_rest_are_told_busy(model, monkeypatch):
     assert ask() == 200                                     # and it is free again
 
 
+def written(monkeypatch, steps=400, step=0.01):
+    """A model that writes a word every 10 ms and looks at the deadline between two words, as the real one does (scored, Late)."""
+    log = []
+    def t(wav_, hint, name, deadline):
+        kind = "early" if callable(deadline) else "real"
+        log.append((kind, "start", time.monotonic()))
+        for _ in range(steps if kind == "early" else 10):
+            time.sleep(step)
+            if server.over(deadline):
+                log.append((kind, "stopped", time.monotonic())); raise server.TookTooLong()
+        log.append((kind, "done", time.monotonic()))
+        return "hi", "English", -0.1, -0.1, False
+    monkeypatch.setattr(server, "transcribe", t)
+    return log
+
+
+def test_an_early_listen_never_keeps_a_real_recording_out(http, monkeypatch):
+    """FAST-R3, over the real server: early listens that nobody needs any more, then the recording that counts. It's never told "busy", and doesn't wait for them."""
+    log = written(monkeypatch)
+    ask = lambda **more: call(http + "/hear", {"audio": b64(wav(1.0)), "language": "en", **more})
+    got = []
+    early = [threading.Thread(target=lambda: got.append(ask(early=True))) for _ in range(4)]
+    for e in early: e.start()
+    until = time.time() + 10
+    while not log and time.time() < until: time.sleep(0.005)
+    began = time.monotonic(); code, body = ask(); took = time.monotonic() - began
+    for e in early: e.join(30)
+    assert code == 200 and body["text"] == "hi"
+    assert sorted(c for c, _ in got) == [503, 503, 503, 504]     # one was let in, and gave way; the others found the card taken
+    assert ("early", "stopped") in [x[:2] for x in log] and ("early", "done") not in [x[:2] for x in log]
+    assert took < 2.0                                            # (an early one would have gone on for 4 s)
+    # both places are still there for real ones, and nothing is held
+    assert server.room._value == server.ROOM and not server.lock.locked() and ask()[0] == 200
+
+
+def test_an_early_listen_only_takes_a_card_with_nothing_to_do(model, monkeypatch):
+    log = written(monkeypatch, steps=5)
+    early = {"audio": b64(wav(1.0)), "language": "en", "early": True}
+    assert server.hear(early)[0] == 200
+    with server.room:                                            # a real one has come, and hasn't got the card yet
+        assert server.hear(early)[0] == 503
+    server.state["scoring"] = False                              # without scores it couldn't be stopped halfway
+    assert server.hear(early)[0] == 503
+    server.state["scoring"] = True
+    for odd in ["yes", 1, None]:                                 # only a plain true is an early one
+        n = len(log); server.hear({**early, "early": odd}); assert log[n][0] == "real"
+
+
 def test_a_caller_that_stopped_waiting_does_not_hold_the_model(model, monkeypatch):
     seen = []
     def t(wav_, hint, name, deadline): seen.append(deadline - time.monotonic()); raise server.TookTooLong()

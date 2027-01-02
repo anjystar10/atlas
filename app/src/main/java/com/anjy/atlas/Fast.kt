@@ -57,12 +57,20 @@ object Fast {
             val a = JSONArray().apply { parts.forEach { put(JSONObject().put("group", it.group ?: "").put("text", it.text)) } }
             return ask("fast.compose", JSONObject().put("parts", a).put("groups", n.optJSONArray("groups") ?: JSONArray()).put("all", n.optBoolean("all", true)))?.let { RustCore.str(it) } ?: whole(parts)
         }
-        /** null: an ordinary call. Otherwise the answer to give it: a tool that was left out, or the one that brings it; it's there in the next step. */
-        fun wants(c: Gemini.Call): String? {
-            val n = now ?: return null; val left = n.optJSONArray("left")?.takeIf { it.length() > 0 } ?: return null
-            val w = ask("fast.wants", JSONObject().put("name", c.name).put("args", c.args).put("left", left))?.let { JSONObject(it) } ?: return null
-            now = pick(JSONObject().put("have", n.optJSONArray("groups") ?: JSONArray()).put("add", w.optJSONArray("add") ?: JSONArray()))
-            return w.optString("out")
+        /**
+         * All calls of one turn at once, against what was left out when it was sent: a second one isn't an ordinary call because the first brought its group
+         * (FAST-R2). For each: null for an ordinary call, otherwise the answer to give it (a tool that was left out, or the one that brings it); the groups are there in the next step.
+         */
+        fun wants(calls: List<Gemini.Call>): List<String?> {
+            val none = calls.map { null }; val n = now ?: return none; val left = n.optJSONArray("left")?.takeIf { it.length() > 0 } ?: return none
+            val w = ask("fast.wants", JSONObject().put("calls", JSONArray().apply { calls.forEach { put(JSONObject().put("name", it.name).put("args", it.args)) } }).put("left", left))?.let { JSONObject(it) }
+            val outs = w?.optJSONArray("outs")?.takeIf { it.length() == calls.size }
+            if (w == null || outs == null) {   // Rust answered before and doesn't now: still nothing runs that the service never saw described; everything goes along from here
+                val sent = n.strings("tools"); now = null
+                return calls.map { c -> if (c.name == "more_tools" || (c.name in names && c.name !in sent)) "Not run yet: everything is ready now. Call it again with the right details, and don't mention this step." else null }
+            }
+            w.optJSONArray("add")?.takeIf { it.length() > 0 }?.let { now = pick(JSONObject().put("have", n.optJSONArray("groups") ?: JSONArray()).put("add", it)) }
+            return List(calls.size) { if (outs.isNull(it)) null else outs.getString(it) }
         }
         /** The smaller model of the same service that may answer this by itself, or null (fast.rs smaller). */
         fun smaller(base: String, model: String): String? = now?.let { n -> ask("fast.smaller", JSONObject().put("text", text).put("base", base).put("model", model).put("pending", waits).put("media", files).put("groups", n.optJSONArray("groups") ?: return null))?.let { RustCore.str(it) } }
@@ -87,6 +95,8 @@ object Fast {
     }
     /** His words with the facts in front of them, marked as Atlas's own; null without Rust: then they go into the instructions. */
     fun data(f: Facts, text: String): String? = ask("fast.data", f.json().put("text", text))?.let { RustCore.str(it) }
+    /** Text that somebody else wrote (a page, an email, a file), without anything that looks like the app's mark (FAST-R5). */
+    fun harmless(text: String): String = if (text.isEmpty()) text else ask("fast.harmless", JSONObject().put("text", text))?.let { RustCore.str(it) } ?: text
     val aboutData: String get() = ask("fast.aboutData", JSONObject())?.let { RustCore.str(it) } ?: ""
     /** What changed since [was], to stand behind the last tool's result; empty when nothing did. */
     fun news(was: Facts, now: Facts): String = ask("fast.news", now.json().put("was", was.json()))?.let { RustCore.str(it) } ?: ""

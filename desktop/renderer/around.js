@@ -59,7 +59,7 @@ function alerts(f = {}, c = {}) {
  */
 export function markNew(list, seen = []) {
   const s = new Set(seen);
-  const lines = list.map((a) => a.text + (s.has(a.key) ? '' : ' (NEW: mention it briefly if it matters)'));
+  const lines = list.map((a) => a.text + (s.has(a.key) ? '' : ' (NEW)'));
   return { lines, seen: list.map((a) => a.key) };
 }
 

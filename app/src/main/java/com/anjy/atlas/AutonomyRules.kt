@@ -309,6 +309,6 @@ object AutonomyRules {
     fun briefLine(p: Policy?): String = RustCore.rule("autonomy.briefLine", RustCore.args("policy" to policyJson(p)), { RustCore.str(it)!! }) { briefLineKt(p) }
     internal fun briefLineKt(p: Policy?): String {
         val n = p?.grants?.size ?: 0
-        return "Autonomy: ${levelOf(p)}${if (n > 0) " ($n standing permission${if (n == 1) "" else "s"})" else ""}. Small private actions just happen with Undo; money, deleting, new people and security always ask."
+        return "Autonomy: ${levelOf(p)}${if (n > 0) " ($n standing permission${if (n == 1) "" else "s"})" else ""}."
     }
 }

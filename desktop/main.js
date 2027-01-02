@@ -217,6 +217,7 @@ ipcMain.handle('net:fetch', async (e, url, opts = {}) => {
   if (process.env.ATLAS_LINK_RELAY && /\/rest\/v1\/rpc\/(link_|sync_claim)/.test(String(url))) url = process.env.ATLAS_LINK_RELAY + String(url).replace(/^.*\/rpc\//, '/rpc/');
   return netFetch(url, opts, line.pick(opts));   // (only the calls to the AI take the kept-open line)
 });
+app.whenReady().then(() => require('electron').powerMonitor.on('resume', () => line.fresh()));
 ipcMain.handle('net:warm', (e, url) => fromMain(e) && line.warm(url));   // the line alone: no key, no words
 
 require('./netstream').serve(ipcMain, (e, url) => fromMain(e) && /^https?:\/\//i.test(String(url)), undefined, line.pick);   // >>> an answer read while it's still coming (R34)
@@ -566,7 +567,7 @@ ipcMain.handle('hear:detect', async (e) => { if (!fromMain(e)) return null; try 
 ipcMain.handle('hear:install', async (e) => { if (!fromMain(e)) return { error: 'not allowed' }; try { return await hearLocal().install(); } catch (err) { return { ...hearLocal().status(), error: err.message }; } });
 ipcMain.handle('hear:start', (e) => (fromMain(e) ? hearLocal().start() : null));
 ipcMain.handle('hear:stop', (e) => { if (fromMain(e)) hearLocal().stop(); return true; });
-ipcMain.handle('hear:hear', (e, wav, hint, language) => (fromMain(e) ? hearLocal().hear(wav, hint, language) : { ok: false, status: 403, error: 'not allowed' }));
+ipcMain.handle('hear:hear', (e, wav, hint, language, early) => (fromMain(e) ? hearLocal().hear(wav, hint, language, early === true) : { ok: false, status: 403, error: 'not allowed' }));
 app.on('will-quit', () => { if (atlasHear) atlasHear.stop(); });
 // <<< atlas hearing
 

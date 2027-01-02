@@ -122,7 +122,7 @@ object Messages {
     private fun briefLine(ctx: Context): String? {
         if (!PermissionCenter.granted(ctx, "notifications")) return null
         val m = current(); if (m.isEmpty()) return null
-        return "Messages waiting in notifications: ${m.size} (${m.map { it.app }.distinct().take(4).joinToString(", ")}); messages_recent reads them, reply_message answers in the background."
+        return "Messages waiting in notifications: ${m.size} (${m.map { it.app }.distinct().take(4).joinToString(", ")})."
     }
 
     /**

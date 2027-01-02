@@ -3,9 +3,9 @@
 'use strict';
 const { app, session } = require('electron'), fs = require('fs'), path = require('path');
 const [root, before, after, port] = process.argv.slice(-4), url = `https://service.bench.test:${port}/v1/chat/completions`, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const { netStream } = require(path.join(root, 'desktop/netstream.js')), old = require(path.join(root, '../before/desktop/netstream.js')).netStream, line = require(path.join(root, 'desktop/fastnet.js')).make(session, undefined, false), body = (d, n) => fs.readFileSync(path.join(d, n + '.json'), 'utf8');
+const { netStream } = require(path.join(root, 'desktop/netstream.js')), old = require(path.join(root, '../before/desktop/netstream.js')).netStream, line = require(path.join(root, 'desktop/fastnet.js')).make(session, undefined, false, (q, cb) => cb(q.hostname === 'service.bench.test' ? 0 : -3)), body = (d, n) => fs.readFileSync(path.join(d, n + '.json'), 'utf8');
 app.whenReady().then(async () => {
-  session.fromPartition('atlas-ai', { cache: false }).setCertificateVerifyProc((q, cb) => cb(q.hostname === 'service.bench.test' ? 0 : -3));   // (the stand-in's own certificate, here only)
+  // (the stand-in's own certificate is accepted here only, above)
   const lines = async () => Number(await (await line.fetch(`https://service.bench.test:${port}/lines`)).text());
   const first = async (text, f, stream = f === fetch ? old : netStream) => { const t = performance.now(); let at = 0; const r = await stream(url, { headers: { 'content-type': 'application/json' }, body: text }, () => { at = at || performance.now() - t; }, null, f); if (!r.ok) throw new Error(JSON.stringify(r)); return at; };
   const med = (a) => Math.round(a.sort((x, y) => x - y)[a.length >> 1]), run = async (name, text, f, ahead) => {
@@ -21,5 +21,13 @@ app.whenReady().then(async () => {
   const cold = await first(body(after, 'plain'), line.fetch), then = await first(body(after, 'plain'), line.fetch), n0 = await lines();
   await shut(); line.warm(url); await wait(1500); const ahead = await first(body(after, 'plain'), line.fetch), n1 = await lines();
   Object.assign(out, { line: { coldAndEverything: Math.round(coldBig), cold: Math.round(cold), stillOpen: Math.round(then), openedAhead: Math.round(ahead), linesForAheadAndQuestion: n1 - n0 } });
-  console.log('BENCH ' + JSON.stringify(out)); app.exit(out.line.linesForAheadAndQuestion === 1 && out.plain.now < out.plain.before ? 0 : 1);
+  // >>> a line that is gone (FAST-R7): the service dropped it while he was quiet, and the PC was asleep. The question still gets its answer, once, on one new line
+  const count = async (what) => Number(await (await line.fetch(`https://service.bench.test:${port}/${what}`)).text());
+  const gone = async (how) => {
+    await first(body(after, 'plain'), line.fetch); const n = await count('lines'), q = await count('asked'); await how(); await wait(1500);
+    const ms = Math.round(await first(body(after, 'plain'), line.fetch)); return { ms, answered: (await count('asked')) - q, newLines: (await count('lines')) - n };
+  };
+  out.gone = { dropped: await gone(async () => { await (await line.fetch(`https://service.bench.test:${port}/drop`)).text(); }), slept: await gone(() => line.fresh()) };
+  const whole = [out.gone.dropped, out.gone.slept].every((g) => g.answered === 1 && g.newLines === 1);
+  console.log('BENCH ' + JSON.stringify(out)); app.exit(whole && out.line.linesForAheadAndQuestion === 1 && out.plain.now < out.plain.before ? 0 : 1);
 }).catch((e) => { console.error('BENCH failed', e); app.exit(1); });
