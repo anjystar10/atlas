@@ -9,7 +9,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * While the checks on a device run, nothing of Atlas reaches the internet, whichever way it tries: Android's own network code is sent to a door nobody
- * opens, and Rust's refuses by itself. What tried is kept and fails the run (R42: on the PC a stand-in was gone around, and the real cloud was reached).
+ * opens, and Rust's refuses by itself. What tried is kept and fails the run (on the PC a test went around its stand-in and reached the real cloud: docs/rewrite/netguard.md).
  */
 object NoInternet {
     val tried = CopyOnWriteArrayList<String>()

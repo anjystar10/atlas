@@ -6,7 +6,7 @@ name: Erase on device
 on:
   push:
     branches: ['erase-atlas', 'atlas-one', 'duet-real-hand-phone', 'atlas-netguard*']
-    paths: ['.github/workflows/erase-on-device.yml', 'tools/erase-device.sh']
+    paths: ['.github/workflows/erase-on-device.yml', 'tools/erase-device.sh', 'app/src/androidTest/java/com/anjy/atlas/NoInternet.kt', 'app/src/androidTest/java/com/anjy/atlas/EraseOnDevice.kt']
 permissions:
   contents: read
 concurrency:
