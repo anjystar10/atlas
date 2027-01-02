@@ -21,6 +21,7 @@ on:
         required: false
         default: ''
 
+# No test in here reaches the internet: docs/rewrite/netguard.md says how, and what each layer covers.
 permissions:
   contents: read
 
