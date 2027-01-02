@@ -2,6 +2,7 @@
 // services (voicesim.mjs): the real brain.js and voice.js, made-up delays. Every number here is simulated.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as sim from './voicesim.mjs';
 import { plainSpoken } from '../renderer/plain.js';
 const { evening, voice, brain, aware, world } = sim;
@@ -248,3 +249,29 @@ test('a request that comes up in the middle of an answer: no question is ever sa
     assert.ok(world.asked.every((a) => !/fifty|taxi/.test(a.text)), world.asked.map((a) => a.text).join(' | ')); brain.stop(); await sim.runTo(p);
   }
 });
+const nothingWaits = async () => { for (const a of aware.listAsks()) await aware.run({ name: 'answer_approval', args: { ref: a.ref, yes: false } }); };
+// >>> 0.12.7: R31 (his own hand) and R34 (he was shown all of it) together
+test('a typed yes needs both: his own hand sent it, and the request was put to him with nothing newer below it (R31, R34)', async () => {
+  let sent = 0, n = 0;
+  const yes = async ({ hand = true, before = async () => {}, unfinished = false }) => {
+    sim.fresh(); await nothingWaits(); sent = 0; const ref = aware.addAsk(`Send “hello ${++n}” to Bob`, async () => { sent++; return 'sent'; });
+    sim.set({ ai: { turns: [{ text: `Shall I? [${ref}]` }, ...(unfinished ? [{ text: LONG }] : []), { text: '', tool: 'answer_approval', args: { ref, yes: true } }, { text: 'Right.' }] } });
+    const first = await sim.runTo(brain.send('Anything waiting?', { hand: true })); assert.match(first.text, /Waiting for your OK:\*\* Send “hello/); await before();
+    let p = null; if (unfinished) { p = brain.send('What is my week like?', { hand: true }); await sim.pass(1500); }
+    await sim.runTo(brain.send('yes', { hand })); if (p) await sim.runTo(p); const got = sent, why = [aware.consent().why, (await aware.run({ name: 'answer_approval', args: { ref, yes: true } })).out].join(' ');
+    return { got, why };
+  };
+  assert.equal((await yes({})).got, 1, 'both: it counts');
+  let r = await yes({ hand: false }); assert.equal(r.got, 0, 'shown, but not his hand'); assert.match(r.why, /own hand/);
+  r = await yes({ unfinished: true }); assert.equal(r.got, 0, 'his hand, but the answer above it is not finished');
+  r = await yes({ before: async () => { sim.store.db.chat.push({ id: 'x', user: false, text: 'Shall I pay the gym?', source: 'Atlas', at: Date.now(), steps: [] }); } }); assert.equal(r.got, 0, 'his hand, but something newer stands below the request'); assert.match(r.why, /something newer stands below/);
+  // the app hands over both
+  assert.match(fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8'), /brain\.send\(text, \{ spoken, attachments: att, can, hand, live \}\)/);
+});
+// (last: this service is asked for whole answers from here on)
+test('a service that sends its answer whole: what waits for his OK is on screen at once, not as the voice gets to it', async () => {
+  sim.fresh(); await nothingWaits(); const ref = aware.addAsk('Pay the gym £20', async () => 'paid'), stream = sim.host.stream; let live;
+  sim.host.stream = async (url, ...a) => (/enerateContent/.test(url) ? { status: 400, ok: false, text: '{"error":{"message":"Streaming is not supported."}}' } : stream(url, ...a));
+  try { sim.set({ ai: { turns: [{ text: `I wrote to Bob. Shall I? [${ref}]` }] } }); await sim.runTo(sim.ask('?', () => {}, (l) => { live = l; })); assert.equal(live.shown(), null); } finally { sim.host.stream = stream; brain.stop(); voice.hush(); }
+});
+// <<<

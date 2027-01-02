@@ -47,20 +47,24 @@ let heardText = '', heardAt = 0, heardTrust = TYPED, heardHand = true;
 export function heard(text, { spoken = false, can = null, trust = spoken && !can ? NONE : TYPED, hand = true } = {}) {
   heardHand = hand === true;
   heardTrust = trust;
-  heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || told; atListen = null; naming = null;
+  heardText = String(text || ''); heardAt = Date.now(); answerable = can || (spoken && atListen) || put(); atListen = null; naming = null;
   told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
 /** The microphone just opened. */
-export function listening() { atListen = told; }
+export function listening() { atListen = put(); }
 // ... and only for what Atlas's last reply put to them, word for word (R16-R10, approvalid.js closing): "yes" to Bob's
 // email must not pay a bill that came up since, or that the reply never mentioned.
-let told = [], answerable = [], atListen = null, naming = null, briefed = [];
-/** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. */
-export function finishReply(text, raw = text) {
+let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true;
+/** What the last reply put to them, unless something newer stands below it by now (a report, the phone's own question): then a yes may be about that. */
+const put = () => (newest() ? told : []);
+/** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. [last]: is it still the newest message in the chat? */
+export function finishReply(text, raw = text, last = () => true) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));
   const r = closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
-  told = r.told; naming = null; return r.text;
+  told = r.told; newest = last; naming = null; return r.text;
 }
+/** The finished reply put something to them. */
+export const asked = () => told.length > 0;
 /** Is something waiting that this reply may put to them? Then nothing of it is said before finishReply has it whole (R34). */
 export const mayAsk = () => !!naming || pending().some((p) => p.token);
 /** Why the user's yes can't answer [p], or null. Atlas's reply will then name [p], so their next yes can. */
@@ -68,7 +72,7 @@ function notTold(p) {
   if (!p.token) return UPDATE_BOTH + ' Tell the user that.';
   if (answered(answerable, pending().map((x) => x.token)) === p.token) return null;
   naming = p.token;
-  return `their yes can't be tied to this one: your last reply didn't put it to them, or put more than one. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”${p.detail ? ` (${p.detail.slice(0, 600)})` : ''}`;
+  return `their yes can't be tied to this one: your last reply didn't put it to them, or put more than one, or something newer stands below it. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”${p.detail ? ` (${p.detail.slice(0, 600)})` : ''}`;
 }
 /**
  * May a yes be given now? Only when the user's latest message itself says yes (a page, email or tool result never
