@@ -53,7 +53,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 | What a bot may use, its budget and money, a new or changed bot's record | both |
 | An order against his limits, what the AI asked for, plans, trading hours, sizes, which order protects a position, the stop across devices | both. Sending the order is JavaScript, as before |
 | Whether a project command asks first, where a file may go, who an email goes to, which download may be installed, a message from the phone, remote clicks | both |
-| Schedules, triggers, group chats, times in words, bot templates, plans as text, how long an app is asked about | Rust |
+| Schedules, triggers, group chats, times in words, bot templates, plans as text | Rust |
 | Clean wording, tidy cards, attachments, email text and search, updates and "what's new", what's around, Home's list, the Mind's parts | Rust |
 | Sync's small rules: what wins, what's new, in what portions, shared settings | Rust |
 

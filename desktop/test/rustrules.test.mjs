@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { cases } from './rulecases.mjs';
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url)), require = createRequire(import.meta.url);
 
@@ -111,9 +112,7 @@ test('the page is given one function that only answers rules, and the security p
 // the real part, where it's built: every rule, asked what the PC's JavaScript was asked, answers the same
 const built = fs.existsSync(here('../rulecore/build/atlas_rules.node'));
 test('the real Rust gives the JavaScript\'s answers, through the app\'s own door', { skip: built ? false : 'built on Windows, in CI' }, () => {
-  const gen = spawnSync(process.execPath, ['--no-warnings', here('../../rust/crates/atlas-rules/tests/js/rules-cases.mjs'), '300', '20270102'], { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 28, env: { ...process.env, ATLAS_RULES: 'js' } });
-  assert.equal(gen.status, 0, gen.stderr);
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone, text = gen.stdout.split('\n').filter(Boolean).map((l) => { const c = JSON.parse(l); if (!c.args.tz) c.args.tz = tz; return JSON.stringify(c); }).join('\n');
+  const text = cases(300);
   const r = spawnSync(process.execPath, ['--no-warnings', '-e', `const R = require(${JSON.stringify(here('../rules.js'))}); process.stdout.write(JSON.stringify({ ...R.check(require('fs').readFileSync(0, 'utf8')), ...R.status() }))`], { input: text, encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 28 });
   const s = JSON.parse(r.stdout); console.log('MEASURED', r.stdout);
   assert.ok(s.loaded && s.cases > 3000, r.stdout); assert.deepEqual([s.answered, s.wrong, s.fallbacks], [s.cases, 0, 0], r.stdout);

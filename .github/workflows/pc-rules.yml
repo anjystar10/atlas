@@ -34,11 +34,8 @@ jobs:
         run: |
           $part = 'dist\win-unpacked\resources\app.asar.unpacked\rulecore\build\atlas_rules.node'
           if (-not (Test-Path $part)) { throw 'the Rust rules are not in the app' }
-          # what the PC's JavaScript answers, as the cases to hold the app to (this PC's time zone in each)
-          $env:ATLAS_RULES = 'js'
-          node --no-warnings ..\rust\crates\atlas-rules\tests\js\rules-cases.mjs 120 20270102 | Out-File -Encoding utf8 raw.jsonl
-          $env:ATLAS_RULES = ''
-          node -e "const fs=require('fs'),tz=Intl.DateTimeFormat().resolvedOptions().timeZone;fs.writeFileSync('cases.jsonl',fs.readFileSync('raw.jsonl','utf8').replace(/^\uFEFF/,'').split(/\r?\n/).filter(Boolean).map(l=>{const c=JSON.parse(l);if(!c.args.tz)c.args.tz=tz;return JSON.stringify(c)}).join('\n'))"
+          # what the PC's JavaScript answers, as the cases to hold the app to
+          node --no-warnings test/rulecases.mjs 120 cases.jsonl
           function Start-Atlas($how) {
             Remove-Item -Recurse -Force shots -ErrorAction SilentlyContinue; New-Item -ItemType Directory shots | Out-Null
             $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-rules-$how"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null
