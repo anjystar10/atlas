@@ -5621,3 +5621,63 @@ Pass at `474f8db452652b39593fbac414de46113da5955e`. Since `e90d1a71` only docume
 
 Open at `474f8db4`: 3 (V127-R1 medium; R2, R3 low), and R31-R4 to R6, R32-R2, R32-R4 (low) from before. No REVIEWED line while V127-R1 is open.
 Verdict, this half: **fine as a test copy. As a release: after V127-R1.**
+
+## R39: Atlas changes its own settings (`self-settings`), 2027-01-02
+
+Pass at `8fc357e7e7caae8e15fc106d97e862e01410ec9b`, base `duet-014` `0a018f0c`. Read whole: `settings.json`, `settings.rs`, `settingsrules.js`, `SettingsRules.kt`, `settingswire.js`, `Self.kt`, their tests, and the changed lines of their callers. Read in part: the voice, hearing, message and approval code they lean on. By reading and CI only; nothing was run here.
+
+**CI, looked up by me, all green on this commit:** Compile check 53238357243 (702 PC tests, the page in Electron, the phone's unit tests), Rust core 53238357245, Files on device 53238357232 (Android 13 and 14, 0 fallbacks), Real hand 53238357240 (second try), Real hand on device 53238357285.
+
+**Good:**
+- **Money, keys, approvals, linking, sign-ins, bots, updates and erasing are "never"**, even with his yes. A setting that isn't on the list, or has no class, is refused. I found no setting in either app that the list misses.
+- **Bots can't reach the tool:** it isn't offered to them, and both bot engines refuse it by name.
+- **A new change takes its value from his words only.** Quoted text, several lines, long text, words another app typed and unsure hearing all ask first. Messages that waited count as the least trusted of them.
+- **His yes is for one change:** it is worked out again, and must give the same setting and value.
+- **If Rust doesn't load,** the same rules in Kotlin answer, held to the same cases, and it is counted. Without the list everything is refused.
+- **The tests are real.** `self-settings-red` `9e84c5f6` fails in the PC page, the phone's unit tests (2), Rust (3) and nine checks on both Androids, each on what was taken out.
+
+### R39-F1 (medium): "put it back" lets the AI choose which change, and skips the yes that some settings always need
+- `settings.rs` `undo`, `settingsrules.js` `undo`, `SettingsRules.kt` `undoKt`. When the AI names a setting, the newest change of that one is taken. `undo_asked` checks only that his words ask for an undo, not that they mean this setting. So after a plain "put it back", something the AI has just read can steer it to any of the last ten changes.
+- `undo` also never looks at `who: ask` or `ask_when`. So the AI service, the model, the voice service or cloud hearing can return without a yes, though `self-settings.md` says "every time".
+- The shared cases pin it: "put it back" with `known_words` named answers `change`, though the newest change is the theme.
+- Fix, in all three: a setting the AI names counts only if his words name it or it is the newest change; otherwise ask. Going back to a value that needs his yes asks too. Status: open.
+
+### R39-F2 (medium): "don't turn off X" counts as a request to turn X off
+- `settings.rs` `direction` and `asked_for`, and the two copies. "off" and "don't" both mean off, and the words that take a request back are looked for only in the other parts of the message. So with the value "off" from the AI, "don't turn off the alarm sound" silences his alarms at once: the opposite of what he said.
+- The same with names that mean the reverse: "turn off silent alarms" can turn Alarm Sound off, and "disable animations" can turn Reduce Motion off.
+- It takes a wrong value from the AI, but guarding against that is what this rule is for. No case covers it.
+- Fix: a "don't", "never" or "no" together with "off", "disable" or "stop" gives no direction, so Atlas asks. Words that mean the reverse count only through `says`. Add these as hand-written cases. Status: open.
+
+### R39-F3 (medium): four free values send his words or voice to a cloud service
+- `settings.json`. The branch's own rule is that this needs his yes. These don't ask:
+  - `natural_voice` on: replies go to ElevenLabs, Gemini or OpenAI (`Voice.kt:122`, `voice.js` `ownEngines`), and can cost credit.
+  - `laptop_voice` off: the next voice in line is a cloud one.
+  - `listen_language` Hausa, Yoruba or Igbo: the laptop can't hear them, so the cloud does (`LaptopHear.kt:52`, `voice.js:449`). `other_languages` asks for exactly this reason.
+  - `dont_switch` off: his chats may move to another AI service.
+- Fix: `ask_when` for these values. For the language, the three above; on the PC, any the laptop doesn't know. Status: open.
+
+### R39-F4 (medium): Natural Voice off and back again doesn't bring back his downloaded voice
+- `Voice.kt:103`, `voice.js:126`, used by `Self.kt` and `settingswire.js`. Turning Natural Voice off also stops a downloaded voice, which the list says only he chooses. "Put it back" turns on Natural Voice alone. So a cloud service can speak where a voice on his own device did, and Atlas says it is back.
+- Fix: while a downloaded voice speaks, refuse with the place, as `voice` and `voice_service` do; or remember that voice and bring it back. Status: open.
+
+### R39-F5 (low): the phone can say a voice was changed when it wasn't
+- `Self.kt`, `voice`: `Voice.choose` returns its error as text, and the answer is thrown away. If he changed the voice service since, "put the voice back" and his yes give "Voice is now …" with nothing changed. The PC throws, and says so.
+- Fix: in both `apply`s, compare the value afterwards with the one decided, and say so when it differs. Status: open.
+
+### R39-F6 (low): the question doesn't say what it was, nor which service a model is for
+- `wish` shows the setting and the new value, not the old one. For a list it doesn't say what would be dropped.
+- "Change Model to X" is applied to the AI service in use when he says yes, which may not be the one he was asked about. Undoing a model after a change of service can give one service another's model.
+- Fix: "from … to …", name the service, and refuse when it has changed since. Limit the length of a list and of each word in it. Status: open.
+
+### R39-F7 (low): some everyday sentences look like requests
+- "Call me tomorrow" can make his name "tomorrow"; "go back" counts as an undo. Only if the AI calls the tool, and it can be undone.
+- Fix: after "call me", a word about time or place asks; "go back" alone asks. Status: open.
+
+**For King Anjy to decide: settings by voice.** His laptop's hearing and Gemini give no score, so every spoken change asks first. Groq's and OpenAI's hearing give one, and there a clear request works at once.
+- No real risk in letting through, if the whole request must still be in the words and a hearing known to be bad still asks: Light or Dark, Colours, Reduce Motion, Speaking Speed, AI System Finish, Call Me Sir, Give Me Time to Finish, Voice, HUD, Atlas On Screen. The worst is that a TV or a misheard word changes the look or the sound until he says "put it back".
+- Better to keep asking: Alarm Sound and Reminders Ring Here (missed alarms), Hey Atlas, Wake More Easily and Keep Listening (the microphone), Mute and Speak Replies (silence, or private replies read aloud), Your Name and Words Atlas Should Know (misheard words get saved), Language, Start With Windows, and everything in F3.
+
+**Not verified:** F1 to F7 were read in the code, not run, except F1's shared case, which CI runs. Not tried: his own phone and PC, a real AI, real speech.
+
+Open at `8fc357e7`: 7 (F1 to F4 medium, F5 to F7 low). No REVIEWED line.
+Verdict: **don't ship yet; ship after F1 to F4.**
