@@ -493,7 +493,7 @@ const planOfR = (args, account, now) => strict('trade.plan', () => noNaN({ args:
 const planTextR = (p, label, now) => strict('trade.planText', () => noNaN({ plan: p, label: String(label), now }), () => planText(p, label, now), (_r, own) => own);
 const rollDayR = (state, day, equity) => strict('trade.rollDay', () => noNaN({ state, day, equity }), () => rollDay(state, day, equity),
   (r, own) => ({ ...own, dayStartEquity: own.dayStartEquity == null || r.dayStartEquity == null ? null : Math.max(own.dayStartEquity, r.dayStartEquity), ordersToday: Math.max(Number(own.ordersToday) || 0, Number(r.ordersToday) || 0) }));
-const heldMatchR = (asked, held) => strict('trade.held', () => ({ asked: asked == null ? null : String(asked), held: (Array.isArray(held) ? held : []).map((p) => ({ symbol: p.symbol, contractId: p.contractId })) }), () => heldMatch(asked, held), () => ({ unsure: true }));   // never "none": what he means may well be open (LIVE-R5)
+const heldMatchR = (asked, held) => strict('trade.held', () => ({ asked: asked == null ? null : String(asked), held: (Array.isArray(held) ? held : []).map((p) => ({ symbol: p.symbol, contractId: p.contractId })) }), () => heldMatch(asked, held), () => ({ none: true }));   // never "none": what he means may well be open (LIVE-R5)
 const roomR = (open, going, symbol, most) => strict('trade.room', () => noNaN({ open, going, symbol: String(symbol), most }), () => room(open, going, symbol, most), () => false);
 const positionsOf = (ps) => noNaN((Array.isArray(ps) ? ps : []).map((p) => p && { symbol: p.symbol, size: p.size, type: p.type, contractId: p.contractId }));
 const orderOf = (o) => (o ? { symbol: o.symbol, side: o.side } : null);

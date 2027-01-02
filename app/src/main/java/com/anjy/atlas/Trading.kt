@@ -118,24 +118,6 @@ object Trading {
         f(d); data = d
         try { settings(ctx).write(d); true } catch (e: Exception) { Log.w(TAG, "$FILE: today's count couldn't be saved (${SecretStore.why(e)})"); false }
     }
-    /** Which plan this is: a count goes to, and comes back from, the very plan he confirmed, never the one he made after it (LIVE-R4). */
-    private fun keyOf(d: JSONObject, id: String): String = d.optJSONObject("plans")?.optJSONObject(id)?.let { "${it.opt("id")} ${it.opt("confirmedAt")} ${it.opt("expiresAt")}" } ?: ""
-    private fun use(d: JSONObject, id: String, key: String, n: Int) { if (keyOf(d, id) == key) d.optJSONObject("plans")?.optJSONObject(id)?.let { it.put("used", maxOf(0, it.optInt("used") + n)) } }
-    /**
-     * A close takes its place in the plan before it goes out, so two never share the last one (LIVE-R2): [sure] and the count in one step, in memory,
-     * as closing never waits for the disk. What comes back is the plan it was; null: none.
-     */
-    private fun takePlace(ctx: Context, id: String, byPlan: Boolean, sure: (JSONObject) -> Unit): String? = synchronized(lock) {
-        val now = state(ctx); sure(now)
-        if (!byPlan || problem != null) return null
-        val d = JSONObject(now.toString()); val key = keyOf(d, id); use(d, id, key, 1); data = d
-        key
-    }
-    /** An order on its way, or sent a moment ago; [done]: when, in [turn]s (0: still on its way). Both under [lock]. */
-    private class Going(val symbol: String) { val at = System.currentTimeMillis(); var done = 0L }
-    private val going = HashMap<String, MutableList<Going>>()
-    private var turn = 0L
-
     /** [saved]: false when it couldn't be saved anywhere, so it only holds until Atlas closes. [waits]: the settings can't be read, so it goes in later. */
     private class Put(val saved: Boolean, val waits: Boolean)
     /**
@@ -651,11 +633,11 @@ object Trading {
     }
     private fun planFor(ctx: Context, a: JSONObject): JSONObject? = state(ctx).optJSONObject("plans")?.optJSONObject(a.optString("id"))?.takeIf { it.optLong("expiresAt") == 0L || it.optLong("expiresAt") > System.currentTimeMillis() }
 
-    private class Assessed(val v: TradeRules.Verdict, val market: JSONObject, val b: Broker, val inst: JSONObject, val state: JSONObject, val since: Long)
+    private class Assessed(val v: TradeRules.Verdict, val market: JSONObject, val b: Broker, val inst: JSONObject, val state: JSONObject)
     /** His plan was used up, or his limits were changed, while the order was on its way: nothing was sent, and he is asked. */
     private class CoverGone : TradeError("What you had approved for this was used up or changed meanwhile, so nothing was sent.")
     private fun assess(ctx: Context, a: JSONObject, order: JSONObject): Assessed {
-        val b = broker(ctx, a); val since = synchronized(lock) { ++turn }
+        val b = broker(ctx, a)
         // closing needs neither a price nor the account's numbers: without them its value isn't shown, and a LIVE one asks (R26-R5)
         val closing = order.optBoolean("closing")
         fun orNone(read: () -> JSONObject): JSONObject = try { read() } catch (e: Exception) { if (!closing) throw e; JSONObject() }
@@ -667,7 +649,7 @@ object Trading {
             .put("standing", state(ctx).optJSONObject("standing")?.optJSONObject(a.optString("id")) ?: JSONObject.NULL)
         val o = JSONObject(order.toString()).put("symbol", inst.optString("symbol"))
         RustTrade.note("st", st); RustTrade.clock(st.optString("day"), minute, iso, st.optLong("now"))
-        return Assessed(TradeRules.check(o, inst, market, a, st, planFor(ctx, a)).also { RustTrade.verdict(it) }, market, b, inst, st, since)
+        return Assessed(TradeRules.check(o, inst, market, a, st, planFor(ctx, a)).also { RustTrade.verdict(it) }, market, b, inst, st)
     }
 
     /** [yes]: he approved this very order (its ticket was just taken). */
@@ -684,8 +666,7 @@ object Trading {
         // closing only lowers risk, so it never waits for the disk; it doesn't count as a trade, only against its plan
         val closing = o.optBoolean("closing")
         fun shadowCount() = RustTrade.note("counted", JSONObject().put("orders", !closing).put("plan", v.coveredByPlan))
-        var place: String? = null   // the plan this close took a place in
-        fun counted(): Boolean { if (closing) shadowCount(); return place == null || count(ctx) {} }
+        fun counted(): Boolean { if (closing) shadowCount(); return !closing || !v.coveredByPlan || count(ctx) { d -> d.optJSONObject("plans")?.optJSONObject(a.optString("id"))?.let { it.put("used", it.optInt("used") + 1) } } }
         // LIVE without a question: does the cover still hold in [d], the settings as they are at this very moment? (PC-R11)
         fun sure(d: JSONObject) {
             if (a.optString("mode") != "live" || yes) return
@@ -693,22 +674,19 @@ object Trading {
             if (!TradeRules.covered(v, s.inst, s.market, a, now, d.optJSONObject("plans")?.optJSONObject(id))) throw CoverGone()
         }
         // (a run that ends here was stopped by the phone's own state, not by a decision the shadow can check)
-        val order = if (closing) { try { place = takePlace(ctx, a.optString("id"), v.coveredByPlan, ::sure) } catch (e: CoverGone) { RustTrade.skip(); throw e }; null } else try { reserve(ctx, a, v.coveredByPlan, ::sure, o.optString("symbol"), s) } catch (e: Exception) { RustTrade.skip(); throw e }
+        val takeBack = if (closing) { try { sure(state(ctx)) } catch (e: CoverGone) { RustTrade.skip(); throw e }; null } else try { reserve(ctx, a, v.coveredByPlan, ::sure) } catch (e: Exception) { RustTrade.skip(); throw e }
         if (!closing) shadowCount()
         val (id, notes) = try {
             if (o.optBoolean("closing") && closeContract != null) { s.b.closeContract(closeContract); "close" to emptyList<String>() } else s.b.place(o, tag)
         } catch (e: TradeError) {
-            if (e.unsure || e.traded) order?.sent?.invoke()
             // no (readable) answer after the order went out: it may be at the broker. Counted against today's limits (fail
             // closed) and reported as unknown, so it is checked rather than sent a second time
-            if (!e.unsure) { if (e.traded) { if (place != null) count(ctx) {} } else { order?.back?.invoke(); place?.let { key -> count(ctx) { use(it, a.optString("id"), key, -1) } }; if (!closing) RustTrade.note("counted", null) }; throw e }   // it certainly didn't go through; anything else stays counted
+            if (!e.unsure) { if (!e.traded) { takeBack?.invoke(); if (!closing) RustTrade.note("counted", null) }; throw e }   // it certainly didn't go through; anything else stays counted
             counted()
             audit(ctx, a.optString("name"), a.optString("mode"), if (o.optBoolean("closing")) "close" else "order", o, "unknown", tag, e.message ?: "")
             if (a.optString("mode") == "live") TradingNotify.unsure(ctx, v.summary)
             return "Not sure it went through: ${e.message} The order was sent, so it may have been placed. ${v.summary}\nDon't send it again: check trade_account (open orders and positions) first.${if (a.optString("mode") == "live") " This was a LIVE order with real money." else ""}"
         }
-        catch (e: Exception) { order?.sent?.invoke(); throw e }   // it may have gone out: it stays counted
-        order?.sent?.invoke()
         val saved = counted()
         audit(ctx, a.optString("name"), a.optString("mode"), if (o.optBoolean("closing")) "close" else "order", o, "sent", id, notes.joinToString("; ").ifEmpty { if (v.needsApproval) "" else if (v.coveredByPlan) "inside the confirmed plan" else if (v.coveredByLimits) "inside your pre-approved LIVE limits" else "" })
         TradingNotify.sent(ctx, a.optString("mode") == "live", v.summary)
@@ -719,31 +697,24 @@ object Trading {
      * Before an order goes out: it's counted, on disk, against today's trades and its plan. Throws, with nothing sent, when it
      * can't be. Returns how to take that back (for an order that certainly didn't go through). (R13-R7)
      */
-    private fun reserve(ctx: Context, a: JSONObject, byPlan: Boolean, sure: (JSONObject) -> Unit, symbol: String, s: Assessed): Reserved {
-        val id = a.optString("id"); val day = localNow().first; var plan = ""; val g = Going(symbol)
+    private fun reserve(ctx: Context, a: JSONObject, byPlan: Boolean, sure: (JSONObject) -> Unit): () -> Unit {
+        val id = a.optString("id"); val day = localNow().first
         fun add(d: JSONObject, n: Int) {
             val days = d.optJSONObject("days") ?: JSONObject().also { d.put("days", it) }
             val cur = days.optJSONObject(id)?.takeIf { it.optString("day") == day } ?: JSONObject().put("day", day).put("ordersToday", 0).also { days.put(id, it) }
             cur.put("ordersToday", maxOf(0, cur.optInt("ordersToday") + n))
-            if (byPlan) use(d, id, plan, n)
+            if (byPlan) d.optJSONObject("plans")?.optJSONObject(id)?.let { it.put("used", maxOf(0, it.optInt("used") + n)) }
         }
-        // the look and the note of it in one step
-        synchronized(lock) { edit(ctx) { d ->
+        edit(ctx) { d ->
             // the stop switch, or another order, may have come in while the broker was answering
             still(d, a); sure(d)
             val cur = d.optJSONObject("days")?.optJSONObject(id)
             if (cur?.optString("day") == day && cur.optInt("ordersToday") >= TradeRules.limitsFor(a).maxOrdersPerDay) throw TradeError("Today's number of trades is used up. Nothing was sent.")
-            // orders sent since his positions were read may be positions by now: two at once never pass the most he allows (LIVE-R3)
-            val mine = going.getOrPut(id) { mutableListOf() }; mine.removeAll { System.currentTimeMillis() - it.at > 600_000 }
-            val open = s.state.getJSONArray("openSymbols").let { o -> (0 until o.length()).map { o.getString(it) } }; val most = TradeRules.limitsFor(a).maxOpenPositions
-            if (!TradeRules.room(open, mine.filter { it.done == 0L || it.done > s.since }.map { it.symbol }, symbol, most)) throw TradeError("With the orders sent a moment ago there may already be $most open positions, the most this account allows. Nothing was sent.")
-            plan = keyOf(d, id); add(d, 1)
-        }; going.getOrPut(id) { mutableListOf() }.add(g) }   // (last: an order that couldn't be counted never went out)
-        return Reserved(back = { synchronized(lock) { going[id]?.remove(g) }; try { if (localNow().first == day) edit(ctx) { add(it, -1) } } catch (_: Exception) {} },   // can't be saved: it stays counted
-            sent = { synchronized(lock) { g.done = ++turn } })
+            add(d, 1)
+        }
+        return { try { if (localNow().first == day) edit(ctx) { add(it, -1) } } catch (_: Exception) {} }   // can't be saved: it stays counted
     }
 
-    private class Reserved(val back: () -> Unit, val sent: () -> Unit)
     private class Ticket(val kind: String, val accountId: String, val payload: JSONObject, val expires: Long)
     private val tickets = ConcurrentHashMap<String, Ticket>()
     private fun ticketFor(kind: String, a: JSONObject, payload: JSONObject): String {
