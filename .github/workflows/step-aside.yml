@@ -1,0 +1,51 @@
+name: Step aside
+
+# A task on the PC's screen (R48, docs/rewrite/step-aside.md): Atlas gets his own window out of the way, works in another app, asks, and comes back.
+# The real app on a real Windows desktop, with made-up apps and a pretend AI on the same machine. It never publishes anything.
+on:
+  push:
+    branches: ['pc-step-aside*', 'atlas-one']
+    paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'rust/crates/atlas-node/**', '.github/workflows/step-aside.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: step-aside-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pc:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      ATLAS_GUARD_LOG: ${{ github.workspace }}/netguard.txt
+      ATLAS_GUARD_OK: github.com,githubusercontent.com
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: The tests stay on this machine
+        shell: pwsh
+        run: ..\tools\ci\offline.ps1
+      - name: The rules and the steps, with a made-up Windows
+        run: node --no-warnings --import ./test/rust.mjs --test --test-reporter=spec test/selfapprove.test.mjs
+      - name: A screen as large as his
+        shell: pwsh
+        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { "stays as it is - $_" }
+      - name: The real app, whole tasks, at 100, 150 and 200 %
+        run: npm run test:step
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: step-aside-pictures
+          path: desktop/test/step-shots
+      # nothing tried to leave this machine (desktop/netguard.js, atlas-core http.rs)
+      - name: No test reached for the internet
+        if: always()
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: if [ -s netguard.txt ]; then sort netguard.txt | uniq -c; exit 1; fi

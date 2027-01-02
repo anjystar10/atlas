@@ -19,6 +19,7 @@
     "test:erase": "node --no-warnings --import ./test/offline.mjs test/erase.e2e.mjs",
     "test:shield": "electron --no-sandbox test/shield.e2e.js",
     "test:hand": "electron --no-sandbox test/realhand.e2e.js && electron --no-sandbox --force-device-scale-factor=1.5 test/realhand.e2e.js && electron --no-sandbox test/seen.e2e.js && electron --no-sandbox --force-device-scale-factor=1.5 test/seen.e2e.js",
+    "test:step": "electron --no-sandbox test/step.e2e.js",
     "test:voices": "electron --no-sandbox test/voices.e2e.js",
     "test:mail": "node --no-warnings --import ./test/offline.mjs test/mail.e2e.js",
     "test:browser": "electron --no-sandbox test/browser.e2e.js && electron --no-sandbox test/botjob.e2e.js && electron --no-sandbox test/files.e2e.js",
