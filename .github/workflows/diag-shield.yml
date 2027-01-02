@@ -1,0 +1,19 @@
+name: Diag shield
+# only on diag-shield (never merge): the input shield test many times over, to see where a slow run spends its time
+on: { push: { branches: ['diag-shield'] } }
+permissions: { contents: read }
+jobs:
+  many:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] } }
+    defaults: { run: { working-directory: desktop, shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts; node node_modules/electron/install.js
+      - run: |
+          $bad = 0
+          foreach ($i in 1..8) { "=== try $i"; npx electron --no-sandbox test/shield.e2e.js 2>$null; if ($LASTEXITCODE) { $bad++ } }
+          "slow or failed: $bad of 8"; exit 0
