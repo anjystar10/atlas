@@ -6,7 +6,7 @@ set -u
 [[ "$(adb shell getprop ro.kernel.qemu; adb shell getprop ro.boot.qemu)" == *1* ]] || { echo "not an emulator"; exit 2; }
 P=com.anjy.atlas; bad=0
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk > /dev/null && adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > /dev/null || exit 2
-adb shell locksettings set-pin 1234; adb shell svc power stayon true; adb shell cmd connectivity airplane-mode enable   # no network
+adb shell locksettings set-pin 1234; adb shell svc power stayon true; bash tools/ci/offline-emulator.sh || exit 1   # no network
 adb shell input text 1234; adb shell input keyevent 66; sleep 2
 adb shell cmd notification allow_listener $P.test/$P.outside.Ears
 for tool in 0 1; do

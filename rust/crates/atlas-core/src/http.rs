@@ -64,18 +64,19 @@ pub fn only_this_machine() {
     ONLY_HERE.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Is this a test run that must not reach the internet? Never by itself on a phone: there only [`only_this_machine`] does it, which nothing in the app
-/// calls. Elsewhere on a GitHub machine, or with `ATLAS_GUARD=on` (Gradle's unit tests); `ATLAS_GUARD=off` is for a job that must download.
+/// Is this a test run that must not reach the internet? In an app that is given to anybody, on any device, only [`only_this_machine`] can say so, and nothing in the
+/// apps calls it. A build for tests (`debug_assertions`) also holds on a CI machine and with `ATLAS_GUARD=on` (Gradle's unit tests); `ATLAS_GUARD=off` is for
+/// a job that must download.
 fn guarded() -> bool {
     static RUN: OnceLock<bool> = OnceLock::new();
     ONLY_HERE.load(std::sync::atomic::Ordering::SeqCst)
-        || *RUN.get_or_init(|| !cfg!(target_os = "android") && test_run(|k| std::env::var(k).ok()))
+        || *RUN
+            .get_or_init(|| test_run(cfg!(debug_assertions) && !cfg!(target_os = "android"), |k| std::env::var(k).ok()))
 }
 
-fn test_run(var: impl Fn(&str) -> Option<String>) -> bool {
+fn test_run(for_tests: bool, var: impl Fn(&str) -> Option<String>) -> bool {
     let is = |k: &str, v: &str| var(k).is_some_and(|x| x.eq_ignore_ascii_case(v));
-    let github = is("CI", "true") && is("GITHUB_ACTIONS", "true") && var("GITHUB_RUN_ID").is_some();
-    !is("ATLAS_GUARD", "off") && (github || is("ATLAS_GUARD", "on"))
+    for_tests && !is("ATLAS_GUARD", "off") && (is("CI", "true") || is("ATLAS_GUARD", "on"))
 }
 
 fn here(host: &str) -> bool {
@@ -90,10 +91,21 @@ fn real(host: &str) -> bool {
     !set_aside && !["192.0.2.", "198.51.100.", "203.0.113."].iter().any(|x| h.starts_with(x))
 }
 
+/// Who was asked for and refused, in order.
+static REFUSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The addresses a test run asked for and didn't get, for the test to answer for (on a phone there is no file to read them from).
+pub fn refused_so_far() -> Vec<String> {
+    REFUSED.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
 /// Said aloud, and a real address is noted in the file `ATLAS_GUARD_LOG` names: CI fails when it holds anything.
 #[allow(clippy::print_stderr)]
 fn refused(host: &str) {
     eprintln!("[netguard] REFUSED {host}");
+    if let Ok(mut l) = REFUSED.lock() {
+        l.push(host.to_owned());
+    }
     tracing::error!(target: "atlas::http", host, "a test tried to reach the internet: refused");
     if let Some(f) = std::env::var_os("ATLAS_GUARD_LOG").filter(|_| real(host)) {
         use std::io::Write;
@@ -345,7 +357,8 @@ pub async fn try_send_idle(
         return Err(SendError::NotSent(cleartext_refused(url.host_str().unwrap_or("?")).service(service)));
     }
     // an address written as numbers never passes [`Names`]
-    if let Some(host) = url.host_str().filter(|h| guarded() && !here(h)) {
+    let number = |h: &str| h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+    if let Some(host) = url.host_str().filter(|h| number(h) && guarded() && !here(h)) {
         refused(host);
         return Err(SendError::NotSent(Failure::new(Kind::Offline).service(service)));
     }
@@ -445,43 +458,46 @@ mod tests {
     use super::*;
     use crate::{Kind, rt};
 
-    /// His installed app: one variable left behind by some other program doesn't shut it off from the world.
+    /// An app that is given to anybody never listens to variables.
     #[test]
-    fn the_guard_needs_all_of_githubs_marks_or_its_own() {
-        let with =
-            |vars: &[(&str, &str)]| test_run(|k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned()));
-        assert!(
-            !with(&[])
-                && !with(&[("CI", "true")])
-                && !with(&[("CI", "true"), ("GITHUB_ACTIONS", "true")])
-                && !with(&[("GITHUB_RUN_ID", "1")])
-        );
-        let github = [("CI", "true"), ("GITHUB_ACTIONS", "true"), ("GITHUB_RUN_ID", "1")];
-        assert!(
-            with(&github)
-                && with(&[("ATLAS_GUARD", "on")])
-                && !with(&[github[0], github[1], github[2], ("ATLAS_GUARD", "off")])
-        );
+    fn only_a_build_for_tests_listens_to_variables() {
+        let with = |for_tests: bool, vars: &[(&str, &str)]| {
+            test_run(for_tests, |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned()))
+        };
+        let all = [("CI", "true"), ("GITHUB_ACTIONS", "true"), ("ATLAS_GUARD", "on")];
+        assert!(!with(false, &all) && with(true, &all) && with(true, &all[..1]) && with(true, &all[2..]));
+        assert!(!with(true, &[]) && !with(true, &[("CI", "true"), ("ATLAS_GUARD", "off")]));
     }
 
-    /// Whatever way a request is built, a guarded run keeps it on this machine. (The names can't exist: nobody is reached should this fail.)
+    /// Whatever way a request is built, a guarded run keeps it on this machine, and it's the guard that does: each name is on its list. (A name that merely can't be
+    /// found would fail as well, and prove nothing.)
     #[test]
     fn a_test_run_never_leaves_this_machine() {
         only_this_machine();
-        let mut ways =
-            vec![get("https://sync.invalid/rest"), post_quick("https://sync.invalid/rest"), get("https://192.0.2.1/")];
-        ways.push(client().map(|c| c.get("https://sync.invalid/direct")));
-        for req in ways {
-            let t = std::time::Instant::now();
+        let asked = |host: &str| refused_so_far().iter().filter(|h| *h == host).count();
+        // through try_send_idle: a name comes to `Names`, an address is stopped before
+        for (host, req) in [
+            ("one.guard.test", get("https://one.guard.test/rest")),
+            ("two.guard.test", post_quick("https://two.guard.test/rest")),
+            ("192.0.2.1", get("https://192.0.2.1/")),
+        ] {
             let got = crate::rt::block_on(async move { Ok(try_send_idle(req?, Duration::from_secs(5), "test").await) })
                 .unwrap();
             assert!(matches!(got, Err(SendError::NotSent(ref f)) if matches!(f.kind, Kind::Offline)), "{got:?}");
-            assert!(t.elapsed() < Duration::from_secs(4));
+            assert!(asked(host) >= 1, "{host}: {:?}", refused_so_far());
         }
-        // and not through the client itself either
+        // through the client itself there is only `Names`
         let direct =
-            crate::rt::block_on(async { Ok(client()?.get("https://sync.invalid/").send().await.is_err()) }).unwrap();
-        assert!(direct);
+            crate::rt::block_on(async { Ok(client()?.get("https://three.guard.test/").send().await.is_err()) })
+                .unwrap();
+        assert!(direct && asked("three.guard.test") >= 1, "{:?}", refused_so_far());
+        assert!(
+            real("x.supabase.co")
+                && real("example.com")
+                && !real("sync.invalid")
+                && !real("a.test")
+                && !real("192.0.2.1")
+        );
         assert!(
             here("127.0.0.1")
                 && here("localhost")

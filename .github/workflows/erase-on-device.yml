@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: erase-on-device
+  group: erase-on-device-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   erase:

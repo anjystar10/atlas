@@ -61,8 +61,6 @@ class FilesOnDevice : Instrumentation() {
             SpeakOnDevice.run(this, ::check)   // R35: a reply spoken while it is written, through the real loudspeaker
             ConversationOnDevice.run(this, ::check)   // R35-R3: the real conversation and its voice, with a pretend Gemini on this phone
             ConversationOnDevice.throughRust(this, ::check)   // R38: all of it again, as with "New Engine for Thinking" on in Me
-            check("an address on the internet is refused", try { java.net.URL("https://sync.invalid/").openConnection().getInputStream(); false } catch (_: java.io.IOException) { true }, null)
-            check("nothing tried to reach the internet", NoInternet.failure() == null, NoInternet.failure())
             VoicesOnDevice.run(this, File(pdfs, "voices"), ::check)
             HearingOnDevice.run(this, ::check)   // R22: a kept recording, its sheet and its Delete
             // the fade over the tab bar in two passes is the picture it was as one shader made of two (which crashed the emulator)
@@ -84,6 +82,8 @@ class FilesOnDevice : Instrumentation() {
                 }
                 check("the fade looks as it did (${if (dark) "dark" else "light"}, $h of $full)", worst in 0..3, "the biggest difference in any colour is $worst of 255")
             }
+            check("the guard holds, in Java and in Rust", NoInternet.holds(), NoInternet.tried)
+            check("nothing tried to reach the internet", NoInternet.failure() == null, NoInternet.failure())   // last: whatever any check above tried
         } catch (t: Throwable) { ok = false; out.append("FAIL ").append(t).append('\n').append(t.stackTraceToString().take(1500)) }
         dir.deleteRecursively()
         finish(if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "\n$out" + if (ok) "FILES ON DEVICE OK" else "FILES ON DEVICE FAILED") })

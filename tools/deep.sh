@@ -41,6 +41,8 @@ if ! adb install -r -g "$APK" > "$OUT/install.txt" 2>&1; then
   printf '# Deep test: %s\n\nINSTALL FAILED: %s\n' "$PART" "$(cat "$OUT/install.txt")" > "$OUT/findings.md"
   kill $LOGCAT_PID 2>/dev/null; exit 0
 fi
+# Atlas never reaches the internet in here, whatever is pressed (its stand-in AI is on this phone's own 127.0.0.1): not his live project, not a real AI service
+bash tools/ci/offline-emulator.sh $PKG >> "$OUT/steps.txt" 2>&1 || { log "ATLAS COULD NOT BE CUT OFF: nothing was run"; exit 2; }
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
 adb shell cmd appops set $PKG POST_NOTIFICATION allow 2>/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null

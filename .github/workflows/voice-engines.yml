@@ -18,6 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  ATLAS_GUARD_LOG: ${{ github.workspace }}/netguard.txt
 
 jobs:
   sherpa-linux-x64:
@@ -88,6 +89,12 @@ jobs:
             echo "::error title=live_sherpa failure::${ERR:-exit $RC}"
             exit "$RC"
           fi
+      # nothing tried to leave this machine (desktop/netguard.js, atlas-core http.rs)
+      - name: No test reached for the internet
+        if: always()
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: if [ -s netguard.txt ]; then sort netguard.txt | uniq -c; exit 1; fi
 
   sherpa-android-arm64:
     name: sherpa-onnx Android arm64 cross-link + size delta

@@ -2,6 +2,7 @@
 // or broken model can't freeze the app, and closing it gives all its memory back (index.js closes it when it's been quiet).
 // Messages in: { load }, { say } (text already in plain words, say.js), { stop }. Out: { ready }, { piece }, { failed }.
 'use strict';
+require('../netguard').install();   // (a process of its own: in a test it stays off the internet too)
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

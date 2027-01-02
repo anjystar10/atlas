@@ -7,6 +7,11 @@ on:
     paths: ['desktop/**', '.github/workflows/real-hand.yml']
     branches-ignore: [main, v08]
 
+# a newer push to the same branch replaces the runs of the older one (never on main or v08)
+concurrency:
+  group: real-hand-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/v08' }}
+
 jobs:
   pc:
     runs-on: windows-latest
@@ -20,9 +25,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm run test:hand
+      # everything that has to be fetched, and then nothing these programs do leaves this machine
       # and the app as it is installed (built here, published nowhere): the native part is in it and runs, and nobody else's script does
       - run: npx electron-builder --win nsis --x64 --publish never
+      - name: The version he has now
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release download desktop --pattern Atlas-Setup.exe --dir old
+      - name: The tests stay on this machine
+        shell: pwsh
+        run: ..\tools\ci\offline.ps1
+      - run: npm run test:hand
       - name: The packed app
         shell: pwsh
         env:
@@ -30,7 +42,7 @@ jobs:
           ATLAS_DATA: ${{ runner.temp }}\atlas-packed
           ATLAS_STEPS: '["document.querySelector(\"[data-tab=log]\").click()","console.error(\"a script ran\")"]'
         run: |
-          New-Item -ItemType Directory -Force shots, $env:ATLAS_DATA | Out-Null
+          New-Item -ItemType Directory -Force shots, $env:ATLAS_DATA | Out-Null; Set-Content (Join-Path $env:ATLAS_DATA 'MADE-UP-DATA') ''   # (without this mark the packed app doesn't start on other data: netguard.js)
           if (-not (Test-Path dist\win-unpacked\resources\app.asar.unpacked\hand\build\atlas_hand.node)) { throw 'the native part is not in the app' }
           $p = Start-Process dist\win-unpacked\Atlas.exe -PassThru -RedirectStandardOutput shots\out.txt -RedirectStandardError shots\err.txt
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw 'it did not finish' }
@@ -51,7 +63,7 @@ jobs:
           foreach ($how in 'missing', 'broken') {
             if ($how -eq 'missing') { Remove-Item $f } else { Set-Content $f 'not a program' }
             Remove-Item -Recurse -Force shots2 -ErrorAction SilentlyContinue; New-Item -ItemType Directory shots2 | Out-Null
-            $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-$how"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null
+            $env:ATLAS_DATA = Join-Path $env:RUNNER_TEMP "atlas-$how"; New-Item -ItemType Directory -Force $env:ATLAS_DATA | Out-Null; Set-Content (Join-Path $env:ATLAS_DATA 'MADE-UP-DATA') ''
             $p = Start-Process dist\win-unpacked\Atlas.exe -PassThru -RedirectStandardOutput shots2\out.txt -RedirectStandardError shots2\err.txt
             if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; throw "$how`: it did not finish" }
             if (-not (Test-Path shots2\shot-0.png)) { throw "$how`: the page never opened" }
@@ -61,9 +73,7 @@ jobs:
           Copy-Item keep.node $f -Force
       - name: The installer, over the version he has now
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release download desktop --pattern Atlas-Setup.exe --dir old
           # what was published can be replaced while this runs, and an installer can end before Windows shows its files: say which it was
           # the published installer sometimes crashes on a PC without Atlas, before it writes anything (electron-builder's own code, docs/rewrite/v127.md):
           # tried a few times, each crash shown. Our own new installer below gets one try

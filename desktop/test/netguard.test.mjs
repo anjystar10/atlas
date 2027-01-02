@@ -32,15 +32,36 @@ test('it is the first thing the app does', () => {
   const s = fs.readFileSync(path.join(root, 'main.js'), 'utf8'), at = s.indexOf("require('./netguard').install(app)"); assert.ok(at > 0);
   assert.deepEqual([...s.slice(0, at).matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]), ['electron']);
 });
-test('his installed app never switches it on by itself: nothing short of made-up data or a real GitHub machine does', () => {
-  const { wanted } = createRequire(import.meta.url)('../netguard.js'), gh = { CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', RUNNER_TEMP: os.tmpdir() };
-  // whatever single variable some other program may have left on his PC, and all of GitHub's but one
-  const his = [{}, { CI: 'true' }, { CI: '1', NODE_ENV: 'test' }, { ATLAS_GUARD: 'on' }, { ATLAS_GUARD: 'on', CI: 'true', ATLAS_GUARD_LOG: 'x' }, { ATLAS_DATA: '' }, { ...gh, RUNNER_TEMP: path.join(os.tmpdir(), 'not there') }];
-  for (const k of Object.keys(gh)) his.push({ ...gh, [k]: undefined });
-  for (const env of his) assert.equal(wanted(true, env), false, JSON.stringify(env));
-  assert.equal(wanted(true, gh), true, 'the packed app on a GitHub machine'); assert.equal(wanted(true, { ATLAS_DATA: 'd', ATLAS_GUARD: 'off' }), true);
-  assert.equal(wanted(false, { CI: 'true' }), true); assert.equal(wanted(false, { ATLAS_GUARD: 'on' }), true); assert.equal(wanted(false, { ...gh, ATLAS_GUARD: 'off' }), false); assert.equal(wanted(false, {}), false);
-  // and the app asks with the truth about itself
-  assert.match(fs.readFileSync(path.join(root, 'netguard.js'), 'utf8'), /wanted\(!!\(app && app\.isPackaged\)\)/);
-  assert.ok(!/ATLAS_(?:DATA|GUARD)\s*=[^=]/.test(['main.js', 'preload.js'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('')), 'nothing in the app sets them');
+const { wanted, installedWith, MARK } = createRequire(import.meta.url)('../netguard.js');
+test('his installed app: no variable turns it on, and nothing makes it open his data without the internet', () => {
+  const gh = { CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', RUNNER_TEMP: os.tmpdir() };
+  for (const env of [{}, gh, { ATLAS_GUARD: 'on' }, { ATLAS_DATA: 'x' }, { ...gh, ATLAS_GUARD: 'on', ATLAS_DATA: 'x', ATLAS_GUARD_LOG: 'y' }]) assert.equal(wanted(true, env), false, JSON.stringify(env));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-his-')), his = path.join(base, 'Atlas'), made = path.join(base, 'made'); fs.mkdirSync(path.join(his, 'inside'), { recursive: true }); fs.mkdirSync(made);
+  assert.equal(installedWith('', his), 'his'); assert.equal(installedWith(undefined, his), 'his'); assert.equal(installedWith(made, his), 'refused', 'a folder without the mark'); assert.equal(installedWith(path.join(base, 'none'), his), 'refused');
+  for (const d of [his, path.join(his, 'inside'), base, path.join(his, '..', 'Atlas')]) { fs.writeFileSync(path.join(d, MARK), ''); assert.equal(installedWith(d, his), 'refused', 'his own folder, marked or not: ' + d); }
+  fs.writeFileSync(path.join(made, MARK), ''); assert.equal(installedWith(made, his), 'made-up'); assert.equal(wanted(true, {}, true), true);
+  // run from its source, and in the tests
+  assert.equal(wanted(false, { CI: 'true' }), true); assert.equal(wanted(false, { ATLAS_GUARD: 'on' }), true); assert.equal(wanted(false, { ...gh, ATLAS_GUARD: 'off' }), false); assert.equal(wanted(false, {}), false); assert.equal(wanted(false, { ATLAS_DATA: 'd', ATLAS_GUARD: 'off' }), true);
+  const src = ['main.js', 'preload.js'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join(''); assert.ok(!/ATLAS_(?:DATA|GUARD)\s*=[^=]/.test(src) && !src.includes(MARK), 'nothing in the app sets them');
+});
+test('a thread of a test is behind it too', () => {
+  const file = path.join(path.dirname(log), 'thread.mjs'); fs.writeFileSync(file, "import { parentPort } from 'node:worker_threads'; fetch('https://sync.example.com/').then(() => parentPort.postMessage('through'), (e) => parentPort.postMessage(e.cause.message));");
+  const r = spawnSync(process.execPath, ['--import', './test/offline.mjs', '-e', `new (require('worker_threads').Worker)(${JSON.stringify(file)}).on('message', (m) => console.log(m))`], { cwd: root, encoding: 'utf8', env: { ...process.env, ATLAS_GUARD_LOG: '' } });
+  assert.match(r.stdout, /a test may not reach/, r.stderr);
+});
+test('every test that Node or Electron runs, here and in CI, is behind it', () => {
+  const held = (f) => { const t = fs.readFileSync(path.join(root, f), 'utf8'); return /require\('\.\/offline(?:\.js)?'\)|require\('\.\.\/(?:main\.js|netguard)'\)|crawl-main/.test(t); }, bad = [];
+  const look = (where, line) => {
+    for (const c of line.split(/&&|\|\||;/)) {
+      if (/\bnode\b.*(?:--test\b|\btest\/)/.test(c) && !/--import \.\/(?:desktop\/)?test\/(?:offline|rust)\.mjs/.test(c)) bad.push(`${where}: ${c.trim()}`);
+      const e = /\belectron\b.*?\b(test\/[\w.-]+\.m?js)/.exec(c); if (e && !/--import/.test(c) && !held(e[1])) bad.push(`${where}: ${c.trim()}`);
+    }
+  };
+  for (const [name, c] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts)) if (name.startsWith('test') && name !== 'test:browser') look(name, c);
+  const dir = path.join(root, '..', '.github', 'workflows');
+  // (rules-cases and consent-*.mjs only write cases to a file; they ask nobody)
+  for (const f of fs.readdirSync(dir)) for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) if (/\brun:|^\s+(?:npx|node|npm) /.test(l) && !/rust\/crates|crates\/atlas-rules|"desktop\/test\/\$g"/.test(l)) look(f, l);
+  assert.deepEqual(bad, []);
+  // and every packed app that CI starts is given made-up data, marked as such
+  for (const f of fs.readdirSync(dir)) { const t = fs.readFileSync(path.join(dir, f), 'utf8'); if (/win-unpacked\\Atlas\.exe/.test(t)) assert.ok(t.includes('ATLAS_DATA') && t.includes(MARK), f); }
 });

@@ -28,6 +28,8 @@ log "install $APK"
 if ! adb install -r -g "$APK" > "$OUT/install.txt" 2>&1; then
   cat "$OUT/install.txt"; log "INSTALL FAILED"; exit 2
 fi
+# Atlas never reaches the internet in here, whatever is pressed (its stand-in AI is on this phone's own 127.0.0.1): not his live project, not a real AI service
+bash tools/ci/offline-emulator.sh $PKG >> "$OUT/steps.txt" 2>&1 || { log "ATLAS COULD NOT BE CUT OFF: nothing was run"; exit 2; }
 adb logcat -c
 
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -226,17 +228,7 @@ fi
 if adb shell pidof $PKG >/dev/null; then log "main app still running after the wake word engine: yes"; else log "main app still running after the wake word engine: NO"; fi
 adb shell ps -A | grep "$PKG" > "$OUT/processes.txt"
 
-# Sync with the real cloud: link a new device, let it sync, keep the link code so the records can be checked
-log "sync"
-launch me
-for i in 1 2 3 4 5 6 7 8 9 10; do if tap_desc "Link a New Device"; then log "linked"; break; fi; up; done
-sleep 20; shot sync-linked
-# the code is kept encrypted since 0.12.1 (it's in no file any more): read it from Your Devices, where Atlas shows it
-for i in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
-  grep -o 'ATLS-[A-Z0-9-]*' /tmp/ui.xml | head -1 > "$OUT/sync-code.txt"; [ -s "$OUT/sync-code.txt" ] && break; up; done
-adb shell "cat /data/data/$PKG/files/sync-state.json" | head -c 300 > "$OUT/sync-state.txt" 2>&1
-adb logcat -d -s AtlasSync:V > "$OUT/sync-log.txt" 2>&1
-log "sync code: $(cat "$OUT/sync-code.txt")"
+# (Linking a device here would sync with his live project: the two-device tests do that against a stand-in, desktop/test/two-device-*.mjs and link.e2e.mjs.)
 
 # The secret canary: fake secrets planted where 0.12.0 kept them in plain text, the network off (see the script)
 log "secret canary"

@@ -463,6 +463,23 @@ pub fn net_only_this_machine() {
     atlas_core::http::only_this_machine();
 }
 
+/// For tests on a phone: does a request to `url` get an answer? (To show that it doesn't.)
+#[uniffi::export]
+pub fn brain_try_reach(url: &str) -> bool {
+    let url = url.to_owned();
+    let ask = async move {
+        let req = atlas_core::http::get(&url)?;
+        Ok(atlas_core::http::try_send_idle(req, std::time::Duration::from_secs(8), "a test").await.is_ok())
+    };
+    atlas_core::rt::block_on(ask).unwrap_or(false)
+}
+
+/// For tests on a phone: the addresses the core asked for since [`net_only_this_machine`] and didn't get.
+#[uniffi::export]
+pub fn net_refused() -> Vec<String> {
+    atlas_core::http::refused_so_far()
+}
+
 /// Executes one provider HTTP turn through `atlas-core`'s pooled client and runtime.
 #[uniffi::export]
 pub fn brain_call_turn(req: BrainCallRequest) -> Result<BrainTurn, BrainError> {
