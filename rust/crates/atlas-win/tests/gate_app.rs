@@ -518,6 +518,27 @@ impl Driver {
         }
     }
 
+    /// R25-R10: a request that came while the display was dark has been seen by nobody, and the click that wakes it says nothing.
+    fn sleeping_screen(&self) {
+        let ms = |n: u64| std::thread::sleep(Duration::from_millis(n));
+        self.now_waiting(&[("pay", "p-dark0")]);
+        let at = self.allow_button("pay", "p-dark0");
+        self.outcome();
+        atlas_win::onscreen::pretend_asleep(true);
+        self.now_waiting(&[("pay", "p-dark")]);
+        ms(1500);
+        self.input.jump_and_click(at, Duration::ZERO);
+        atlas_win::onscreen::pretend_asleep(false);
+        let o = self.outcome();
+        println!("the click that wakes the display: {o:?}");
+        assert_eq!(o.yeses(), 0, "allowed in the dark");
+        ms(600);
+        self.now_waiting(&[("pay", "p-dark")]);
+        let at = self.allow_button("pay", "p-dark");
+        self.input.jump_and_click(at, Duration::ZERO);
+        assert_eq!(self.outcome().yeses(), 1, "locked out after the display slept");
+    }
+
     /// R25-R3: a no answers what it was pressed on, or nothing.
     fn changes_under_deny(&self, deny: (i32, i32)) {
         let ms = |n: u64| std::thread::sleep(Duration::from_millis(n));
@@ -569,7 +590,13 @@ impl Driver {
         tabs(2);
         self.input.enter();
         let o = self.outcome();
-        assert_eq!(o.yeses(), 1, "the second is ALLOW: {o:?}");
+        if cfg!(windows) {
+            // these Tabs are made up, and Windows says so: they don't bring the keyboard to ALLOW (ONE-R1)
+            assert_eq!((o.yeses(), o.dropped), (0, 0), "a made-up Tab brought the keyboard to ALLOW: {o:?}");
+            assert!(steady::sent_back() > 0, "ALLOW never got it, so this proves nothing");
+        } else {
+            assert_eq!(o.yeses(), 1, "the second is ALLOW: {o:?}");
+        }
         // ALLOW has the focus when another request takes its place
         for hang in [0_u64, 800] {
             self.now_waiting(&[("pay", "p-8")]);
@@ -585,7 +612,8 @@ impl Driver {
             ms(hang);
             let o = self.outcome();
             println!("Enter 150 ms after a new request, app busy {hang} ms: {o:?}");
-            assert_eq!((o.yeses(), o.dropped), (0, 1), "Enter allowed a request that had only just come");
+            let too_soon = u64::from(!cfg!(windows)); // (on Windows ALLOW has given the keyboard back)
+            assert_eq!((o.yeses(), o.dropped), (0, too_soon), "Enter allowed a request that had only just come");
             // Space, a calm second later, talks and answers nothing
             ms(1000);
             self.input.space();
@@ -689,6 +717,27 @@ impl Driver {
                 if tabs == 1 && o.answers != [("p-key".to_owned(), false)] {
                     wrong.push(format!("{how} never reached DENY, so it proves nothing"));
                 }
+            }
+        }
+        // ONE-R1: another program brings the keyboard to ALLOW, and an Enter follows when its press is long forgotten
+        for how in ["post-tabs", "focus-ALLOW"] {
+            self.now_waiting(&[("pay", "p-focus")]);
+            self.on_ui(|ui| ui.invoke_focus_keys());
+            let at = self.allow_button("pay", "p-focus");
+            self.raw_outcome();
+            let before = steady::sent_back();
+            from_outside(how, at);
+            std::thread::sleep(Duration::from_millis(1500));
+            let came = steady::sent_back() - before;
+            self.raw_outcome();
+            self.input.enter();
+            let o = self.raw_outcome();
+            println!("another program, {how}, then Enter: {o:?}; sent back {came} times");
+            if o.refused + o.dropped + o.answers.len() as u64 > 0 {
+                wrong.push(format!("an Enter found ALLOW after {how}: {o:?}"));
+            }
+            if how == "post-tabs" && came == 0 {
+                wrong.push(format!("{how} never reached ALLOW, so it proves nothing"));
             }
         }
         self.on_ui(|ui| ui.invoke_focus_keys());
@@ -832,6 +881,7 @@ impl Driver {
         self.freezes_and_slow_presses();
         self.other_windows_and_moves();
         self.changes_under_deny(deny);
+        self.sleeping_screen();
         self.keys();
         self.other_programs(deny);
         #[cfg(windows)]
@@ -1361,13 +1411,19 @@ mod input {
             (w, p)
         };
         if let Some(label) = how.strip_prefix("invoke-") {
-            return invoke(w, label);
+            return through_uia(w, label, false);
+        }
+        if let Some(label) = how.strip_prefix("focus-") {
+            return through_uia(w, label, true);
         }
         let point = |x: i32, y: i32| LPARAM(((y as isize) << 16) | (x as isize & 0xffff));
         let inside = point(at.x, at.y);
         let key = |up: bool| LPARAM(if up { 0xC01C_0001 } else { 0x001C_0001 });
         let steps: Vec<(u32, usize, LPARAM)> = match how.split_once('-').map_or("", |h| h.1) {
             "" => vec![(WM_MOUSEMOVE, 0, inside), (WM_LBUTTONDOWN, 1, inside), (WM_LBUTTONUP, 0, inside)],
+            "tabs" => {
+                [0x09; 2].iter().flat_map(|k| [(WM_KEYDOWN, *k, key(false)), (WM_KEYUP, *k, key(true))]).collect()
+            }
             "enter" => vec![(WM_KEYDOWN, 0x0D, key(false)), (WM_KEYUP, 0x0D, key(true))],
             // (a pointer that doesn't exist: Windows lets anybody post this too)
             "pointer" => vec![(WM_POINTERDOWN, 0x0016_0001, point(x, y)), (WM_POINTERUP, 0x0004_0001, point(x, y))],
@@ -1392,8 +1448,8 @@ mod input {
         }
     }
 
-    /// Presses the button with this name through UI Automation.
-    fn invoke(w: HWND, label: &str) {
+    /// Presses the button with this name through UI Automation, or only gives it the keyboard.
+    fn through_uia(w: HWND, label: &str, focus: bool) {
         let started = std::time::Instant::now();
         // SAFETY: COM calls on this thread, each checked
         unsafe {
@@ -1406,6 +1462,10 @@ mod input {
                 if let Ok(found) = root.FindAll(TreeScope_Descendants, &all) {
                     for i in 0..found.Length().unwrap_or(0) {
                         let Ok(e) = found.GetElement(i) else { continue };
+                        if focus && e.CurrentName().is_ok_and(|n| n == label) {
+                            println!("SetFocus on {label}: {:?}", e.SetFocus());
+                            return;
+                        }
                         if e.CurrentName().is_ok_and(|n| n == label)
                             && let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                         {

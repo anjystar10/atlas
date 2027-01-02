@@ -12,7 +12,12 @@
 //! - **Wayland** tells no program what lies over it. There the answer is always yes, and a window that covered Atlas isn't
 //!   noticed (docs/rewrite/win-next.md says so).
 //!
+//! And a display that is asleep shows nothing (R25-R10): [`asleep`]. Windows tells when it goes dark and comes back; the X server
+//! is asked (DPMS). When it comes back everything starts again, so the click that wakes it answers nothing.
+//!
 //! If the system can't answer, the answer is no: nothing is allowed that may not have been seen.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use slint::ComponentHandle;
 use slint::winit_030::{WinitWindowAccessor, winit::window::Window};
@@ -41,8 +46,24 @@ fn points(s: &Sight, width: f32, height: f32) -> Vec<(f32, f32)> {
     middle.iter().chain(card.iter().filter(|p| inside(p))).copied().collect()
 }
 
+/// The click test says that the display sleeps: it can only make Atlas allow less.
+static PRETEND: AtomicBool = AtomicBool::new(false);
+
+/// For the click test: as if the display had gone dark, or come back.
+pub fn pretend_asleep(on: bool) {
+    PRETEND.store(on, Ordering::Relaxed);
+}
+
+/// Is the display dark? No, when the system doesn't say (Wayland, an X server without DPMS).
+fn asleep() -> bool {
+    PRETEND.load(Ordering::Relaxed) || imp::asleep()
+}
+
 /// Can he see the button and its card, as far as other windows are concerned?
 pub fn shows(ui: &AppWindow, s: &Sight) -> bool {
+    if asleep() {
+        return false;
+    }
     let window = ui.window();
     let scale = window.scale_factor();
     let size = window.size().to_logical(scale);
@@ -68,12 +89,53 @@ fn ours_at(window: &Window, scale: f32, points: &[(f32, f32)]) -> bool {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)] // two read-only calls about what is on the desktop
+#[allow(unsafe_code)] // two read-only calls about what is on the desktop, and one to be told when the display goes dark
 mod imp {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::winit::window::Window;
-    use windows::Win32::Foundation::{HWND, POINT};
-    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+    use windows::Win32::Foundation::{HANDLE, HWND, POINT};
+    use windows::Win32::System::Power::{
+        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING, PowerSettingRegisterNotification,
+    };
+    use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+    use windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, GA_ROOT, GetAncestor, WindowFromPoint};
+
+    static DARK: AtomicBool = AtomicBool::new(false);
+
+    /// Windows says how the display is: once right away, then at every change. 0 is off; 1 on; 2 dimmed (still to be read).
+    unsafe extern "system" fn told(_: *const c_void, _: u32, setting: *const c_void) -> u32 {
+        // SAFETY: for this one setting Windows passes a POWERBROADCAST_SETTING with a number in it, or nothing
+        if let Some(s) = unsafe { setting.cast::<POWERBROADCAST_SETTING>().as_ref() }
+            && s.PowerSetting == GUID_CONSOLE_DISPLAY_STATE
+        {
+            DARK.store(s.Data[0] == 0, Ordering::Relaxed);
+        }
+        0
+    }
+
+    pub fn asleep() -> bool {
+        // asked for once, for as long as Atlas runs
+        static ASKED: OnceLock<bool> = OnceLock::new();
+        ASKED.get_or_init(|| {
+            let who = DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(told), Context: std::ptr::null_mut() };
+            let mut handle = std::ptr::null_mut();
+            // SAFETY: Windows copies `who`; `told` lives as long as the program, and takes no context
+            unsafe {
+                PowerSettingRegisterNotification(
+                    &raw const GUID_CONSOLE_DISPLAY_STATE,
+                    DEVICE_NOTIFY_CALLBACK,
+                    HANDLE((&raw const who).cast_mut().cast()),
+                    &raw mut handle,
+                )
+            }
+            .is_ok()
+        });
+        DARK.load(Ordering::Relaxed)
+    }
 
     pub fn cannot_know(_: &Window) -> bool {
         false
@@ -95,6 +157,7 @@ mod imp {
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::winit::window::Window;
     use x11rb::connection::Connection as _;
+    use x11rb::protocol::dpms::{ConnectionExt as _, DPMSMode};
     use x11rb::protocol::xproto::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
 
@@ -112,6 +175,16 @@ mod imp {
             RawWindowHandle::Xcb(h) => Some(h.window.get()),
             _ => None,
         }
+    }
+
+    /// The X server's word (DPMS); no, if it has none.
+    pub fn asleep() -> bool {
+        X.with(|x| {
+            let (c, _) = x.as_ref()?;
+            let how = c.dpms_info().ok()?.reply().ok()?;
+            Some(how.state && how.power_level != DPMSMode::ON)
+        })
+        .unwrap_or(false)
     }
 
     /// Wayland: nobody can. X11 always can, so there it is an error.

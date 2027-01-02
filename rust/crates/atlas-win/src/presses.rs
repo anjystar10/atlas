@@ -23,6 +23,8 @@
 //! - A click needs both: the button (or finger) went down by hand, and came up by hand.
 //! - For a second after a press that wasn't proven, nothing of his counts as a yes either ([`DOUBT`]): a program could have
 //!   put the focus on ALLOW just before his own Enter.
+//! - The keyboard's focus counts only where his own Tab brought it ([`tabbed`], ONE-R1): otherwise another program could
+//!   choose what his next Enter answers. `src/steady.rs` asks when an answering button gets the focus.
 //! - UI Automation's Invoke makes no input at all, so there is nothing to note, and it is no yes either.
 //!
 //! What this can't tell apart: Windows counts programs with the "UI access" right as hardware. That takes a signature
@@ -39,7 +41,7 @@ use slint::winit_030::winit::keyboard::{Key, NamedKey};
 use slint::winit_030::winit::platform::windows::EventLoopBuilderExtWindows;
 use slint::winit_030::{EventLoopBuilder, SlintEvent};
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_SPACE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_SPACE, VK_TAB};
 use windows::Win32::UI::Input::{GetCurrentInputMessageSource, IMO_HARDWARE, INPUT_MESSAGE_SOURCE};
 use windows::Win32::UI::WindowsAndMessaging::{
     InSendMessageEx, MSG, SendMessageW, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_POINTERDOWN,
@@ -57,6 +59,8 @@ enum Press {
     Enter,
     /// Space.
     Space,
+    /// Tab, with Shift or without: it moves the focus.
+    Tab,
     /// Any other key: it presses no button.
     OtherKey,
 }
@@ -72,6 +76,7 @@ impl Press {
             WM_TOUCH => &[Self::FingerDown, Self::FingerUp],
             WM_KEYDOWN | WM_SYSKEYDOWN if key == usize::from(VK_RETURN.0) => &[Self::Enter],
             WM_KEYDOWN | WM_SYSKEYDOWN if key == usize::from(VK_SPACE.0) => &[Self::Space],
+            WM_KEYDOWN | WM_SYSKEYDOWN if key == usize::from(VK_TAB.0) => &[Self::Tab],
             WM_KEYDOWN | WM_SYSKEYDOWN => &[Self::OtherKey],
             _ => &[],
         }
@@ -89,6 +94,7 @@ impl Press {
                 Some(match event.logical_key {
                     Key::Named(NamedKey::Enter) => Self::Enter,
                     Key::Named(NamedKey::Space) => Self::Space,
+                    Key::Named(NamedKey::Tab) => Self::Tab,
                     _ => Self::OtherKey,
                 })
             }
@@ -118,6 +124,8 @@ struct Hands {
     down: Option<(Press, bool)>,
     /// The press being handled.
     now: Option<Hand>,
+    /// It is a Tab.
+    tab: bool,
     /// When the last unproven press came.
     unproven: Option<Instant>,
 }
@@ -146,7 +154,7 @@ impl Hands {
             }
             Press::ButtonUp => by_device && self.down.take() == Some((Press::ButtonDown, true)),
             Press::FingerUp => by_device && self.down.take() == Some((Press::FingerDown, true)),
-            Press::Enter | Press::Space | Press::OtherKey => by_device,
+            Press::Enter | Press::Space | Press::Tab | Press::OtherKey => by_device,
         };
         if matches!(press, Press::ButtonUp | Press::FingerUp) {
             self.down = None;
@@ -156,6 +164,12 @@ impl Hands {
         }
         let doubt = self.unproven.is_some_and(|t| at.saturating_duration_since(t) < DOUBT);
         self.now = Some(if yours && !doubt { Hand::Yours } else { Hand::Unproven });
+        self.tab = press == Press::Tab;
+    }
+
+    /// Is a Tab of yours being handled?
+    fn tabbed(&self) -> bool {
+        self.tab && self.now == Some(Hand::Yours)
     }
 }
 
@@ -165,13 +179,19 @@ thread_local! {
     /// that one gets its time when Atlas gets round to the key.
     static TIME: Cell<Option<u32>> = const { Cell::new(None) };
     static ORIGIN: Cell<Option<i32>> = const { Cell::new(None) };
-    static HANDS: RefCell<Hands> = const { RefCell::new(Hands { noted: None, down: None, now: None, unproven: None }) };
+    static HANDS: RefCell<Hands> = const { RefCell::new(Hands { noted: None, down: None, now: None, tab: false, unproven: None }) };
 }
 
 /// Whose hand made the press that is being handled right now; `None` if none is. UI thread only.
 #[must_use]
 pub fn hand() -> Option<Hand> {
     HANDS.with_borrow(|h| h.now)
+}
+
+/// Is the press being handled right now a Tab that a device made? UI thread only.
+#[must_use]
+pub fn tabbed() -> bool {
+    HANDS.with_borrow(Hands::tabbed)
 }
 
 /// winit's window reports this event; call it before anything else looks at it. UI thread only.
@@ -363,12 +383,35 @@ mod tests {
         assert_eq!(h.now(), Some(Hand::Unproven));
     }
 
+    /// ONE-R1: the focus is his only if his own Tab is being handled when it arrives.
+    #[test]
+    fn only_a_tab_of_yours_brings_the_keyboard() {
+        let mut h = World::new();
+        let tab = Press::of_message(WM_KEYDOWN, 0x09);
+        assert!(!h.0.tabbed(), "nothing is pressed");
+        for (hardware, sent, his) in [(true, false, true), (false, false, false), (true, true, false)] {
+            h.calm();
+            h.left_the_queue(tab, hardware);
+            h.event(Some(Press::Tab), sent);
+            assert_eq!(h.0.tabbed(), his, "hardware {hardware}, sent {sent}");
+        }
+        // another key of his moves nothing, and when the Tab is over so is its word
+        h.calm();
+        h.left_the_queue(Press::of_message(WM_KEYDOWN, 0x41), true);
+        h.event(Some(Press::OtherKey), false);
+        assert!(!h.0.tabbed());
+        h.left_the_queue(tab, true);
+        h.event(Some(Press::Tab), false);
+        h.event(None, false);
+        assert!(!h.0.tabbed());
+    }
+
     /// A program moves the focus to ALLOW; his own Enter, meant for something else, follows.
     #[test]
     fn for_a_second_after_a_programs_press_yours_is_no_yes() {
         let mut h = World::new();
         h.left_the_queue(Press::of_message(WM_KEYDOWN, 0x09), false);
-        h.event(Some(Press::OtherKey), false);
+        h.event(Some(Press::Tab), false);
         for (after, hand) in [(300, Hand::Unproven), (600, Hand::Unproven), (200, Hand::Yours)] {
             h.1 += Duration::from_millis(after);
             h.left_the_queue(&[Press::Enter], true);

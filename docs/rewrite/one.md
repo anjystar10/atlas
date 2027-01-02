@@ -4,7 +4,7 @@ King Anjy, 2027-01-02: finish everything and fold the Rust rewrite into the rest
 0.12.7 (his own hand, quicker voice), 0.13.0 (store, sync), 0.14.0 (rules, AI calls, bots, voice helpers) and the new Windows app.
 
 **In one line:** on the phone Rust keeps the data, syncs, talks to the PC and answers the shared rules; the AI calls can go through
-Rust but are switched off until he turns them on; screens, voice playback, trading and the bots still run on the old code. On the PC, the app
+Rust but are switched off until he turns them on; screens, voice playback, sending orders and the bots still run on the old code, but the check before every order is Rust. On the PC, the app
 he uses has no Rust at all, and the new Rust app shows made-up data.
 
 Everything below was read from the code on this branch on 2027-01-02, not from plans.
@@ -17,19 +17,22 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 |---|---|---|
 | Shared rules: what counts as a yes, what bots may do, times and dates, triggers, group chats, e-mail text, attachments, templates, trading limits, updates, clean wording (about 130 rule calls) | **Rust** | on for everyone (`RustCore`). In the first moments after a start, a question from the screen is answered by Kotlin while Rust loads |
 | Reminders, memories, the Log, settings on the phone's disk | **Rust** (`atlas.db`) | "Use the New Engine", on by default. `atlas-state.json` is kept up to date behind it: that is the way back |
-| The chat, bots' files, connections, vault, saved keys | Kotlin | no Rust for them (the keys go through Android's Keystore) |
+| The chat, bots' files, connections, vault, saved keys: keeping them | Kotlin | the keys go through Android's Keystore. **Rust** makes the tables and spreadsheets in bots' files (`BotFileRules`) and joins both devices' lists for Share My AI Keys (`KeyShare`) |
 | Sync with the cloud: what's new, what wins, sending, encryption | **Rust** | same switch. Reading and applying each record is Kotlin |
 | Device Link: messages between phone and PC | **Rust** carries them | same switch. What a message does, and approvals, are Kotlin |
 | Calls to the AI services (Gemini, OpenAI-style, Claude) for the chat and bots | **Kotlin**, unless he turns on "New Engine for Thinking" | its own switch in Me, About, **off** by default. With it on: Rust, words as they're written |
 | Choosing a key, waiting, moving to the next service | Kotlin | with that switch on, Rust answers the small questions inside it (how long to wait, whose fault it was) |
 | Tools Atlas uses, its instructions, deciding what may be said early (`InStep`, `Claims`, `Asks`) | Kotlin | no Rust |
 | The model on the phone itself (offline) | C++ (llama.cpp) | never meant to be Rust |
-| Web search, pictures, e-mail, connections (MCP), the bots' browser | Kotlin | no Rust |
+| Web search, pictures, connections (MCP) | Kotlin | no Rust |
+| E-mail, the bots' browser: fetching, sending, clicking | Kotlin | **Rust** reads, cleans and quotes e-mail text (`MailText`), and decides what in the browser must ask him and what is about money (`BrowserRules`) |
 | Bots: missions, steps, approvals, triggers, budgets | **Kotlin** | the Rust runtime is in the app but its switch has **no button anywhere**, so it can't be on |
-| Trading | **Kotlin** does everything | Rust only checks each decision afterwards and notes differences (shadow mode). It can't place, change or stop an order |
+| Trading: the check before **every** order (his limits, hours, symbols, size rounding, whether he is asked, the order that may be sent), and whether a stop on the other device stops this one | **Rust** (`TradeRules.check`, `.stop…`, called from `Trading.kt`) | on for everyone. If Rust can't answer, the whole Kotlin check runs instead. **A change to these Rust rules changes real orders** |
+| Trading: reading what the AI asked for, his plans, which order protects a position | Kotlin | Rust has the same rules, held to the same cases, but the phone doesn't ask it |
+| Trading: talking to the exchange, sending, changing and cancelling orders, keys | **Kotlin** | the Rust trading *engine* only runs beside it and notes differences (shadow mode); it can't send anything |
 | Cutting a reply into sentences and pieces to say, the sound finish on a finished recording, tidying what was heard, "stop" and "that's all" | **Rust** | "Use the New Engine", on |
 | Starting to speak early: the speaking queue, the finish on sound that is still arriving, words in step, the times in Me, Voice | Kotlin | new in 0.12.7; no Rust yet |
-| The voices (Gemini, ElevenLabs, OpenAI, the laptop's) | Kotlin | Rust has its own callers for three of them; nothing uses them |
+| The voices (Gemini, ElevenLabs, OpenAI, the laptop's): asking them | Kotlin | **Rust** decides how long a key rests, words ElevenLabs' errors and reads the sound files (`RustVoice`). Its own callers for three of the voices aren't used |
 | Fable, George and Daniel on the phone | Kotlin around ONNX Runtime (C++) | no Rust |
 | Hearing (writing down what he says) | Kotlin; the laptop's hearing is Python | Rust reads the answers |
 | When he has stopped talking, and learning his pace | Kotlin | Rust has a copy; only its "how loud is a voice" number is used |
@@ -40,7 +43,7 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Part | What runs it |
 |---|---|
-| **The app he uses** (Electron, `desktop/`): all of it | **JavaScript. No Rust in it.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his voice and hearing on the laptop are Python |
+| **The app he uses** (Electron, `desktop/`): all of it | **JavaScript. No Rust in it.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
 | ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
 
@@ -50,7 +53,7 @@ The new app answers no real request. Its Allow buttons reach stand-ins only, and
 
 1. **AI calls in Rust** (phone): one tap in Me, About. It now speaks as early as the Kotlin way (below).
 2. **The bots' runtime in Rust** (phone): no way to turn it on from the app.
-3. **Trading in Rust:** shadow mode only, on purpose.
+3. **The trading engine in Rust:** shadow mode only, on purpose. (The rules before each order are on: above.)
 4. **The sherpa-onnx wake word, pause finder and offline hearing:** not compiled into the app (`--features sherpa-onnx` is used in CI only).
 5. **Rust's own voice and hearing callers, its "has he finished?" and pace code, its voice cache reader, full-text search of the
    store:** nothing calls them.
@@ -59,8 +62,8 @@ The new app answers no real request. Its Allow buttons reach stand-ins only, and
 
 ## No Rust yet
 
-Phone: the chat store, vault and connections, instructions and tools, e-mail, web, pictures, MCP, the bots' browser, the speaking queue and
-what may be said early, phone control. PC: everything he uses today; for the new app, connecting any page to real data.
+Phone: the chat store, vault and connections, instructions and tools, sending and fetching e-mail, web, pictures, MCP, driving the bots' browser, sending
+orders, the speaking queue and what may be said early, phone control. PC: everything he uses today; for the new app, connecting any page to real data.
 
 ## Making it one: what had to change
 

@@ -13,6 +13,9 @@
 //!
 //! and at the release the button still has the same key and the same place.
 //!
+//! **By key**, a yes also needs the keyboard to have come to the button by your own Tab (ONE-R1). Anything else that puts the
+//! focus there, another program included, gives it straight back to the window, and until it has an Enter says nothing.
+//!
 //! **A no** needs no waiting, but it too answers only what it was pressed on: if the request changed while the button
 //! was held, nothing is answered.
 //!
@@ -229,6 +232,11 @@ impl Tracker {
         self.judged(why)
     }
 
+    /// It was pressed with a key, but nobody knows who brought the keyboard there.
+    pub fn uninvited(&mut self) -> Verdict {
+        self.judged(Some("the keyboard wasn't brought there by your own Tab".into()))
+    }
+
     /// The button for `key`, now at `at`, was pressed with a key of the keyboard, at `made`.
     pub fn key(&mut self, key: &str, at: Option<Place>, waits: bool, made: Instant) -> Verdict {
         let why = if waits { self.hasty(key, at, made) } else { None };
@@ -277,9 +285,18 @@ thread_local! {
     static PASSES: Cell<Passes> = const { Cell::new(Passes { began: None, ended: None, earliest: None }) };
     /// The accepted yes being handled: what its button answers.
     static YES: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Your own Tab brought the keyboard to the yes button that has it now (or its own text box is answering for it).
+    static INVITED: Cell<bool> = const { Cell::new(false) };
 }
 
 static DROPPED: AtomicU64 = AtomicU64::new(0);
+static SENT_BACK: AtomicU64 = AtomicU64::new(0);
+
+/// How often the keyboard came to a yes button by something else than your Tab, and was sent back (for the click test).
+#[must_use]
+pub fn sent_back() -> u64 {
+    SENT_BACK.load(Ordering::Relaxed)
+}
 
 /// How many presses on an answering button didn't count since Atlas started (for the click test).
 #[must_use]
@@ -374,6 +391,22 @@ fn by_a_device(ui: &crate::AppWindow) -> bool {
     }
 }
 
+/// Did your own Tab bring the keyboard to where it is arriving now? `by_tab`: the toolkit says that it went from one thing to
+/// the next. On Windows a device must have made the Tab being handled; X11 and Wayland don't tell.
+fn invited(ui: &crate::AppWindow, by_tab: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use slint::ComponentHandle;
+        use slint::winit_030::WinitWindowAccessor;
+        by_tab && (!ui.window().has_winit_window() || crate::presses::tabbed())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ui;
+        by_tab
+    }
+}
+
 /// Connects the markup's `Steady` global. `say` is told why a press didn't count.
 pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     use slint::ComponentHandle;
@@ -412,7 +445,13 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
     s.on_press(move |key, answers, s, by_mouse, waits| {
         let at = see(&s);
         let verdict = TRACKER.with_borrow_mut(|t| {
-            if by_mouse { t.released(&key, at, waits) } else { t.key(&key, at, waits, made(Instant::now())) }
+            if by_mouse {
+                t.released(&key, at, waits)
+            } else if waits && !INVITED.get() {
+                t.uninvited()
+            } else {
+                t.key(&key, at, waits, made(Instant::now()))
+            }
         });
         if verdict != Verdict::Counts {
             DROPPED.fetch_add(1, Ordering::Relaxed);
@@ -424,6 +463,17 @@ pub fn wire(ui: &crate::AppWindow, say: impl Fn(Verdict) + 'static) {
         verdict == Verdict::Counts
     });
     s.on_done(|| YES.set(None));
+    let weak = ui.as_weak();
+    s.on_keyboard_came(move |by_tab, says_yes| {
+        let his = weak.upgrade().is_some_and(|ui| invited(&ui, by_tab));
+        INVITED.set(his);
+        if !his && says_yes {
+            SENT_BACK.fetch_add(1, Ordering::Relaxed);
+        }
+        his
+    });
+    s.on_keyboard_went(|| INVITED.set(false));
+    s.on_box_answers(|on| INVITED.set(on));
 }
 
 #[cfg(test)]

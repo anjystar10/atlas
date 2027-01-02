@@ -491,3 +491,42 @@ async fn a_whole_answer_has_its_thinking_taken_out_too() {
     };
     assert_eq!(call_turn(&req).await.unwrap().text, "Five.");
 }
+
+/// ONE-R4: a long answer is its words, not what they came wrapped in. 20 MB pass by here, most of it thinking and wrapping.
+#[tokio::test]
+async fn a_long_answer_isnt_thrown_away_for_its_wrapping() {
+    let thought = "x".repeat(1024 * 1024);
+    let mut parts = vec![oa(&json!({ "content": "First. " }), "")];
+    parts.extend((0..20).map(|_| oa(&json!({ "reasoning": thought }), "")));
+    parts.push(oa(&json!({ "content": "Last." }), "stop"));
+    let (at, _) = server(vec![sse(&parts)]).await;
+    let h = ask(&at, Ask { idle: Duration::from_secs(20), ..Ask::default() }).await;
+    assert_eq!(h.answer.expect("the answer was thrown away").text, "First. Last.");
+}
+
+/// What is kept until the end still has a limit, in every style, and a service that never ends is stopped there.
+#[tokio::test]
+async fn an_answer_without_end_is_stopped() {
+    let long = "x".repeat(1024 * 1024);
+    for style in [Style::OpenAi, Style::Gemini, Style::Anthropic] {
+        let mut parts: Vec<String> = match style {
+            Style::Anthropic => {
+                vec![cl(
+                    &json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+                )]
+            }
+            _ => Vec::new(),
+        };
+        parts.extend((0..18).map(|_| match style {
+            Style::OpenAi => oa(&json!({ "content": long }), ""),
+            Style::Gemini => gem(&json!({ "text": long }), ""),
+            Style::Anthropic => cl(
+                &json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": long } }),
+            ),
+        }));
+        let (at, _) = server(vec![sse(&parts)]).await;
+        let h = ask(&at, Ask { style, was: Some(false), idle: Duration::from_secs(20), ..Ask::default() }).await;
+        let e = h.answer.expect_err("it was never stopped");
+        assert!(e.message.contains("too large a reply"), "{}", e.message);
+    }
+}

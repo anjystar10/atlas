@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::Style;
-use crate::http::{Heard, post_events};
+use crate::http::{Heard, MAX_RESPONSE_BODY_BYTES, post_events};
 use crate::pool::{CallFailure, retry_hint};
 use crate::session::{TurnRequest, call_turn_with, parse_whole, prepare_turn};
 use crate::types::{Turn, cut_short, explain_common, parse_args};
@@ -359,6 +359,26 @@ impl Claude {
     }
 }
 
+/// About how much of this event is kept until the answer is over. Its wrapping isn't, nor is thinking that comes apart.
+fn kept(kind: &Kind<'_>, e: &Value) -> usize {
+    let whole = |v: Option<&Value>| v.map_or(0, |v| v.to_string().len());
+    match kind {
+        Kind::Gemini(_) => {
+            let parts = e.pointer("/candidates/0/content/parts").and_then(Value::as_array);
+            let size = |p: &Value| if plain(p) { text_of(p, "text").len() } else { p.to_string().len() };
+            parts.into_iter().flatten().map(size).sum()
+        }
+        Kind::OpenAi(_) => {
+            e.pointer("/choices/0/delta").map_or(0, |d| text_of(d, "content").len() + whole(d.get("tool_calls")))
+        }
+        Kind::Claude(_) => {
+            let said =
+                |d: &Value| ["text", "thinking", "signature", "partial_json"].iter().map(|k| text_of(d, k).len()).sum();
+            whole(e.get("content_block")) + e.get("delta").map_or(0, said)
+        }
+    }
+}
+
 enum Kind<'a> {
     Gemini(Gemini),
     OpenAi(OpenAi<'a>),
@@ -371,6 +391,8 @@ pub struct Answer<'a> {
     words: String,
     /// The service said it's finished: without that, the connection broke off in the middle.
     over: bool,
+    /// How much is being kept ([`kept`]).
+    size: usize,
 }
 
 impl<'a> Answer<'a> {
@@ -381,7 +403,7 @@ impl<'a> Answer<'a> {
             Style::OpenAi => Kind::OpenAi(OpenAi::new(model, was)),
             Style::Anthropic => Kind::Claude(Claude::default()),
         };
-        Self { kind, words: String::new(), over: false }
+        Self { kind, words: String::new(), over: false, size: 0 }
     }
 
     /// The words so far, never the thinking.
@@ -394,9 +416,15 @@ impl<'a> Answer<'a> {
         self.over
     }
 
+    /// Whether there is more than an answer can be: the same limit as for one that comes whole.
+    pub fn too_long(&self) -> bool {
+        self.size > MAX_RESPONSE_BODY_BYTES
+    }
+
     /// One event's data. Says what there is to tell about it, if anything.
     pub fn add(&mut self, event: &Value) -> Option<Said> {
         let before = self.words.len();
+        self.size = self.size.saturating_add(kept(&self.kind, event));
         self.over |= match &mut self.kind {
             Kind::Gemini(g) => g.add(event, &mut self.words),
             Kind::OpenAi(o) => o.add(event, &mut self.words),
@@ -471,7 +499,11 @@ pub async fn write_turn(
             if is_gemini && let Some(e) = event.get("error").filter(|e| e.is_object()) {
                 return Err(gemini_problem(e, &event, req));
             }
-            if let Some(said) = answer.add(&event)
+            let said = answer.add(&event);
+            if answer.too_long() {
+                return Err(CallFailure::new(format!("{service} sent back too large a reply."), 0, false, 0));
+            }
+            if let Some(said) = said
                 && !tell(said)
             {
                 return Err(CallFailure::new(format!("Couldn't reach {service}: stopped"), 0, true, 0));

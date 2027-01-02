@@ -51,9 +51,17 @@ export global Steady {
     // it was pressed. The second value: the id of what it answers. The fourth: with the mouse. The last: it says yes, so it has to have been seen long enough.
     // Does that count?
     callback press(string, string, Sight, bool, bool) -> bool;
+    // the keyboard came to an answering button. The first: from one thing to the next (Tab). The second: it says yes.
+    // Did your own press bring it there?
+    callback keyboard-came(bool, bool) -> bool;
+    // it left again
+    callback keyboard-went();
+    // Enter in the text box that belongs to the button: on while it answers
+    callback box-answers(bool);
     // what followed from a press that counted has been done
     callback done();
-    // counts how often an answering button had the focus when another window took the keyboard: whoever holds the
+    // counts how often an answering button had the focus when another window took the keyboard, or got it by something else
+    // than your own Tab: whoever holds the
     // window's keys then takes the focus back (app.slint, or the open sheet)
     in-out property <int> let-go;
 }

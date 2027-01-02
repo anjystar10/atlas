@@ -14,6 +14,8 @@ and `v125` `ddd9cf0` merged in. Findings: `REVIEW.md` on `rewrite-review`, secti
 | P7-R9, R25-R1 to R25-R5 | `src/steady.rs`, `src/onscreen.rs`, `YesArea` in `ui/shell/widgets.slint`, the `yes` marks in `src/gate.rs` | the one way to answer (below) |
 | R25-R7 | `src/presses.rs`, `platform/gate.rs` | a yes only from a press that Windows says a device made (below) |
 | R25-R8 | `app.rs`, `YesArea` | getting the keyboard back starts the wait again; an answering button gives the focus up |
+| ONE-R1 | `presses.rs`, `steady.rs`, `YesArea` | a yes by key counts only if your own Tab brought the keyboard to that button; otherwise the button gives it straight back |
+| R25-R10, the rest | `onscreen.rs` | a dark display shows nothing: a request that came meanwhile has been seen by nobody, and the click that wakes it answers nothing |
 | R25-R9 | `steady.rs`, `gate.rs`, `guard.rs`, `trade/desk.rs` | every yes names exactly what it answers |
 | P7-R9, R8-R7 | `services.rs` | `approve(job, request, allow)`: a request that isn't the one waiting is not answered |
 | R8-R7 | `screens/bots.rs` | the Bots page's lists change in place too, Deny included |
@@ -189,7 +191,8 @@ in here too.)
 2. P7-R2 stays open until `measure-laptop.ps1` has run on his laptop, with his OK, for both renderers. The default renderer
    is unchanged until then.
 3. When real bots are connected, `atlas-agents` itself has to refuse an answer to a request, question or step that has passed.
-4. A sleeping screen isn't noticed (R25-R10): a request that comes while the display is off counts as seen.
+4. The sleeping screen (R25-R10) was tried with a pretended one: no test machine has a display that really goes dark. Windows' own word
+   for it and X11's (DPMS) are asked; Wayland doesn't tell.
 5. Never tried: two screens with different scales, a screen reader, a real touch screen. Wayland doesn't tell an app what
    covers it, so there a covering window isn't noticed; on Windows, neither is an overlay that lets clicks through.
 6. Sheet, Tag, SecretField and the yes button are shared now; the two screens' kits still have doubles of smaller parts (a

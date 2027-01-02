@@ -152,7 +152,9 @@ export component YesArea inherits Rectangle {
     }
     // pressed with a key somewhere else that belongs to it (Enter in the box of an answer)
     public function press-key() {
+        Steady.box-answers(true);
         root.answer(false);
+        Steady.box-answers(false);
     }
     // a button that has only just been made has been seen by nobody, whatever stood here before
     init => { Steady.look(root.key, { in-view: false }); }
@@ -180,8 +182,15 @@ export component YesArea inherits Rectangle {
     keys := FocusScope {
         enabled: root.takes-keys;
         focus-on-click: false;
+        // only your own Tab brings the keyboard to a yes; anything else gives it back (ONE-R1)
         // (not here and now: Slint is still telling this very button about it)
+        focus-gained(reason) => {
+            if (!Steady.keyboard-came(reason == FocusReason.tab-navigation, root.waits) && root.waits) {
+                Steady.let-go += 1;
+            }
+        }
         focus-lost(reason) => {
+            Steady.keyboard-went();
             if (reason == FocusReason.window-activation) {
                 Steady.let-go += 1;
             }
