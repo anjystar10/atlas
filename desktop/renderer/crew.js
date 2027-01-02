@@ -392,9 +392,11 @@ const moneyAllowedR = (budget, u, amount) => strict('bots.money', () => ({ budge
 const agentSliceR = (callsLeft, msLeft) => strict('bots.agentSlice', () => ({ callsLeft, msLeft }), () => agentSlice(callsLeft, msLeft), (r, own) => ({ maxCalls: lower(r.maxCalls, own.maxCalls), maxMs: lower(r.maxMs, own.maxMs) }));
 const parsePlanTreeR = (text) => rule('bots.planTree', () => ({ text: String(text || '') }), () => parsePlanTree(text));
 const planTextR = (plan) => (plan && plan.length ? rule('bots.planText', () => ({ plan }), () => planText(plan)) : '');
-/** (Only what it looks at is asked about: a mission carries its whole journal. It is filled in where it stands, as before.) */
+/** (Only what it looks at is asked about: a mission carries its whole journal. It is filled in where it stands, as before. A dry run stays one: an answer that would
+ *  take the mark away is no answer, and the JavaScript's is used.) */
 const missionDefaultsR = (j) => rule('bots.mission', () => ({ j: { v: j.v, bot: j.bot, specialist: j.specialist, routine: j.routine, parent: j.parent, createdAt: j.createdAt, workMs: j.workMs, source: j.source, cost: j.cost, verify: j.verify, dryRun: j.dryRun, plan: (j.plan || []).map((p) => ({ depth: p.depth })) } }),
   () => missionDefaults(j), (o) => {
+    if (j.dryRun && o.dryRun !== true) throw new Error('a dry run would become a real one');
     for (const k of ['v', 'bot', 'source', 'cost', 'verify', 'dryRun']) { if (o[k] === undefined) throw new Error('a field is missing'); if (!same(j[k], o[k]) || j[k] == null) j[k] = o[k]; }
     (j.plan || []).forEach((p, i) => { if (p.depth == null) p.depth = o.plan[i].depth; });
     return j;
