@@ -62,6 +62,8 @@ export global Steady {
     // a text box that answers something (by its name) got the keyboard, or has it, and is here: x, y, width, height
     callback box-came(string, length, length, length, length);
     callback box-at(string, length, length, length, length);
+    // what you pressed brings the keyboard to it
+    callback box-opens(string);
     // the keyboard left it, or it is new
     callback box-went(string);
     // a key is about to reach it: what it holds, what the key writes, and whether the key may bring a whole text (Ctrl+V)
@@ -70,6 +72,8 @@ export global Steady {
     callback box-changed(string, string);
     // what it holds now, whoever put it there
     callback box-seen(string, string);
+    // the last press didn't count because the words it sends aren't all yours: they are shown on a card then (YesArea.unproven)
+    in property <bool> not-your-words;
     // only the click test sets this: then a yes button takes the keyboard from anything that asks, so that Atlas's own rule is what sends it back
     in property <bool> any-focus;
     // what followed from a press that counted has been done

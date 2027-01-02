@@ -411,6 +411,15 @@ impl Screen for BotsScreen {
         on!(on_set_access, [cap, level], move |m, _| m.set_access(cap.as_str(), level.as_str()));
         on!(on_trigger_choice, [what, id], move |m, _| m.trigger_choice(what.as_str(), id.as_str()));
         on!(on_answer, [question], move |m, i| m.answer(question.as_str(), i));
+        // the words of the card, not what the box holds by now
+        on!(on_say, [field, question, words], move |m, i| {
+            let words = String::from(words.as_str());
+            if field == "answer" {
+                m.answer(question.as_str(), &Input { answer: words, ..i.clone() })
+            } else {
+                m.send(question.as_str(), &Input { composer: words, ..i.clone() })
+            }
+        });
         on!(on_carry_on, [step], move |m, _| m.carry_on(step.as_str()));
         // every letter: only noted, nothing is drawn again
         let typing = m.clone();

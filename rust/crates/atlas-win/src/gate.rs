@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use crate::services::{
     Bot, Bots, Chat, Commands, Device, Event, Hub, Inbox, Job, Link, Log, LogEntry, Mail, Message, Position, Project,
-    Projects, Services, Trade, Upcoming, Voice,
+    Projects, Services, Trade, Upcoming, Voice, Whose,
 };
 
 /// Is a yes being given right now, and to this (an id)?
@@ -224,7 +224,7 @@ pub fn guard(s: Services, gate: &Gate) -> Services {
 guarded! {
     impl Chat for Arc {
         reads fn messages(&self) -> Vec<Message>;
-        asks fn send(&self, text: &str, spoken: bool) -> bool => false;
+        asks fn send(&self, text: &str, whose: Whose) -> bool => false;
         stops fn stop(&self);
         // it deletes the conversation
         asks fn new_chat(&self);
@@ -319,7 +319,7 @@ mod tests {
     type Call = (&'static str, fn(&Services));
     const ASKS: &[Call] = &[
         ("Chat::send", |s| {
-            s.chat.send("yes", false);
+            s.chat.send("yes", Whose::default());
         }),
         ("Chat::new_chat", |s| s.chat.new_chat()),
         ("Bots::approve", |s| s.bots.approve("j", "r", true)),
@@ -357,7 +357,7 @@ mod tests {
         fn messages(&self) -> Vec<Message> {
             vec![]
         }
-        fn send(&self, _: &str, _: bool) -> bool {
+        fn send(&self, _: &str, _: Whose) -> bool {
             self.hit("Chat::send");
             true
         }
@@ -561,10 +561,10 @@ mod tests {
     #[test]
     fn a_refused_line_is_not_taken() {
         let w = world();
-        assert!(!w.services.chat.send("yes", false));
+        assert!(!w.services.chat.send("yes", Whose::default()));
         assert!(!w.services.commands.run("/new"));
         w.locked.store(false, Ordering::SeqCst);
-        assert!(w.services.chat.send("yes", false));
+        assert!(w.services.chat.send("yes", Whose::default()));
         assert!(w.services.commands.run("/new"));
     }
 

@@ -9,6 +9,13 @@
 //!   that key writes. Your own Ctrl+V counts, as in the app in use today; text that got there in any other way doesn't,
 //!   and neither does anything you add to it. Empty the box, and what you type then is yours.
 //!
+//! Words that aren't yours in this sense may still be what you mean: dictation, the emoji panel, the touch keyboard and programs that
+//! write Yoruba letters for you all send made-up keys (ONE-R8). An answer like that is shown on a card with an ordinary yes
+//! button, and your click there says yes to what you have read.
+//!
+//! The chat's box and the HUD's line are followed in the same way (ONE-R7). Nothing is refused there: a message that isn't proven to be
+//! yours goes without the mark that it is (`services::Whose`), and is never a yes.
+//!
 //! What is seen: the text before each key, and the text after the change that key made. If the text is another one when the
 //! next key comes, or when it is sent, somebody else wrote in it. Whether a press is yours is asked elsewhere
 //! (`src/presses.rs`); here it is told. So this can be tested alone.
@@ -69,6 +76,8 @@ pub struct Boxes {
     /// The last click or Tab of this pass of the event loop, if it was yours.
     last: Option<Brings>,
     focused: Option<Focused>,
+    /// A press of yours opened this box, and the keyboard will come to it in a moment.
+    opened: Option<String>,
     before: Option<Before>,
     /// The words that are yours, and in which box.
     yours: Option<(String, String)>,
@@ -78,6 +87,7 @@ impl Boxes {
     /// A click or a Tab arrives, before anything in the window hears of it.
     pub fn pressed(&mut self, what: Brings, yours: bool) {
         self.last = yours.then_some(what);
+        self.opened = None;
         // the keyboard was there already: your click in the box says that you are
         if let (Some(f), Some(Brings::Click(p))) = (self.focused.as_mut(), self.last)
             && f.area.has(p)
@@ -92,6 +102,14 @@ impl Boxes {
         self.before = None;
     }
 
+    /// A press of yours on something else brings the keyboard to this box: the HUD's TEXT, one of the chat's ideas.
+    pub fn opens(&mut self, field: &str) {
+        match self.focused.as_mut().filter(|f| f.field == field) {
+            Some(f) => f.invited = true,
+            None => self.opened = Some(field.to_owned()),
+        }
+    }
+
     /// The keyboard came to this box. `trusted`: the click test says for its made-up press that it was yours.
     pub fn came(&mut self, field: &str, area: Area, trusted: bool) {
         let invited = match self.last {
@@ -99,7 +117,8 @@ impl Boxes {
             Some(Brings::Click(p)) => area.has(p),
             None => false,
         };
-        self.focused = Some(Focused { field: field.to_owned(), area, invited: invited || trusted });
+        let opened = self.opened.take().is_some_and(|f| f == field);
+        self.focused = Some(Focused { field: field.to_owned(), area, invited: invited || opened || trusted });
     }
 
     /// The box that has the keyboard is here now: it grows with what is written.
@@ -219,6 +238,31 @@ mod tests {
         b.pressed(Brings::Click(IN), false);
         assert!(!b.invited("a"));
         b.pressed(Brings::Click(IN), true);
+        assert!(b.invited("a"));
+    }
+
+    #[test]
+    fn a_button_of_yours_may_open_a_box() {
+        let mut b = Boxes::default();
+        b.pressed(Brings::Click(OUT), true);
+        b.opens("a");
+        b.over(); // the box is made in the next pass
+        b.came("a", BOX, false);
+        assert!(b.invited("a"));
+        // once, for that box, and not after another press
+        b.went("a");
+        b.came("a", BOX, false);
+        assert!(!b.invited("a"));
+        b.opens("a");
+        b.came("b", BOX, false);
+        assert!(!b.invited("b"));
+        b.opens("a");
+        b.pressed(Brings::Click(OUT), true);
+        b.over();
+        b.came("a", BOX, false);
+        assert!(!b.invited("a"));
+        // it has the keyboard already
+        b.opens("a");
         assert!(b.invited("a"));
     }
 

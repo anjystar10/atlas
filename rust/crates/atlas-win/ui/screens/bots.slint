@@ -145,6 +145,13 @@ export global BotsData {
     in property <string> m-earlier;
     in property <string> m-cost;
     in-out property <string> f-answer;
+    // words that answer a question but aren't proven to be yours, on a card (ONE-R8): from which box (empty: no card), which question,
+    // and how many cards there were before this one
+    in-out property <string> w-field;
+    in-out property <string> w-words;
+    in-out property <string> w-question;
+    in-out property <int> w-n;
+    callback say(string, string, string);
     // ---- the Add a Trigger sheet
     in property <string> about;
     in property <[CrewChoice]> t-kinds;
@@ -576,7 +583,13 @@ component Chips inherits VerticalLayout {
 }
 
 export component BotsScreen inherits Rectangle {
-    Undim { sheet: BotsData.sheet; }
+    Undim { sheet: BotsData.sheet + BotsData.w-field; }
+    function show-words(field: string, words: string, question: string) {
+        BotsData.w-n += 1;
+        BotsData.w-words = words;
+        BotsData.w-question = question;
+        BotsData.w-field = field;
+    }
     BreathTimer {
         wanted: BotsData.breathing && Shell.page == "bots";
     }
@@ -843,6 +856,7 @@ export component BotsScreen inherits Rectangle {
                                 written: { field: "composer", words: BotsData.composer };
                                 in-view: !Shell.dim;
                                 yes => { BotsData.send(BotsData.c-question); }
+                                unproven => { root.show-words("composer", BotsData.composer, BotsData.c-question); }
                                 accessible-action-default => {
                                     if (BotsData.c-question == "") {
                                         BotsData.send("");
@@ -1483,6 +1497,7 @@ export component BotsScreen inherits Rectangle {
                         card-w: asked.width;
                         card-h: asked.height;
                         yes => { BotsData.answer(BotsData.m-question-id); }
+                        unproven => { root.show-words("answer", BotsData.f-answer, BotsData.m-question-id); }
                     }
                 }
             }
@@ -1746,6 +1761,30 @@ export component BotsScreen inherits Rectangle {
         Line {
             text: "Phone notifications and opening an app are watched on your phone. A trigger only starts its job: risky steps still ask you.";
             tone: "faint";
+        }
+    }
+    // what you dictated, or another program wrote: you read it here, and your press says that it is your answer
+    if BotsData.w-field != "": Sheet {
+        title: "Send This as Your Answer?";
+        body: "Atlas can't tell that you typed all of this yourself (dictation, emoji and some keyboards look like another program). Read it first.";
+        // the words on the card never change: others come on a card of their own
+        key: "words:" + BotsData.w-n + ":" + BotsData.w-question;
+        answers: BotsData.w-question;
+        primary: "Send It";
+        secondary: "Cancel";
+        yes => {
+            BotsData.say(BotsData.w-field, BotsData.w-question, BotsData.w-words);
+            BotsData.w-field = "";
+        }
+        no => { BotsData.w-field = ""; }
+        dismiss => { BotsData.w-field = ""; }
+        if BotsData.w-field == "answer" && BotsData.m-question != "": Line {
+            text: "It asks: " + BotsData.m-question;
+            tone: "warn";
+        }
+        Serif {
+            text: BotsData.w-words;
+            size: Theme.t-subhead;
         }
     }
     if BotsData.sheet == "give-more": Sheet {
