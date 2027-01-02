@@ -26,7 +26,6 @@ app.whenReady().then(async () => {
   ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });
   // whose hand a press was (realhand.js): PowerShell's is nobody's. The page stands still until it has its answer, so a question nobody answers
   // stops it until Electron happens to clean up, half a minute later or not at all: that is what made this test slow, and now and then fail
-  ipcMain.on('hand:press', (e) => { e.returnValue = { ok: false }; });
   for (const [, asked] of fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8').matchAll(/sendSync\('([^']+)'/g)) assert.ok(ipcMain.listenerCount(asked), `the page waits for an answer to ${asked}, and this test gives none`);
   await win.loadFile(html); win.show(); win.focus(); await sleep(800);
   const page = () => win.webContents.executeJavaScript('({ n, text: t.value })');
