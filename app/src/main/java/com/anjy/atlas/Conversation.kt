@@ -389,6 +389,7 @@ object Conversation {
     private var saying: Voice.Reply? = null
 
     private suspend fun answer(ctx: Context, q: String, spoken: Boolean, reply: Msg, media: List<Attach.Item> = emptyList(), say: Voice.Reply? = null) {
+        if (known(ctx, q, reply, media)) return
         val p = provider(ctx)
         if (p != null) {
             try {
@@ -407,6 +408,22 @@ object Conversation {
         }
         if (media.any { !it.textFile }) { reply.text = "I need an AI service to look at pictures, videos and PDFs. Add a key in Me → Brain."; reply.source = "Atlas"; return }
         offline(ctx, q + withContext(Dispatchers.IO) { media.joinToString("") { Attach.inlineText(it) } }, reply)
+    }
+
+    /** What this phone knows by itself: the time, the date, a timer, when that is all he asked (fast.rs answer). Nothing is sent. False: it's for the AI. */
+    private suspend fun known(ctx: Context, q: String, reply: Msg, media: List<Attach.Item>): Boolean {
+        val t = Instant.now().atZone(Engine.zone); fun f(p: String) = DateTimeFormatter.ofPattern(p, Locale.ENGLISH).format(t)
+        val a = Fast.answer(JSONObject().put("text", q).put("time", f("HH:mm")).put("date", f("EEEE, d MMMM yyyy")).put("day", f("EEEE")).put("year", f("yyyy"))
+            .put("pending", withContext(Dispatchers.IO) { Situation.pending(ctx) }.isNotEmpty()).put("media", media.isNotEmpty()).put("tools", JSONArray(listOf("phone_timer")))) ?: return false
+        val say = a.optString("say").ifEmpty { return false }
+        a.optJSONObject("tool")?.let { c ->   // through the same door as when the AI calls it; if it doesn't work, the AI hears of his request instead
+            val r = Tools.run(ctx, Gemini.Call(c.optString("name"), c.optJSONObject("args") ?: JSONObject(), null))
+            if (r.out.startsWith("Error") || r.step == null) return false
+            reply.steps.add(r.step)
+        }
+        reply.text = Situation.finishReply(ctx, say, say); reply.source = "Atlas"
+        history.add(true to q); history.add(false to reply.text + stepNote(reply.steps)); fixHistory()
+        return true
     }
 
     // ---------------------------------------------------------------- online: Gemini, with tools
@@ -522,8 +539,10 @@ ${Self.describe(ctx)}""", "settings"),
         val chosen = Fast.Plan(q, tools, waits, media.isNotEmpty(), keep.optBoolean("keeps"))
         val inside = Fast.data(now, "") != null   // without Rust the facts stand in the instructions, as they always did
         fun asking(t: String) = if (inside) Fast.data(now, t) ?: "$t\n\n${now.text}" else t
-        suspend fun open(words: String) = withContext(Dispatchers.IO) { Providers.session(ctx, p, history.toList(), asking(words), m, chosen.tools()).also { it.keep = keep } }
-        var session = open(full)
+        suspend fun open(words: String, other: String? = null) = withContext(Dispatchers.IO) { Providers.session(ctx, p, history.toList(), asking(words), m, chosen.tools(), other).also { it.keep = keep } }
+        // (off unless he turns it on in Me, Brain) a simple question to the service's smaller model; it runs no tool: the moment it wants one, or fails, the big one takes over
+        var small = if (Fast.quick(ctx)) chosen.smaller(Providers.baseUrl(ctx, p), Providers.model(ctx, p)) else null
+        var session = open(full, small)
         trip.gather = System.nanoTime() / 1_000_000 - trip.from; trip.of = chosen.of; trip.tools = chosen.count; trip.warm = Fast.ready()
         var final: String? = null
         var steps = 0
@@ -546,6 +565,12 @@ ${Self.describe(ctx)}""", "settings"),
             newFrom = heard.size
             asks = Situation.mayAsk(); if (asks) say?.open()
             val justSaid = heard.drop(answered).takeIf { it.isNotEmpty() && it.none { x -> Asks.action(x, q) } } != null; answered = heard.size   // he just asked something on the side
+            if (small != null) {
+                val t = try { withContext(Dispatchers.IO) { writing.begin(); session.onText = { trip.word(); writing.more(it) }; Thinking.prepare(ctx, session, true); session.call(system) } } catch (_: Gemini.Failure) { null }
+                currentCoroutineContext().ensureActive()
+                if (t != null && t.calls.isEmpty()) { Fast.usedNow(); writing.turnOver(); final = safe(t.text); break }
+                small = null; session = open(full)
+            }
             val turn = try { callWithKeys(ctx, p, session) { writing.begin(); session.onText = { trip.word(); writing.more(it) }; session.onThinking = { trip.thinking(); say?.thinking() }; Thinking.prepare(ctx, session, spoken); session.call(system) } } catch (sw: KeyRouter.SwitchService) {
                 // carry on with the next service; it hears what was already done so nothing is repeated
                 if (!tried.add(sw.to.id)) throw Gemini.Failure(sw.message ?: "All your keys have run out for now.")

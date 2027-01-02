@@ -233,9 +233,9 @@ async function ask(p, url, headers, body, service, timeout, onText, to = null, o
 function params(f) { return f.parameters || { type: 'object', properties: {} }; }
 
 /** One conversation with a service for one request. call() → {text, calls:[{name,args,id}]}; results(list) answers the calls. */
-export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink, keep: kept = null } = {}) {
+export function session(p, key, history, user, media, tools = TOOLS, { spoken = false, onThink, keep: kept = null, model: other = '' } = {}) {
   // [keep] (fast.js policy): what this service is documented to remember of a request, and the fields it wants for that
-  const model = modelOf(p), base = baseOf(p);
+  const model = other || modelOf(p), base = baseOf(p);
   if (p.style === 'gemini') {
     const contents = history.map(([u, t]) => ({ role: u ? 'user' : 'model', parts: [{ text: t }] }));
     contents.push(asked({ role: 'user', parts: [...media.map((m) => (m.fileUri ? { file_data: { mime_type: m.mime, file_uri: m.fileUri } } : { inline_data: { mime_type: m.mime, data: m.base64 } })), { text: user }] }));
@@ -693,6 +693,11 @@ export async function send(text, { spoken = false, attachments = [], live = null
   convo.busy = true; convo.status = 'Thinking'; const mine = ++convo.stopFlag; saveChat();
   const trip = convo.trip = { from: Date.now() };   // where this reply's time goes (numbers only): Me, Voice
   try {
+    // >>> what needs no AI: the time and the date, when that is all he asked (fast.rs answer)
+    const d = new Date(), known = fast.answer({ text: q, time: hhmm(d.getTime()), date: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), day: d.toLocaleDateString('en-GB', { weekday: 'long' }), year: String(d.getFullYear()),
+      pending: aware.pending().length > 0, media: attachments.length > 0, tools: [] });
+    if (known && known.say) { reply.text = aware.finishReply(known.say, known.say, () => db.chat[db.chat.length - 1] === reply); return reply; }
+    // <<<
     let p = active();
     if (!p && await ui.offerLocal()) p = active();   // a model already on this PC, if the user says yes
     if (!p) { reply.text = 'Add an AI key in **Me → Brain** (Gemini\'s is free), or start a local model, so I can think.'; reply.source = 'Atlas'; return reply; }
@@ -714,7 +719,9 @@ export async function send(text, { spoken = false, attachments = [], live = null
     const apart = (t) => fast.data(now, t);   // null without Rust: then it stands in the instructions, as it always did
     const instructions = () => { const t = chosen.system(promptParts(spoken)); return inside ? t : t + '\n\n' + factsText(now); };
     const inside = apart('') !== null, asking = (t) => (inside ? apart(t) : t);
-    let sess = session(p, keyFor(p.id), hist, asking(full), media, chosen.tools(), { ...how, keep });
+    // (off unless he turns it on in Me, Brain) a simple question to the service's smaller model; it runs no tool: the moment it wants one, or fails, the big one takes over
+    let small = pref('quickAnswers', false) === true ? chosen.smaller({ base: baseOf(p), model: modelOf(p) }) : null;
+    let sess = session(p, keyFor(p.id), hist, asking(full), media, chosen.tools(), { ...how, keep, ...(small ? { model: small } : {}) });
     Object.assign(trip, { gather: Date.now() - trip.from, of: chosen.of, tools: chosen.count, warm: fast.ready() });
     // <<<
     const tried = new Set([p.id]);
@@ -728,6 +735,12 @@ export async function send(text, { spoken = false, attachments = [], live = null
       if (mine !== convo.stopFlag) throw new Failure('Stopped.');
       let turn;
       trip.steps = steps; sess.tools = chosen.tools();
+      if (small) {
+        let t = null; try { t = await sess.call(instructions(), onText); } catch (e) { if (!(e instanceof Failure)) throw e; }
+        if (mine !== convo.stopFlag) throw new Failure('Stopped.');
+        if (t && !t.calls.length) { fast.usedNow(); final = t.text; break; }
+        small = null; over(); sess = session(p, keyFor(p.id), hist, asking(full), media, chosen.tools(), { ...how, keep });
+      }
       try { turn = await callWithKeys(p, sess, () => { over(); return sess.call(instructions(), onText); }, mine); fast.usedNow(); }
       catch (e) {
         if (!(e instanceof Switch)) throw e;

@@ -47,10 +47,51 @@ run side by side, when a line is opened ahead, and the sentence in Me, Voice. Ko
 
 For a service that remembers, what was sent isn't taken out again for five minutes: a shorter list would be a new one to it.
 
+## The end of speech (PC, with the laptop's own hearing)
+
+Atlas waits 1.3 s of silence before he counts as finished, later 1.1 to 2.8 s by his own pace, 2.2 to 4.5 s with "Give Me Time to Finish". The sound alone can't say more.
+Now, in that silence, the laptop's own hearing writes down what he said so far (nothing leaves the laptop). If that is a **whole question**, the wait ends at 0.9 s, or at his usual pause plus
+0.25 s once his pace is known (never under 0.7 s).
+
+- It stays as it was for: a request to do something, a yes or a no, fewer than four words, a sentence that ends on "and" or "the", two questions in a row, "Give Me Time to Finish", a microphone Atlas opened by itself, and **whenever something waits for his OK**.
+- The early words are used only for this. What counts is written down afresh from the whole recording, so a soft "not that one" in the pause isn't lost (the reason `fix-early-hearing` was held back, R34-R12).
+- **The phone and cloud hearing keep their wait.** His words would have to be sent out before he has finished, and he said no to that.
+
+## Answers without the AI
+
+The time, the date, the day, the year, and on the phone "set a timer for ten minutes", when that is all he said and nothing waits for his OK. The timer goes through the same door as when the AI
+starts one; if it doesn't work, the AI gets the request. Everything else goes to the AI, his settings too: they're being rebuilt on `self-settings`.
+
+## Quick Answers: a smaller model for simple questions (built, **off**)
+
+A switch in Me, Brain on both devices. On, a short question of general knowledge goes to `nvidia/nemotron-3-super-120b-a12b` instead of Ultra: the same service, the same key. Rust decides (`smaller`):
+never while something waits for his OK, never anything about him, money, trading, messages, health, law or today, never a follow-up, never anything that calls for a tool. The smaller model runs
+no tool: when it reaches for one, or fails, Ultra answers.
+
+| | Ultra (now) | Super |
+|---|---|---|
+| General knowledge (MMLU-Pro) | 86.8 | 83.7 |
+| Following instructions (IFBench) | 81.7 | 72.6 (perhaps not the same version of the test) |
+| Words per second at other hosts (Artificial Analysis) | 159 tokens | 214 tokens |
+| Time to its first word at NVIDIA | not published | not published |
+
+**The risk in plain words:** about three more wrong answers in a hundred on hard knowledge questions, and it follows the style instructions less surely. NVIDIA publishes no scores for either *without* thinking, which is how
+spoken questions are asked. **Recommendation: leave it off** until Me, Voice shows that the service's first sign is the largest part of his wait. Then try it for a day.
+
+## The first sound (looked at, left as it is)
+
+- Sending half of an unfinished sentence to the voice would save 0.2 to 1.5 s, but a sentence not yet whole may still turn into a question or into "I've sent it". The rules of R34 (nothing called done before it is) forbid it.
+- The short waits that remain (0.4 s after a very short opener on the PC, 0.25 s with Gemini's voice on the phone) keep the tune whole and save requests.
+- Fable on 8 processor threads for the first piece may help; it has to be measured on his laptop when he isn't using it.
+
 ## Measurements
 
 See "Numbers" below; each from CI, with the commit.
 
 ## Not done / Next
 
-Steps two and three of the board item: the end of speech, the first sound, the quick path through a smaller model (off), answers that need no AI.
+1. **Nothing here ran against the real NVIDIA.** Its own share (the time from the last byte of the request to the first word) can't be known from here: Me, Voice shows it as "the service's first sign".
+2. Whether NVIDIA's own address remembers the beginning of a request isn't documented. Two questions in a row in Me, Voice would show it.
+3. The phone's engine for AI calls (Rust) speaks HTTP/2, the Kotlin one only HTTP/1.1: the switch "New Engine for Thinking" is his. The line is opened ahead in whichever one is on.
+4. Hearing and voice services in the cloud get the kept-open line on the PC, but it isn't opened ahead for them.
+5. The bots still send everything: their wait isn't one he sits through.

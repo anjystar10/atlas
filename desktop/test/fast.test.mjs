@@ -95,6 +95,21 @@ test('he begins to type or speak: the line is opened once, with the address alon
   assert.deepEqual(warmed, [['https://integrate.api.nvidia.com/v1']]);
 });
 
+test('the time is told at once, without asking anyone; not while something waits, and not when he wants more', { skip: !RUST }, async () => {
+  const a = await ask('hey Atlas, what time is it?'); assert.match(a.reply.text, /^It's \d\d:\d\d\.$/); assert.equal(a.bodies.length, 0); assert.equal(a.reply.source, 'Atlas');
+  assert.equal((await ask('what time is it in Tokyo?')).bodies.length, 1);
+  sim.fresh(); aware.addAsk('Send the email to Bob', async () => ({ out: 'sent' })); assert.equal((await ask('what time is it?', undefined, { keep: true })).bodies.length, 1);
+});
+test('Quick Answers is off; on, a simple question goes to the smaller model, which never runs a tool', { skip: !RUST }, async () => {
+  const q = "What's the capital of Peru?", big = 'nvidia/nemotron-3-ultra-550b-a55b', models = (r) => r.bodies.map((b) => b.model === big);
+  assert.deepEqual(models(await ask(q)), [true]);
+  const on = async (text, turns) => { sim.fresh(); fast.forget(); store.db.prefs.quickAnswers = true; return ask(text, turns, { keep: true }); };
+  assert.deepEqual(models(await on(q)), [false]); assert.deepEqual(models(await on('Any new mail from Tunde?')), [true]); assert.deepEqual(models(await on('What is the gold price now?')), [true]);
+  let read = 0; const was = sim.host.fetch; sim.host.fetch = async (...x) => { read++; return was(...x); };
+  try { const r = await on(q, [{ text: '', tool: 'web_search', args: { query: 'x' } }, { text: 'Lima.' }]); assert.deepEqual(models(r), [false, true]); assert.equal(r.reply.text, 'Lima.'); assert.equal(read, 0); } finally { sim.host.fetch = was; }
+  const r = await on(q, [{ status: 500 }, { text: 'Lima.' }]); assert.equal(r.reply.text, 'Lima.', 'the smaller one failed: the big one answers');
+});
+
 // ---- the line itself
 const { make } = require('../fastnet.js');
 const pretend = () => { const log = []; const ses = { setUserAgent() {}, preconnect: (o) => log.push(['preconnect', o]), fetch: async (u, i) => { log.push(['fetch', u, i]); if (ses.fail) throw new Error(ses.fail); return 'chromium'; } }; return { log, ses, session: { fromPartition: (...a) => { log.push(['partition', ...a]); return ses; } } }; };

@@ -26,6 +26,8 @@ export function plan({ text, all, pending, media, keeps }) {
     get count() { return now.tools.length; }, of: all.length,
     tools: () => [...now.tools.map((n) => byName.get(n)).filter(Boolean), ...(now.more ? [now.more] : [])],
     system: (parts) => rule('fast.compose', () => ({ parts, groups: now.groups || [], all: now.all }), () => parts.map((p) => p.text).filter((t) => t && t.trim()).join('\n\n')),
+    /** The smaller model of the same service that may answer this by itself, or null (fast.rs smaller). */
+    smaller: (x) => (now.groups ? rule('fast.smaller', () => ({ ...x, text, groups: now.groups, pending: !!pending, media: !!media }), () => null) : null),
     wants(call) {
       if (!now.left.length) return null;
       const w = rule('fast.wants', () => ({ name: call.name, args: call.args || {}, left: now.left }), () => null); if (!w) return null;
@@ -42,6 +44,10 @@ export const data = (facts, text) => rule('fast.data', () => ({ ...facts, text }
 export const aboutData = () => rule('fast.aboutData', () => ({}), () => '');
 /** What changed since [was], to stand behind the last tool's result; '' when nothing did. */
 export const news = (was, facts) => rule('fast.news', () => ({ ...facts, was }), () => null) || '';
+/** What this PC can answer by itself, when that is all he said ({ say } or { tool }), else null. */
+export const answer = (x) => rule('fast.answer', () => x, () => null);
+/** How long the silence has to be, now that his words so far are known (fast.rs silence). Never longer than [need]. */
+export const silence = (x) => { const n = rule('fast.silence', () => x, () => x.need); return typeof n === 'number' && n > 0 ? Math.min(n, x.need) : x.need; };
 /** Where the earlier messages begin. */
 export const from = (n, keep) => rule('fast.window', () => ({ n }), () => Math.max(0, n - keep));
 /** The calls of a turn, in groups that may run together. */

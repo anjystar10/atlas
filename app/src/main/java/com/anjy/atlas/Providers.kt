@@ -428,10 +428,10 @@ object Providers {
      * [tools]: the functions the model may call (Atlas Bot passes its own set).
      */
     fun session(ctx: Context, p: Provider, history: List<Pair<Boolean, String>>, user: String, media: List<Media> = emptyList(),
-                tools: JSONArray = Tools.declarations): Session {
+                tools: JSONArray = Tools.declarations, /** Another model of the same service, for this one. */ other: String? = null): Session {
         RustBrain.syncFromStore(ctx)
         val key = key(ctx, p.id) ?: throw Gemini.Failure("No key for ${p.name}.")
-        val model = model(ctx, p)
+        val model = other ?: model(ctx, p)
         if (media.any { it.video } && p.style != "gemini") throw Gemini.Failure("${p.name} can't watch videos. Gemini can: switch to it in Me → Brain, or send a picture instead.")
         return when (p.style) {
             "gemini" -> GeminiSession(key, model, Conversation.endpoint(ctx), history, user, media, tools)

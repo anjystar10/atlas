@@ -873,6 +873,7 @@ function renderMe(page) {
   if (!shown.local) { const mr = h(`<div class="setting"><div class="grow">Model<div class="small muted">${esc(brain.modelOf(shown) || 'Not set')}</div></div><button class="btn">Change</button></div>`);
     mr.querySelector('button').onclick = () => askText(`${shown.name} Model`, shown.model ? `Leave it as ${shown.model} unless you want another of ${shown.name}'s models.` : "The model's name, as your service writes it.", brain.modelOf(shown), (v) => setPref('model_' + shown.id, v.trim())); bc.appendChild(mr); }
   const stayOn = brain.dontSwitch();
+  bc.appendChild(settingRow('Quick Answers', pref('quickAnswers', false) === true, (on) => setPref('quickAnswers', !!on), "With NVIDIA's big Nemotron: a simple question of general knowledge goes to its smaller one, which starts sooner but knows a little less. Anything about you, money, messages, health or today, and anything that needs doing, always goes to the big one."));
   bc.appendChild(settingRow("Don't Switch Services", stayOn, (on) => { setPref('dont_switch', on); render(true); },
     stayOn ? `Atlas stays on ${act ? act.name : 'the service you chose'}, even when it runs out or you're offline (no local model either). Your other keys for it can still take over.`
       : 'Off: when a service keeps failing (Atlas tries it 3 times first) or all its keys run out, Atlas moves to another service, or a local model when offline, and carries on.'));

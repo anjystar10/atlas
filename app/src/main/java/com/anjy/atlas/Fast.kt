@@ -37,6 +37,7 @@ object Fast {
 
     /** What goes with one request. */
     class Plan(private val text: String, private val all: JSONArray, pending: Boolean, media: Boolean, keeps: Boolean) {
+        private val waits = pending; private val files = media
         private val names = List(all.length()) { all.getJSONObject(it).optString("name") }
         private val facts = JSONArray().apply { for (i in 0 until all.length()) all.getJSONObject(i).let { put(JSONObject().put("name", it.optString("name")).put("about", it.optString("description").take(300))) } }
         private var now: JSONObject? = synchronized(Fast) { pick(JSONObject().put("text", text).put("before", before).put("last", JSONArray(lastGroups))
@@ -63,8 +64,16 @@ object Fast {
             now = pick(JSONObject().put("have", n.optJSONArray("groups") ?: JSONArray()).put("add", w.optJSONArray("add") ?: JSONArray()))
             return w.optString("out")
         }
+        /** The smaller model of the same service that may answer this by itself, or null (fast.rs smaller). */
+        fun smaller(base: String, model: String): String? = now?.let { n -> ask("fast.smaller", JSONObject().put("text", text).put("base", base).put("model", model).put("pending", waits).put("media", files).put("groups", n.optJSONArray("groups") ?: return null))?.let { RustCore.str(it) } }
         fun done() = over(now?.strings("groups") ?: emptyList(), text)
     }
+
+    /** What this phone can answer by itself, when that is all he said: { say, tool? }; else null. */
+    fun answer(x: JSONObject): JSONObject? = ask("fast.answer", x)?.let { JSONObject(it) }
+    /** Simple questions to a smaller model of the same service: off unless he turns it on. */
+    fun quick(ctx: Context) = Store.getFlag(ctx, "quick_answers")
+    fun setQuick(ctx: Context, on: Boolean) = Store.setFlag(ctx, "quick_answers", on)
 
     /** One part of the instructions. [group]: it goes only with requests of that kind; null: always. */
     class Part(val text: String, val group: String? = null)

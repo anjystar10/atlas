@@ -61,7 +61,7 @@ test('hush while the answer is being written: silence, and the answer still arri
 test('a new question midway: the old answer falls silent at once and only the new one is said', async () => {
   sim.fresh(); sim.set({ ai: { turns: [{ text: LONG }, { text: A }] } }); const p = sim.ask('Tell me.');
   await sim.runTo(new Promise((r) => setTimeout(r, 2500))); const at = sim.clock.now, before = world.asked.length; let end; const done = new Promise((r) => { end = r; });
-  const q = sim.ask('What time is it?', end); await sim.runTo(Promise.all([p, q, done]));
+  const q = sim.ask('When does the shop close?', end); await sim.runTo(Promise.all([p, q, done]));
   assert.ok(world.heard.filter((h) => h.from < at).every((h) => h.to <= at + 1)); assert.equal(bare(world.asked.slice(before).map((a) => a.text).join(' ')), bare(A));
 });
 test('a voice that breaks off in the middle of a piece: another goes on from the sentence that was cut', async () => {
@@ -88,7 +88,9 @@ test('no answer, or an error: nothing is said, and the next one is', async () =>
 });
 test('the times of a spoken reply are kept as numbers, without a word of it', async () => {
   await evening({ ai: { turns: [{ text: A + B }] } }); const t = sim.store.db.prefs.voiceTimes;
-  assert.equal(t.length, 1); for (const v of Object.values(t[0])) assert.equal(typeof v, 'number'); assert.ok(t[0].end <= t[0].ai && t[0].ai <= t[0].sentence && t[0].sentence <= t[0].ready && t[0].ready <= t[0].sound);
+  assert.equal(t.length, 1); const { trip, ...rest } = t[0]; for (const v of Object.values(rest)) assert.equal(typeof v, 'number');
+  for (const [k, v] of Object.entries(trip)) assert.ok(v == null || typeof v === 'number' || typeof v === 'boolean', k);   // (where the time went: sizes and times, no word either)
+  assert.ok(t[0].end <= t[0].ai && t[0].ai <= t[0].sentence && t[0].sentence <= t[0].ready && t[0].ready <= t[0].sound);
 });
 test('the words on screen keep in step with the voice: never behind it, never far ahead', async (t) => {
   const cps = sim.CPS; let worstAhead = 0, worstBehind = 0;
@@ -145,7 +147,7 @@ test('an answer Daniel cannot say, in another language, stays on the screen with
 // ---- a model that thinks before it answers (his is NVIDIA Nemotron 3 Ultra)
 const NEMO = 'nvidia/nemotron-3-ultra-550b-a55b';
 const nemo = (more = {}) => { sim.fresh({ engine: 'gemini', keys: ['gemini', 'openrouter'] }); Object.assign(sim.store.db.prefs, { provider: 'openrouter', model_openrouter: NEMO }); Object.assign(sim.router, { bodies: [], think: 6000, refuses: false, inText: false, ...more }); };
-const spokenTo = async (turns, spoken = true) => { sim.set({ ai: { turns } }); const t0 = sim.clock.now; let end; const done = new Promise((r) => { end = r; }); const live = voice.speakLive(end, { spoken }), reply = await sim.runTo(brain.send('What time is it?', { spoken, live })); live.end(reply.text); await sim.runTo(done); return { reply, first: Math.round(world.heard[0].from - t0) }; };
+const spokenTo = async (turns, spoken = true) => { sim.set({ ai: { turns } }); const t0 = sim.clock.now; let end; const done = new Promise((r) => { end = r; }); const live = voice.speakLive(end, { spoken }), reply = await sim.runTo(brain.send('When does the shop close?', { spoken, live })); live.end(reply.text); await sim.runTo(done); return { reply, first: Math.round(world.heard[0].from - t0) }; };
 test('a spoken request asks a thinking model for no thinking; a typed one leaves it alone', async (t) => {
   nemo(); const r = await spokenTo([{ text: A + B }]); assert.deepEqual(sim.router.bodies.map((b) => b.reasoning), [{ effort: 'none' }]); assert.equal(said(), bare(A + B));
   nemo(); const typed = await spokenTo([{ text: A + B }], false); assert.deepEqual(sim.router.bodies.map((b) => 'reasoning' in b), [false]); assert.equal(said(), bare(A + B));

@@ -255,3 +255,138 @@ fn where_the_time_went_in_plain_words() {
     );
     assert_eq!(l(json!({})), "");
 }
+
+#[test]
+fn he_counts_as_finished_sooner_only_after_a_whole_question() {
+    let q = |text: &str, more: Value| {
+        let mut x = json!({ "text": text, "need": 1300, "p90": 0, "n": 0, "pending": false, "patient": false, "byItself": false });
+        for (k, v) in more.as_object().unwrap() {
+            x[k] = v.clone();
+        }
+        call("fast.silence", &x).unwrap().as_i64().unwrap()
+    };
+    let none = json!({});
+    assert_eq!(q("What's the capital of Peru?", none.clone()), 900);
+    assert_eq!(q("What's the capital of Peru?", json!({ "need": 2000, "p90": 400, "n": 30 })), 700);
+    // his own pauses are long: he gets them
+    assert_eq!(q("What's the capital of Peru?", json!({ "need": 2100, "p90": 1200, "n": 30 })), 1450);
+    for waits in ["pending", "patient", "byItself"] {
+        assert_eq!(q("What's the capital of Peru?", json!({ waits: true })), 1300, "{waits}");
+    }
+    // not said, so not known: the full wait
+    assert_eq!(
+        call("fast.silence", &json!({ "text": "What's the capital of Peru?", "need": 1300 })).unwrap(),
+        json!(1300)
+    );
+    for t in [
+        "Yes.",
+        "Do it.",
+        "Send it to Bob.",
+        "Close the position.",
+        "What's the capital of?",
+        "What is the",
+        "Is it the red one or the?",
+        "Who is he and?",
+        "Why?",
+        "What about Peru",
+        "Can you buy one?",
+        "What's gold at, and buy one?",
+        "",
+        "What is this? And what is that?",
+    ] {
+        assert_eq!(q(t, none.clone()), 1300, "{t}");
+    }
+}
+
+#[test]
+fn the_device_answers_only_what_is_plainly_its_own() {
+    let a = |text: &str, more: Value| {
+        let mut x = json!({ "text": text, "time": "15:42", "date": "Saturday, 2 January 2027", "day": "Saturday", "year": "2027", "pending": false, "media": false, "tools": ["phone_timer"] });
+        for (k, v) in more.as_object().unwrap() {
+            x[k] = v.clone();
+        }
+        call("fast.answer", &x).unwrap()
+    };
+    let none = json!({});
+    for t in ["What time is it?", "hey Atlas, what's the time please", "What’s the time?", "what time is it now"] {
+        assert_eq!(a(t, none.clone()), json!({ "say": "It's 15:42." }), "{t}");
+    }
+    assert_eq!(a("What's the date today?", none.clone()), json!({ "say": "It's Saturday, 2 January 2027." }));
+    assert_eq!(a("what day is it", none.clone()), json!({ "say": "It's Saturday." }));
+    assert_eq!(
+        a("Set a timer for ten minutes, please.", none.clone()),
+        json!({ "say": "Timer set for 10 minutes.", "tool": { "name": "phone_timer", "args": { "seconds": 600 } } })
+    );
+    assert_eq!(a("set a timer for 25 minutes", none.clone())["tool"]["args"]["seconds"], 1500);
+    for t in [
+        "what time is it in Tokyo",
+        "what time is my meeting",
+        "what's the date of Easter",
+        "set a timer for 10 minutes and call Bob",
+        "set a timer for ten",
+        "set a timer for 0 minutes",
+        "set a timer for 1000 minutes",
+        "set a timer for minus five minutes",
+        "set a timer",
+        "what day is it tomorrow",
+        "time",
+        "yes",
+        "",
+        "what time is it and close my trades",
+    ] {
+        assert!(a(t, none.clone()).is_null(), "{t}");
+    }
+    assert!(a("What time is it?", json!({ "pending": true })).is_null(), "something waits for his OK");
+    assert!(a("What time is it?", json!({ "media": true })).is_null());
+    assert!(a("Set a timer for ten minutes", json!({ "tools": [] })).is_null(), "no timer on this device");
+    assert!(
+        call("fast.answer", &json!({ "text": "What time is it?", "time": "15:42" })).unwrap().is_null(),
+        "nobody said that nothing waits"
+    );
+}
+
+#[test]
+fn the_smaller_model_gets_only_simple_questions() {
+    let s = |text: &str, more: Value| {
+        let mut x = json!({ "text": text, "base": "https://integrate.api.nvidia.com/v1", "model": "nvidia/nemotron-3-ultra-550b-a55b", "pending": false, "media": false, "groups": [] });
+        for (k, v) in more.as_object().unwrap() {
+            x[k] = v.clone();
+        }
+        !call("fast.smaller", &x).unwrap().is_null()
+    };
+    let none = json!({});
+    for t in ["What's the capital of Peru?", "How far is the moon?", "What does ephemeral mean?"] {
+        assert!(s(t, none.clone()), "{t}");
+    }
+    for t in [
+        "How are my trades doing?",
+        "What's gold at?",
+        "Who won today?",
+        "Is this medicine safe?",
+        "Send an email to Bob",
+        "yes",
+        "do it",
+        "What's the dose for a child?",
+        "How do I close my position?",
+        "Why is it still open?",
+        "What's the latest news?",
+        "Explain it again",
+        "Should I invest in gold?",
+        "Can you book a table?",
+        "What's on my calendar?",
+        "¿Qué es esto?",
+    ] {
+        assert!(!s(t, none.clone()), "{t}");
+    }
+    let q = "What's the capital of Peru?";
+    for more in [
+        json!({ "pending": true }),
+        json!({ "media": true }),
+        json!({ "groups": ["mail"] }),
+        json!({ "base": "https://openrouter.ai/api/v1" }),
+        json!({ "base": "https://integrate.api.nvidia.com.evil.example/v1" }),
+        json!({ "model": "other" }),
+    ] {
+        assert!(!s(q, more.clone()), "{more}");
+    }
+}

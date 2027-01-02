@@ -9,7 +9,8 @@ import { mask } from './keyecho.js';
 import { pref, setPref, savePrefs, db, secretUnreadable } from './store.js';
 import { Endpointer, Pace, minVoiceFor, heardFrom, chunks, fixHeard, names, rate, pace, speed as speedOf, voiceRev, voiceEntry, voiceRead, voiceKeyTag, retagVoices, ttsKeyProblem, ttsRestMs, NATURAL_FIRST, NATURAL_REST, fallbackNote, quietNote, sentences } from './speech.js';
 import { Script, showable, AGAIN as OVER, OPENER_WAIT } from './instep.js';
-import { prepare } from './fast.js';
+import { prepare, silence } from './fast.js';
+import * as aware from './aware.js';
 import { Clip, FinishLive, warm, rest, level } from './pcmplay.js';
 export { level };
 import { sse, errorCode } from './streamread.js';
@@ -711,6 +712,20 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
     }
     if (stopped) { stream.getTracks().forEach((t) => t.stop()); return ''; }
     let ctx = null; const ep = new Endpointer({ maxMs, byItself, endSilenceMs: endSilenceMs(), minVoice: minVoiceFor(voiceLevel()) }); const pcm = [], loud = []; let verdict = 'going'; let shownCue = null;
+    // >>> has he plainly finished? (R42) In a silence this laptop's own hearing writes down what he said so far: nothing leaves it. A whole question ends
+    // the wait sooner (fast.rs silence: never when something waits for his OK, never a request). Those words are only used for that: what counts is
+    // written down afresh at the end, from all of the recording, so something said softly in the pause isn't lost.
+    let peek = null, peeks = 0;
+    const sooner = (e, all, l) => {
+      if (e.quietMs < 300 || !e.speaking) { peek = null; return false; }
+      if (!peek && peeks < 4 && e.speechMs >= 700 && e.quietMs < 900 && all.length * FRAME_MS < 20000 && !byItself && !patient() && (ears()[0] || [])[0] === 'laptop' && !aware.pending().length) {
+        const mine = peek = { text: '' }; peeks++;
+        transcribeLaptop(wavBase64(all.slice(Math.max(0, e.startFrame - 15))), hint()).then((t) => { if (t && !t.unsure) mine.text = t.text || ''; }, () => {});
+      }
+      if (!peek || !peek.text) return false;
+      const p = talkPace(); return e.quietMs >= silence({ text: peek.text, need: e.needMs, p90: p.p90, n: p.n, pending: aware.pending().length > 0, patient: patient(), byItself });
+    };
+    // <<<
     try {
       ctx = new AudioContext({ sampleRate: RATE });
       const src = ctx.createMediaStreamSource(stream);
@@ -726,7 +741,7 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
           let o = 0;
           for (; o + FRAME <= all.length && verdict === 'going'; o += FRAME) {
             const f = all.subarray(o, o + FRAME); let sum = 0; for (const v of f) sum += v * v; const rms = Math.sqrt(sum / FRAME);
-            pcm.push(pcm16(f)); verdict = ep.feed(rms); loud.push(ep.loud);
+            pcm.push(pcm16(f)); verdict = ep.feed(rms); loud.push(ep.loud); if (verdict === 'going' && sooner(ep, pcm, loud)) verdict = 'done';
             shown += (Math.min(1, rms * 9) - shown) * 0.5;
           }
           const c = cue(pcm.length * FRAME_MS, ep.pausing, byItself); if (verdict === 'going' && c !== shownCue) { shownCue = c; onCue(c); }   // "Listening…" with the first sound that arrives, never before; "Still listening…" in a long pause or a long talk

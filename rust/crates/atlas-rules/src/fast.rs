@@ -109,7 +109,7 @@ const GROUPS: &[Group] = &[
     Group {
         id: "phone",
         about: "calendar, contacts, calls, texts, notifications, the clock, where he is",
-        words: "phone phone's send sends email* tell calendar meeting* appointment* event* schedule* contact* number* call* ring sms text* message* whatsapp notification* reply replies \
+        words: "phone phone's send sends email* calendar meeting* appointment* event* schedule* contact* number* call* ring sms text* message* whatsapp notification* reply replies \
                 alarm* timer* wake location near nearby nearest close closest birthday* unread free busy today tomorrow tonight week weekend \
                 monday tuesday wednesday thursday friday saturday sunday agenda directions distance countdown minutes",
         phrases: &["where am i", "where i am", "around here", "from here", "my day", "anyone"],
@@ -701,6 +701,167 @@ pub fn line(x: &Value) -> String {
     out
 }
 
+// ------------------------------------------------------------------ has he finished?
+
+/// A sentence that isn't over yet, whatever the writing makes of it: it ends with a word that wants another one.
+const HANGING: &str = "and or but so because if when while that which who what where the a an to of in on at for from with by about into than then \
+    is are was were be i you he she they we my your his her their our this these those like um uh er erm hmm also as not can could will would should \
+    do does did have has had just maybe well actually versus between until unless though although";
+
+/// How long a silence has to be before he counts as finished, when his words so far are known already:
+/// `{ text, need, p90, n, pending, patient, byItself }` → ms. `need`: what the sound alone asks for (his own pace). It is made shorter only for a question
+/// that is plainly whole, and never when it could matter: "Give Me Time to Finish" is on, something waits for his OK, he said little, it is a
+/// request to do something, or his own pauses are long. Never under 700 ms, and never under his usual pause and a bit.
+#[must_use]
+pub fn silence(x: &Value) -> i64 {
+    let n = |k: &str| x[k].as_i64().unwrap_or(0);
+    let need = n("need");
+    let no = |k: &str| x[k].as_bool() == Some(false);
+    if !(no("pending") && no("patient") && no("byItself")) {
+        return need;
+    }
+    let text = x["text"].as_str().unwrap_or("").trim();
+    let (low, words) = words_of(text);
+    let whole = text.ends_with('?')
+        && words.len() >= 4
+        && only_asks(&low)
+        && words.last().is_some_and(|w| !has(HANGING, w))
+        // one question, not a list he is still going through
+        && low.matches('?').count() == 1;
+    if !whole {
+        return need;
+    }
+    // his pace is only known after some talking; until then the middle of the way
+    let his = if n("n") < 8 { 900 } else { n("p90") + 250 };
+    his.clamp(700, 1500).min(need)
+}
+
+// ------------------------------------------------------------------ answers that need no AI
+
+/// What he said, without what stands around a request ("hey Atlas, … please").
+fn bare(text: &str) -> String {
+    let (_, words) = words_of(text);
+    let mut w: &[String] = &words;
+    while let Some((first, rest)) = w.split_first() {
+        if matches!(first.as_str(), "hey" | "hi" | "ok" | "okay" | "atlas" | "please" | "so" | "and" | "um" | "uh") {
+            w = rest
+        } else {
+            break;
+        }
+    }
+    while let Some((last, rest)) = w.split_last() {
+        if matches!(last.as_str(), "please" | "atlas" | "thanks" | "now" | "sir") { w = rest } else { break }
+    }
+    w.join(" ")
+}
+
+/// An answer this device knows by itself: `{ text, time, date, day, year, pending, media, tools: [names] }` → `{ say }` or
+/// `{ tool: { name, args }, say }` (`say` only once the tool says it worked), or `null`. Only when the whole of what he said is one of these; anything more, or anything waiting for his
+/// OK, goes to the AI. A tool is run through the same door as when the AI calls it, with the same rules.
+#[must_use]
+pub fn answer(x: &Value) -> Value {
+    if x["pending"].as_bool().unwrap_or(true) || x["media"].as_bool().unwrap_or(true) {
+        return Value::Null;
+    }
+    let t = |k: &str| x[k].as_str().unwrap_or("").to_owned();
+    let said = bare(&t("text"));
+    let say = |s: String| json!({ "say": s });
+    let known = |k: &str| !t(k).is_empty();
+    match said.as_str() {
+        "what time is it"
+        | "what's the time"
+        | "whats the time"
+        | "what is the time"
+        | "the time"
+        | "what time is it right"
+        | "tell me the time"
+            if known("time") =>
+        {
+            return say(format!("It's {}.", t("time")));
+        }
+        "what's the date"
+        | "whats the date"
+        | "what is the date"
+        | "what's today's date"
+        | "what is today's date"
+        | "what's the date today"
+        | "what is the date today"
+        | "today's date"
+            if known("date") =>
+        {
+            return say(format!("It's {}.", t("date")));
+        }
+        "what day is it" | "what day is it today" | "what day is today" | "which day is it" if known("day") => {
+            return say(format!("It's {}.", t("day")));
+        }
+        "what year is it" if known("year") => return say(format!("It's {}.", t("year"))),
+        _ => {}
+    }
+    let tools = strings(&x["tools"]);
+    if tools.iter().any(|n| n == "phone_timer")
+        && let Some(minutes) = timer(&said)
+    {
+        let say = format!("Timer set for {minutes} minute{}.", if minutes == 1 { "" } else { "s" });
+        return json!({ "say": say, "tool": { "name": "phone_timer", "args": { "seconds": minutes * 60 } } });
+    }
+    Value::Null
+}
+
+/// "set a timer for ten minutes": whole minutes, 1 to 180; anything else is for the AI.
+fn timer(said: &str) -> Option<u32> {
+    let rest = ["set a timer for ", "start a timer for ", "timer for ", "set timer for "]
+        .iter()
+        .find_map(|p| said.strip_prefix(p))?;
+    let n = rest.strip_suffix(" minutes").or_else(|| rest.strip_suffix(" minute"))?;
+    let names = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    let n = match n {
+        "a" => 1,
+        "fifteen" => 15,
+        "twenty" => 20,
+        "twenty five" | "twenty-five" => 25,
+        "thirty" => 30,
+        "forty" => 40,
+        "forty five" | "forty-five" => 45,
+        "fifty" => 50,
+        "sixty" => 60,
+        "ninety" => 90,
+        w => names.iter().position(|k| *k == w).and_then(|i| u32::try_from(i + 1).ok()).or_else(|| w.parse().ok())?,
+    };
+    (1..=180).contains(&n).then_some(n)
+}
+
+// ------------------------------------------------------------------ the quick path (off unless he turns it on)
+
+/// Words that make a question one for the big model, or for the web: the world now, his own affairs, and where a wrong answer hurts.
+const WEIGHTY: &str = "today tonight now current* latest news price* cost* score* weather open* clos* who's president minister law* legal* illegal tax* \
+    visa* medic* medicine* dose* drug* symptom* pain* ill sick disease* pregnan* doctor* health* safe* danger* suicid* invest* stock* crypto* bitcoin \
+    money pay* loan* bank* bet* trad* code* program* script* essay* write compare* plan* why analy* step* prove derive my mine i i'm i've me we our you \
+    your atlas yesterday tomorrow week month year recent* still yet";
+
+/// May a smaller model answer this by itself? `{ text, base, model, pending, media, groups }` → the smaller model's name, or `null`. Only NVIDIA's own
+/// address (the service he chose already) and its big Nemotron; only a short question of general knowledge, with no tool group called for. The
+/// smaller model gets no tool it may use: the moment it reaches for one, the big model takes over (the apps see to that).
+#[must_use]
+pub fn smaller(x: &Value) -> Value {
+    let t = |k: &str| x[k].as_str().unwrap_or("").to_lowercase();
+    let (low, words) = words_of(&t("text"));
+    let host = t("base");
+    let ours =
+        host.strip_prefix("https://integrate.api.nvidia.com").is_some_and(|r| r.is_empty() || r.starts_with('/'));
+    let free = x["pending"].as_bool() == Some(false)
+        && x["media"].as_bool() == Some(false)
+        && x["groups"].as_array().is_some_and(Vec::is_empty);
+    let simple = (3..=16).contains(&words.len())
+        && only_asks(&low)
+        && !words.iter().any(|w| has(WEIGHTY, w) || has(BACK, w))
+        && called(&low).is_empty();
+    if ours && free && simple && t("model").contains("nemotron-3-ultra") {
+        json!("nvidia/nemotron-3-super-120b-a12b")
+    } else {
+        Value::Null
+    }
+}
+
 /// The rules by name, as both apps call them.
 pub(crate) fn call(rule: &str, x: &Value) -> Result<Value, String> {
     Ok(match rule {
@@ -715,6 +876,9 @@ pub(crate) fn call(rule: &str, x: &Value) -> Result<Value, String> {
         "fast.lanes" => json!(lanes(&strings(&x["names"]))),
         "fast.warm" => json!(warm(x)),
         "fast.line" => json!(line(x)),
+        "fast.silence" => json!(silence(x)),
+        "fast.answer" => answer(x),
+        "fast.smaller" => smaller(x),
         _ => return Err(format!("unknown rule {rule}")),
     })
 }

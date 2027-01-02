@@ -55,7 +55,7 @@ function end(why) {
     const c = brain.addCustom('Pretend', 'http://127.0.0.1:${ai.address().port}/v1', 'm'); brain.addKey(c.id, 'pretend-key-for-the-test'); store.setPref('provider', c.id);
     document.querySelector('[data-tab="atlas"]').click(); await wait(400); const out = [];
     for (const aloud of [false, true]) {
-      store.setPref('speakReplies', aloud); const box = document.querySelector('#ask'); box.value = 'What time is it?'; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      store.setPref('speakReplies', aloud); const box = document.querySelector('#ask'); box.value = 'When does the shop close?'; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       const seen = new Set(); let line = ''; for (let i = 0; i < 80; i++) { await wait(50); const m = [...document.querySelectorAll('#chat .msg.atlas .reply')].pop(); if (m && brain.convo.busy) seen.add(m.textContent); const said = [...document.querySelectorAll('body *')].find((x) => !x.children.length && /^The answer is on your screen/.test(x.textContent)); if (said) line = said.textContent; if (i > 20 && !brain.convo.busy && (!aloud || line)) break; }
       await wait(300); out.push({ steps: seen.size, last: [...document.querySelectorAll('#chat .msg.atlas .reply')].pop()?.textContent, line });
     }
