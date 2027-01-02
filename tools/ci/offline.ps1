@@ -1,7 +1,9 @@
 # On a Windows CI machine: from here on the programs the tests use and start can't leave it (Windows' firewall; connections within the machine aren't touched by it). It covers what
 # a guard inside the code can't: helper programs, raw sockets, anything new (docs/rewrite/netguard.md). Download everything first. It fails if the door isn't really shut.
 $ErrorActionPreference = 'Stop'
-if (-not $env:GITHUB_ACTIONS) { throw 'only on a GitHub machine: it changes the firewall' }
+# only on a machine GitHub lends for one job, by several signs: on his PC these rules would stay, and cut off Node, Python and his own Atlas
+$signs = @{ 'GITHUB_ACTIONS' = ($env:GITHUB_ACTIONS -eq 'true'); 'github-hosted' = ($env:RUNNER_ENVIRONMENT -eq 'github-hosted'); 'a run' = [bool]$env:GITHUB_RUN_ID; 'its work folder' = ($env:RUNNER_TEMP -and (Test-Path $env:RUNNER_TEMP)); 'its user' = ($env:USERNAME -eq 'runneradmin'); 'its tools' = (Test-Path 'C:\hostedtoolcache') }
+$missing = @($signs.Keys | Where-Object { -not $signs[$_] }); if ($missing.Count) { throw "not a GitHub machine ($($missing -join ', ')): nothing was changed" }
 Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
 $root = Split-Path (Split-Path $PSScriptRoot)
 $programs = @((Get-Command node, python, powershell, pwsh, curl.exe, gh, git -ErrorAction SilentlyContinue).Source)

@@ -3,6 +3,7 @@
 # Atlas's own user id, which reaches its helper processes, raw sockets and web pages too. What is on the phone itself, `adb reverse` included, stays within reach.
 # Usage: offline-emulator.sh [PACKAGE]   with a package (installed, on an emulator with root): the firewall rule as well. Ends with 1 if Atlas could still get out.
 set -u
+bash "$(dirname "$0")/only-emulator.sh" || exit 2
 adb shell cmd connectivity airplane-mode enable > /dev/null 2>&1; adb shell svc wifi disable > /dev/null 2>&1; adb shell svc data disable > /dev/null 2>&1
 none() { [ "$(adb shell dumpsys connectivity 2> /dev/null | tr -d '\r' | grep -m1 'Active default network' | sed 's/.*: *//')" = none ]; }
 for i in $(seq 15); do none && break; sleep 2; done
