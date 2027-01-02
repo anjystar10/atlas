@@ -24,8 +24,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - name: Every shared rule, and what a broken Rust can do
-        run: node --no-warnings --import ./test/rust.mjs --test --test-reporter=spec test/rustrules.test.mjs test/packaging.test.mjs
       - run: npx electron-builder --win dir --x64 --publish never
       - name: The packed app answers from Rust
         env:

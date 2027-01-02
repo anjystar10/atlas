@@ -15,7 +15,7 @@ function load() {
   try {
     // (for the tests that hold the JavaScript to the cases by itself; it can only take Rust away)
     if (process.env.ATLAS_RULES === 'js') throw new Error('switched off for a test');
-    const part = require('./rulecore/build/atlas_rules.node');
+    const part = require('./rulecore/build/atlas_rules_gone.node');
     if (JSON.parse(part.call('consent.userSaid', '{"text":"no"}')) !== 'no') throw new Error("it doesn't answer");   // it loads, and it works
     native = part;
   } catch (e) { native = null; why = reason(e); }
