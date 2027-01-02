@@ -6394,3 +6394,49 @@ Open at `75471841`: 1 (NG-R12 low).
 
 REVIEWED atlas-netguard 754718416e4fd38877938fc40375d7d13bf19dbf: 1 open (low), 0 high, 0 medium
 Verdict: **ship.** It can join `atlas-one` now. Before a release from it: the four steps above.
+
+## R43: a kept copy is always the newest by name (`atlas-one-kept`), 2027-01-02
+
+Pass at code commit `6d7fbc87` (from `fe56aed1`; the tip `91b21387` adds notes only). I read the whole change, and around it all of the phone's `Store.kt`, `RustStore.kt` and `SettingsFile.kt`, and the import, mirror and copy parts of `atlas-core/src/store.rs`. By reading and CI only: I ran nothing, and the cases below are code paths, not runs.
+
+**The fix does what it says:**
+- **Never overwritten, always in order.** Each new copy, of any of the three kinds, gets a time later than every copy in both folders, and on the phone also later than the one he was told about. Clock back, far ahead or the same millisecond: all hold. After a copy from the far future the next ones count on from it by one, and stay in order.
+- **Rust missing:** the one line of Kotlin gives the same answer. A full disk: no copy, so no import, no restore and no new file, as before.
+- **The lasting message:** a tap puts it away for good, also after a restart (tested). If that can't be noted (a full disk), it comes back.
+- **Erase Atlas** still takes all of them: `files/unopened`, `atlas-state.store-*`, `atlas-state.unreadable-*`, and half-written ones.
+- **Secrets:** the copies hold what `atlas-state.json` holds (reminders, memories, Log, settings), no keys. Cloud backup is off.
+- **`keep_aside` in `atlas-agents/src/host.rs` needs no such rule.** Nothing compares those times, and its two files have different names. At most: don't use a name that is taken.
+
+**CI, looked up by me:** Compile check 53287773836, Rust core 53287773873 and Real hand 53287773852 are green on `6d7fbc87`. Red run 53287773753 (`79e097ea`) is the same tests on the old code: three phone tests and the store's test fail, each at the fault it is about. The tests use the real store and real files.
+
+**With `atlas-one` `0b3a7779`:** joins without a conflict. `atlas-one` didn't touch `Store.kt`, `RustStore.kt`, `atlas-core` or `RustPartsTest` since, and both sides only add rules in `dispatch.rs`, so the meaning holds too. The joined code hasn't been built: it needs its own Compile check and Rust core.
+
+### KEPT-R1 (medium, older than this branch): one kind of copy is never mentioned, and sync can then delete those things on the PC
+- `atlas-core/src/store.rs`, `attach_legacy` (`KeptStoreFileUnreadable`) and `flush_mirror`; `Store.kt`, `load` and `kept`.
+- Path: the database can't be opened, so Atlas goes on with the file. He adds a memory, and sync notes it as sent. The file is then damaged, and at the next start the database opens. Rust keeps the damaged file as `atlas-state.unreadable-<ms>.json` and goes on with the older database. The memory is gone.
+- `kept()` looks only at `unopened/atlas-state.json.*` and `atlas-state.store-*`, so he gets no message and no button. And `load` returns before `Sync.forgetProgress`, with the same device id: sync sees a memory it had sent missing here, takes it for deleted by him, and deletes it on the PC (`SyncPlan.stamp`, `IMPLICIT_DELETES`). That is R27-R7 again, by another door.
+- It takes two faults in a row, as R43 itself did, but here something is really lost.
+- Fix: when attaching answers `kept_store_file_unreadable`, call `Sync.forgetProgress` before anything syncs, and tell him when the file had been written by the old code since the last mirror (when it was the store's own mirror, nothing is missing). A test with a memory already sent. Status: open.
+
+### KEPT-R2 (low): only the newest copy is ever named, and putting it away puts the older ones away too
+- `Store.kt`, `damage`, `dismissDamage`, `merge`, `keepBeforeRestore`: "told" is one time for both kinds.
+- Path: he hasn't read the message about a database copy; then the file is damaged, and sync brings something. `merge` marks the damaged copy as told, and the message about the database copy goes with it, though the comment there says it stays. A restore does the same.
+- The button stays and offers every copy, newest first. Only the message is lost.
+- Fix: a "told" for each kind, or name every copy later than it. Status: open.
+
+### KEPT-R3 (low): after the update an old, settled damage can be announced again
+- 0.12.6 and 0.12.7 drop the message after a week without noting that he was told, and after that week their `dismissDamage` notes nothing either, also when a restore brought everything back. The copy stays in `unopened/`. With the week gone, the new version says "was damaged ... Atlas started a new one" about something months old. One tap ends it. Until then it also goes to the AI with every look at the Log (`Tools.kt`, `logContext`).
+- Fix: at the first start of this version, count a copy older than a week as told, once, unless the clock is earlier than the app's own build; or say the date in the message. A test with 0.12.7's files. Status: open.
+
+### KEPT-R4 (low, older than this branch): copies pile up without limit
+- Each restore adds one and nothing ever takes one away; put back, they move to `unopened/`.
+- `attach_legacy`: if the copy succeeds and the import after it fails (little space, or its own check refuses), every start of Atlas adds the same copy again. Each is newer by name, so the message he put away comes back each time.
+- `copy_aside`: `fs::copy` on a full disk leaves a part of a file, and the store is asked again at every use, so each use leaves another.
+- Fix: use the newest copy again when it holds the same; remove the part when copying fails; a limit for copies he has put back. Status: open.
+
+### KEPT-R5 (low): the same damage twice is silent, and part of the fix has no test
+- `SettingsFile.keepAside` gives back the old copy when the bytes are the same. An empty file after a power cut, a second time, is such a case: Atlas starts empty and says nothing, because he was told of that copy. Fix: when a good file was there in between, give it a new name.
+- As far as I can read, no test notices if `keptTime` is taken out of `file()` or `moveAside`, if "told" is left out of the names, or if the Kotlin line differs from Rust's. The tests cover the restore's copy and Rust's own. Fix: a damaged file, and "Restore Anyway", beside a copy from an hour ahead, with Rust and without. Status: open.
+
+Open at `6d7fbc87`: 5 (KEPT-R1 medium; KEPT-R2 to KEPT-R5 low). No REVIEWED line: a medium is open.
+Verdict: **ship after KEPT-R1.** The fix itself is right and makes nothing worse, so it can be joined into `atlas-one` now; KEPT-R1 must be closed before the database part reaches his phone.
