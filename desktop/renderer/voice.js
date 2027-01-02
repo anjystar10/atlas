@@ -227,7 +227,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
   // if a downloaded voice fails, his own voice is the first to take over; Daniel comes after all of his own
   const own = ownEngine(), order = [...new Set([eng, own, ...ownEngines()])].filter(Boolean); if (danielReady() && !(eng === 'device' && current(eng).id === DANIEL)) order.push('backup');
   const out = new Set();   // voices that failed in this reply
-  let all = false, silent = '', made = 0, now = null, next = null, small = [], wake = null, timer = 0, broke = null, closed = false, toolTurn = false, afterTool = false, opened = 0;
+  let silent = '', made = 0, now = null, next = null, small = [], wake = null, timer = 0, broke = null, closed = false, toolTurn = false, afterTool = false, opened = 0;
   const times = { ...(spoken && heardTimes ? heardTimes : { end: Date.now() }), gap: 0, requests: 0, on: 0 }; heardTimes = null;
   const live = () => mine === gen;
   const nudge = () => { if (wake) { const w = wake; wake = null; w(); } ahead(); };
@@ -331,7 +331,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
     const gap = all.slice(most).search(/\s|$/);   // whole words only
     return showable(all.slice(0, most + gap));
   }
-  const finish = () => { if (!live()) return; all = !silent && !!times.sound; rest(); state.busy = false; state.speaking = false; if (times.sound) keepTimes(times); onDone && onDone(); };
+  const finish = () => { if (!live()) return; rest(); state.busy = false; state.speaking = false; if (times.sound) keepTimes(times); onDone && onDone(); };
 
   async function run() {
     for (;;) {
@@ -369,7 +369,7 @@ export function speakLive(onDone, { spoken = false } = {}) {
       nudge(); },
     turn(t) { if (!live() || closed) return; script.close(t); toolTurn = afterTool = true; raw = ''; most = 0; nudge(); },
     again() { if (!live() || closed) return; script.restart(drop()); raw = ''; most = 0; },
-    shown, /** every piece of the finished reply was played to its end */ get saidAll() { return all; }, open: () => { open = true; }, thinking: () => { if (!times.think && !times.ai) times.think = Date.now(); },
+    shown, open: () => { open = true; }, thinking: () => { if (!times.think && !times.ai) times.think = Date.now(); },
     end(text) { if (!live() || closed) return running; closed = true; if (!times.ai) times.ai = Date.now(); whole = String(text); if (!script.end(text)) { script.restart(drop()); script.end(text); most = 0; } nudge(); return running; },
     stop() { closed = true; if (live()) hush(); },
   };

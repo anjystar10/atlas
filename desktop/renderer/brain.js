@@ -455,7 +455,7 @@ function readLog(query, limit) {
 }
 
 /** Hooks the screens provide: asking the user to allow something, starting a focus session, changing settings. */
-export const ui = { words: () => {}, /** a finished reply asks for his OK: bring all of it into view */ asks: () => {}, /** has all of it been seen or heard (onscreen.js)? A screen that can't tell: no */ reached: () => false, offerLocal: async () => false, onPhone: async () => "Error: the Device Link isn't ready.", confirm: async () => false, startFocus: () => {}, setting: () => 'Error: settings unavailable.', settingsText: () => '', deployBot: () => null,
+export const ui = { words: () => {}, offerLocal: async () => false, onPhone: async () => "Error: the Device Link isn't ready.", confirm: async () => false, startFocus: () => {}, setting: () => 'Error: settings unavailable.', settingsText: () => '', deployBot: () => null,
   saveSkill: () => null, saveRoutine: () => ({ error: 'Routines are unavailable.' }), botTeam: () => '' };
 
 async function webSearch(q) {
@@ -730,8 +730,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
     }
     reply.text = plainReply(final ?? `I stopped after ${MAX_STEPS} steps without finishing. Tell me how you'd like me to continue.`) || 'Done.';
     if (mine === convo.stopFlag) {   // what the next "yes" can be about, said in full
-      reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply));
-      if (aware.asked()) ui.asks(reply);
+      reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply);
       if (aware.asked()) hear(() => live.open());   // on screen whole at once, also from a service that doesn't send its words as they come: his yes can come before the voice gets there
     }
   } catch (e) {

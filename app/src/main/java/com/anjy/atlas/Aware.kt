@@ -114,8 +114,6 @@ object Situation {
         return answerable
     }
     @Volatile private var heardHand = true
-    /** Words another app put in go along with this request (they waited, or were read while Atlas worked): until it's answered, no answer to a bot counts as his (V127-R2). */
-    @Volatile internal var othersWords = false
     private const val NOT_HAND = "Atlas couldn't tell that this message was typed by their own hand on this phone (another app can fill in text too). Tell them so: they can tap Allow on its card, answer on the laptop, or say it"
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
     @Volatile private var atListen: List<String>? = null
@@ -172,9 +170,9 @@ object Situation {
         return "Error: not allowed: ${HearSure.whyNot(heardTrust)}. Nothing was done. Ask again and say what it's for: did they say yes to “${p.what.take(100)}”? End your reply with [${p.ref}] and Atlas shows them exactly what it is. A clear, short “yes” then counts, or a tap."
     }
     /** An answer to a bot's question that wasn't heard surely isn't passed on ("fifteen" or "fifty"); a no always is. */
-    fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand || othersWords) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
+    fun unsureAnswer(t: String): Boolean = (heardTrust == HearSure.Trust.UNSURE || !heardHand) && Crew.userSaid(t) != "no" && Crew.userSaid(heardText) != "no"
     /** Why not, for Atlas to say. */
-    fun notPassedOn(): String = if (heardHand && !othersWords) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
+    fun notPassedOn(): String = if (heardHand) UNSURE_ANSWER else "Error: not passed on: $NOT_HAND."
     private const val UNSURE_ANSWER = "Error: not passed on: the speech engine wasn't sure it heard the user's answer right. Say what you heard and ask them to say it again, or to type it."
 
     /** The user's standing bots (Atlas Bot v2): what each is, today's budget use, missions running and what they need. */

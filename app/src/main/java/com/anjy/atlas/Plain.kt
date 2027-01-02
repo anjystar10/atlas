@@ -64,9 +64,6 @@ object Plain {
         return if (t.substringBefore(' ').any { it.isUpperCase() }) t else t.replaceFirstChar { it.uppercase() }
     }
 
-    /** Is every word of [s] in what the voice says? Code and addresses aren't: it says "some code" and "a link". The PC's onscreen.js saysAll. */
-    fun saysAll(s: String) = !PASSED_OVER.containsMatchIn(s)
-    private val PASSED_OVER = Regex("""```|https?://|www\.|]\(""", RegexOption.IGNORE_CASE)
     /** For speaking aloud: no symbols, no code blocks, list markers turned into pauses. */
     fun spoken(s: String): String {
         // "?", "!" and "…" are what a voice makes its tune from (R35), so they get through as written: "..." became one full stop, and

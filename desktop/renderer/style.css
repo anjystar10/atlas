@@ -459,5 +459,3 @@ ul.tight { margin: 6px 0 0; padding-left: 18px; } ul.tight li { margin: 3px 0; c
 #hearkept { position: fixed; left: calc(50% + 116px); bottom: 104px; transform: translateX(-50%); z-index: 60; display: flex; gap: 12px; align-items: center; width: max-content; max-width: min(620px, calc(100vw - 260px)); margin: 0; padding: 12px 16px; }
 #hearkept .btn { flex: none; white-space: nowrap; }
 .hud-on #hearkept { left: 50%; max-width: min(620px, calc(100vw - 32px)); }
-/* a message that asks for his OK: nothing of it runs out of sight sideways (onscreen.js) */
-.asks { overflow-wrap: anywhere; } .asks pre { white-space: pre-wrap; } .asks .tablewrap table { width: 100%; table-layout: fixed; } .asks .tablewrap th, .asks .tablewrap td { white-space: normal; overflow-wrap: anywhere; }
