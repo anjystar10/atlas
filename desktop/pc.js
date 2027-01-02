@@ -206,13 +206,20 @@ function ownRefusal(name, a) {
   }
 }
 
+/**
+ * A rectangle of Electron's, which counts in scaled pixels, in Windows' real ones. [f]: the scale of the display it is on. Its corner is asked of Electron, its size worked out:
+ * Electron's own dipToScreenRect answered half the size when the app ran at 200 % (found by step.e2e.js).
+ */
+function real(screen, b, f = screen.getDisplayMatching(b).scaleFactor) {
+  const at = screen.dipToScreenPoint ? screen.dipToScreenPoint({ x: Math.round(b.x), y: Math.round(b.y) }) : { x: b.x * f, y: b.y * f };
+  return { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(b.width * f), height: Math.round(b.height * f) };
+}
 /** Every display, in real pixels: a second one can have another scale, and can begin left of or above the main one. */
 function displays(screen) {
   const main = screen.getPrimaryDisplay(), all = screen.getAllDisplays ? screen.getAllDisplays() : [main];
   return (all.length ? all : [main]).map((d) => {
-    const b = d.bounds || { x: 0, y: 0, ...d.size }, f = d.scaleFactor;
-    const r = screen.dipToScreenRect ? screen.dipToScreenRect(null, b) : { x: b.x * f, y: b.y * f, width: b.width * f, height: b.height * f };
-    return { id: d.id, main: d.id === main.id, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    const r = real(screen, d.bounds || { x: 0, y: 0, ...d.size }, d.scaleFactor);
+    return { id: d.id, main: d.id === main.id, x: r.x, y: r.y, w: r.width, h: r.height };
   });
 }
 /** How bright each tile of 16 by 16 of the picture is: two of these say if anything changed (screen.rs, changed). */
@@ -329,4 +336,4 @@ function runsSomething(p) {
   return RUNS.has(path.extname(s).slice(1).toLowerCase());
 }
 
-module.exports = { run, displays, placeOf: (x, y) => (lastShot ? placeOf(num(x, NaN), num(y, NaN)) : null), ownRefusal, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };
+module.exports = { run, displays, real, placeOf: (x, y) => (lastShot ? placeOf(num(x, NaN), num(y, NaN)) : null), ownRefusal, stopInput, loadAttachment, docxText, sendKeysText, sendKeysCombo, expand, q, runsSomething };

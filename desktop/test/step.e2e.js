@@ -24,7 +24,8 @@ public class N : Form {
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   TextBox box = new TextBox(); Button save = new Button(); Panel empty = new Panel(); int saved = 0, blank = 0; string file, kept = ""; bool asks;
   string At(Control c) { Rectangle r = c.RectangleToScreen(c.ClientRectangle); return (r.X + r.Width / 2) + "," + (r.Y + r.Height / 2); }
-  void Note() { Rectangle b = Bounds; try { File.WriteAllText(file, String.Join("|", new string[] { (GetForegroundWindow() == Handle).ToString(), WindowState.ToString(), b.X + "," + b.Y + "," + b.Width + "," + b.Height, At(box), At(save), At(empty), saved.ToString(), blank.ToString(), box.Text })); } catch {} }
+  static string All(Rectangle r) { return r.X + "," + r.Y + "," + r.Width + "," + r.Height; }
+  void Note() { Rectangle b = Bounds; try { File.WriteAllText(file, String.Join("|", new string[] { (GetForegroundWindow() == Handle).ToString(), WindowState.ToString(), b.X + "," + b.Y + "," + b.Width + "," + b.Height, At(box), At(save), At(empty), saved.ToString(), blank.ToString(), All(Screen.PrimaryScreen.Bounds), All(Screen.PrimaryScreen.WorkingArea), box.Text })); } catch {} }
   N(string[] a) {
     file = a[0]; Text = a[1]; asks = a[4] == "asks"; StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), 460, 360);
     box.Multiline = true; box.Bounds = new Rectangle(10, 10, 420, 200); save.Bounds = new Rectangle(10, 240, 140, 50); save.Text = "Save"; empty.Bounds = new Rectangle(200, 220, 230, 90);
@@ -36,17 +37,17 @@ public class N : Form {
   [STAThread] public static void Main(string[] a) { SetProcessDPIAware(); Application.EnableVisualStyles(); Application.Run(new N(a)); }
 }`;
 const xy = (s) => { const [x, y, w, h] = s.split(',').map(Number); return { x, y, w, h }; };
-const note = (f) => { for (let i = 0; i < 400; i++) { let p = null; try { p = fs.readFileSync(f, 'utf8').split('|'); } catch (e) { if (e.code === 'ENOENT' && i > 50) return null; } if (p && p.length >= 9) return { front: p[0] === 'True', is: p[1], at: xy(p[2]), box: xy(p[3]), save: xy(p[4]), empty: xy(p[5]), saved: +p[6], blank: +p[7], text: p.slice(8).join('|') }; } return null; };
+const note = (f) => { for (let i = 0; i < 400; i++) { let p = null; try { p = fs.readFileSync(f, 'utf8').split('|'); } catch (e) { if (e.code === 'ENOENT' && i > 50) return null; } if (p && p.length >= 11) return { front: p[0] === 'True', is: p[1], at: xy(p[2]), box: xy(p[3]), save: xy(p[4]), empty: xy(p[5]), saved: +p[6], blank: +p[7], screen: xy(p[8]), free: xy(p[9]), text: p.slice(10).join('|') }; } return null; };
 const start = async (exe, title, x, y, asks = '') => { const f = path.join(dir, title.replace(/\W/g, '') + '.txt'); const p = spawn(path.join(dir, exe), [f, title, String(x), String(y), asks || '-']); apps.push(p); for (let i = 0; i < 100 && !note(f); i++) await sleep(100); await sleep(500); return { look: () => note(f), kill: () => p.kill() }; };
 
 // the pretend AI: it does the steps it was given, one for each time it's asked, seeing only what Atlas sends it
-let steps = [], seen = [], shot = null;
+let steps = [], seen = [], shot = null, real = null;
 const ai = http.createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', async () => {
   const m = JSON.parse(b).messages, last = [...m].reverse().find((x) => x.role === 'tool'), told = last ? String(last.content) : '', size = /\((\d+)×(\d+)\)/.exec(told); if (size) shot = { w: +size[1], h: +size[2] };
   const strip = remote.bannerWindow && remote.bannerWindow('task'), orb = BrowserWindow.getAllWindows().find((x) => /orb/i.test(x.getTitle()));
   seen.push({ told, picture: JSON.stringify(m.at(-1)).includes('data:image/jpeg'), away: !atlas.isVisible() || atlas.isMinimized(), strip: !!strip && strip.isVisible(), orb: !!orb && orb.isVisible() });
-  const step = steps.shift() || { say: 'Done.' }; if (step.first) await step.first(); const d = screen.dipToScreenRect ? screen.dipToScreenRect(null, screen.getPrimaryDisplay().bounds) : null;
-  let args = step.args || {}; if (step.click) { const p = step.click(); args = { x: Math.round((p.x - d.x) * shot.w / d.width), y: Math.round((p.y - d.y) * shot.h / d.height) }; }
+  const step = steps.shift() || { say: 'Done.' }; if (step.first) await step.first(); const d = real;   // (from another program: what Atlas thinks of the screen isn't asked)
+  let args = step.args || {}; if (step.click) { const p = step.click(); args = { x: Math.round((p.x - d.x) * shot.w / d.w), y: Math.round((p.y - d.y) * shot.h / d.h) }; }
   r.writeHead(200, { 'content-type': 'text/event-stream' }); const say = (delta, finish_reason = null) => r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
   if (step.say) { say({ content: step.say }); say({}, 'stop'); } else { say({ tool_calls: [{ index: 0, id: 'c' + seen.length, type: 'function', function: { name: step.click ? 'click' : step.do, arguments: JSON.stringify(args) } }] }); say({}, 'tool_calls'); }
   r.end('data: [DONE]\n\n');
@@ -72,7 +73,7 @@ app.whenReady().then(async () => {
   const ask = async (text, list, then) => { steps = list; seen = []; await js(`window.reply = null, B.send(${JSON.stringify(text)}, { hand: true }).then((r) => { window.reply = { text: r.text, source: r.source, steps: r.steps }; }), 0`); if (then) await then(); await quiet(); return js('window.reply'); };
   const answer = async (yes) => { await sleep(1500); await click(`.sheet [data-k=${yes ? 'yes' : 'no'}]`); await until(async () => !(await sheet()), 4000); };
 
-  const TITLE = 'Shopping 7431', notes = await start('Notes.exe', TITLE, 40, 120), at = (k) => () => notes.look()[k];
+  const TITLE = 'Shopping 7431', notes = await start('Notes.exe', TITLE, 40, 120), at = (k) => () => notes.look()[k]; real = notes.look().screen;
   await front(); await sleep(2000);
   await js(`(async () => { const at = (f) => import(new URL(f, location.href).href); Object.assign(window, { B: await at('brain.js'), A: await at('aware.js'), S: await at('store.js'), O: await at('onscreen.js'), paid: 0 }); const c = B.addCustom('Pretend', 'http://127.0.0.1:${ai.address().port}/v1', 'm'); B.addKey(c.id, 'pretend-key-for-the-test'); S.setPref('provider', c.id); })()`);
 
@@ -83,6 +84,8 @@ app.whenReady().then(async () => {
   check('Atlas was away the whole time, the orb and the strip with Stop stayed', seen.length === 5 && seen.slice(1).every((s) => s.away && s.strip && s.orb), seen.map((s) => [s.away, s.strip, s.orb]));
   check('a fresh picture came with every action', seen.slice(1).every((s) => s.picture), seen.map((s) => s.picture));
   check('and it fills the screen again, same page, the keyboard in it, no strip', shown() && w.isFullScreen() && page === await js("!!document.querySelector('#hud')") && await js('document.hasFocus()') && !(remote.bannerWindow && remote.bannerWindow('task')), [shown(), w.isFullScreen(), await js('document.hasFocus()')]); await pic('1-back');
+
+  check('the picture shows the whole screen, as large as it may be', shot.w === Math.min(1600, real.w) && Math.abs(shot.h - shot.w * real.h / real.w) < 2, { shot, real });
 
   // 2. an ordinary window
   w.setFullScreen(false); await sleep(1500); w.setBounds({ x: d.x + 30, y: d.y + 30, width: Math.max(760, Math.min(900, d.width - 60)), height: Math.max(560, Math.min(640, d.height - 60)) }); await sleep(600); await front(); const was = w.getBounds();
@@ -111,10 +114,12 @@ app.whenReady().then(async () => {
   const reached = await js('O.reached(S.db.chat.at(-1))'); check('a question at the end stands in front of him, in full', shown() && seen[1].away && reached, { shown: shown(), reached, focus: await js('document.hasFocus()') });
   await ask('yes', [{ do: 'answer_approval', args: { ref, yes: true } }]); check('so his yes counts, once', await js('window.paid') === 1, await js('window.paid'));
 
-  // 5. he is writing something in Atlas
-  await front(); await js("(() => { const t = document.querySelector('#hudterm'); if (t && t.hidden) document.querySelector('[data-k=text]').click(); })(), 0"); await sleep(500); const box = await js("document.querySelector('#termin') ? '#termin' : '#ask'"); await click(box); await js(`window.host0 = document.querySelector('${box}'), 0`); await wc.insertText('a '); await sleep(300); let tries = null;
+  // 5. he is writing something in Atlas (filling the screen: at 200 % an ordinary window is taller than it, and the box would be below its edge)
+  w.setFullScreen(true); await sleep(1500); await front(); await js("(() => { const t = document.querySelector('#hudterm'); if (t && t.hidden) document.querySelector('[data-k=text]').click(); })(), 0"); await sleep(500); const box = await js("document.querySelector('#termin') ? '#termin' : '#ask'"); await click(box); await js(`window.host0 = document.querySelector('${box}'), 0`); await wc.insertText('a '); await sleep(300); let tries = null;
   r = await ask('Look at my screen', [LOOK], async () => { for (let i = 0; i < 12; i++) { await wc.insertText('a '); await sleep(300); } tries = { shown: shown(), box, at: await js('document.activeElement.id'), status: await js('B.convo.status'), text: await js('host0.value'), pictures: seen.length }; await js("host0.value = '', 0"); });
   check('while he types in Atlas the window stays and says so; his words are untouched', tries.shown && /typing/.test(tries.status || '') && tries.text.length >= 20 && tries.pictures === 1, tries); check('then it goes on', seen.length === 2 && seen[1].away && seen[1].picture, seen.map((s) => s.told.slice(0, 120)));
+
+  w.setFullScreen(false); await sleep(1500);
 
   // 6. nothing changes
   const b3 = notes.look(); await front(); await ask('Press there', [LOOK, ...Array(5).fill({ click: at('empty') })]); const b4 = notes.look();
@@ -132,8 +137,8 @@ app.whenReady().then(async () => {
   const state = (x, is) => until(() => x.look() && x.look().is === is, 4000);
   await win('minimise', 'Notes'); check('minimise', await state(notes, 'Minimized'), notes.look()); await win('restore', 'Notes'); check('restore', await state(notes, 'Normal'), notes.look());
   await win('maximise', 'Lists'); check('maximise', await state(lists, 'Maximized'), lists.look());
-  const free = screen.dipToScreenRect ? screen.dipToScreenRect(null, screen.getPrimaryDisplay().workArea) : { x: 0, y: 0, width: 0, height: 0 };
-  for (const side of ['left', 'right']) { const o = await win(side, 'Lists'), a = (await state(lists, 'Normal')) && lists.look().at, mid = a && a.x + a.w / 2, want = free.x + free.width * (side === 'left' ? 0.25 : 0.75); check(`on the ${side} half`, !!a && Math.abs(mid - want) < 8 && Math.abs(a.w - free.width / 2) < 24 && Math.abs(a.h - free.height) < 16, { a, free, o }); }
+  const free = notes.look().free;
+  for (const side of ['left', 'right']) { const o = await win(side, 'Lists'), a = (await state(lists, 'Normal')) && lists.look().at, mid = a && a.x + a.w / 2, want = free.x + free.w * (side === 'left' ? 0.25 : 0.75); check(`on the ${side} half`, !!a && Math.abs(mid - want) < 8 && Math.abs(a.w - free.w / 2) < 24 && Math.abs(a.h - free.h) < 16, { a, free, o }); }
   await front(); const fw = await win('front', 'Notes'); check('brought to the front, from behind Atlas', await until(() => notes.look().front, 3000), fw); await pic('8-front');
   check('Atlas\'s own window is not among them', /No open window/.test((await win('minimise', 'Atlas')).out) && shown(), null);
   const closing = async (x, yes) => { await front(); await js(`window.didClose = null, B.runTool({ name: 'pc_windows', args: { action: 'close', window: ${JSON.stringify(x)} } }, { task: B.convo.stopFlag }).then((r) => { window.didClose = r.out; }), 0`); if (!(await until(sheet, 6000))) return 'not asked'; await answer(yes); await until(() => js('!!window.didClose'), 8000); return js('window.didClose'); };

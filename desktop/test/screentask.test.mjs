@@ -17,11 +17,11 @@ function pc(over = {}) {
     show: () => { win.vis = true; }, focus: () => { W.front = 'atlas'; W.log.push('keyboard'); }, setFullScreen: (v) => { win.full = v; }, getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(5n); return b; } };
   const native = (op, a) => { if (op === 'input') return { ...W.input }; if (op === 'front') return W.front === 'atlas' ? own : W.app; if (op === 'at') return W.app; if (op === 'facts') return W.gone ? null : W.app; if (op === 'list') return W.gone ? [own] : [own, W.app];
     W.log.push(`${op} ${a.h}`); if (op === 'minimise') W.app.min = true; if (op === 'restore') W.app.min = W.app.max = false; if (op === 'front!') W.front = 'app'; if (op === 'place') Object.assign(W.app, { x: a.x, y: a.y }); if (op === 'close') W.gone = !W.asksToSave; return true; };
-  const hands = { stopInput: () => { W.stops++; }, placeOf: (x, y) => ({ x, y }), run: async (name, a, e) => {
+  const hands = { real: (_s, r) => r, stopInput: () => { W.stops++; }, placeOf: (x, y) => ({ x, y }), run: async (name, a, e) => {
     if (name === 'look_at_screen') { W.looks = (W.looks || 0) + 1; W.seen = win.vis && !win.min; return { out: 'Here is the screen (100×100).', image: { base64: 'eA==' }, step: 'Looked at the screen', shot: { w: 100, h: 100, id: 1, display: { x: 0, y: 0, w: 100, h: 100 } }, tiles: { columns: 2, of: [...W.picture] } }; }
     if (W.during) await W.during(); const no = e.before(); if (no) return { error: no };
     W.input = { ...W.input, tick: W.input.tick + 1, ...(name === 'click' ? { x: a.x, y: a.y } : {}) }; W.landed.push([name, win.vis && !win.min]); if (W.reacts) W.picture = W.picture.map((v) => (v + 50) % 250); e.after(); return { out: 'Clicked. Look at the screen again to see what happened.', step: 'Clicked' }; } };
-  const rect = (r) => r, env = { screen: { dipToScreenRect: (_w, r) => rect(r), screenToDipPoint: (p) => p, getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 700 } }) } };
+  const env = { screen: { screenToDipPoint: (p) => p, getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 700 } }) } };
   const strip = { show: (t) => W.strip.push(t), hide: () => W.strip.push(null), window: () => null, dodge: () => {} };
   const T = createScreenTask({ win: () => win, orb: () => null, pc: hands, env, strip, rules: { only: R.only, status: R.status, windows: () => native }, wait: (ms) => sleep(Math.min(ms, 15)) });
   const calm = { draft: false, typedAgo: null, waited: 0 }, run = (name, args = {}, more = {}) => T.run(name, args, { task: '1', ...calm, ...more });

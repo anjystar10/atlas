@@ -125,7 +125,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
     const f = at ? nat('at', at) : nat('front', {}); if (!f || f.own) return null;   // (pcguard.js has the last word on Atlas's own)
     const m = ask('screen.may', { action: 'input', window: f }); return m && m.may === 'yes' ? null : (m && m.why) || MISSING;
   }
-  const inside = (w, p) => { if (!w || w.isDestroyed() || !w.isVisible()) return false; const b = env.screen.dipToScreenRect(null, w.getBounds()); return p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height; };
+  const inside = (w, p) => { if (!w || w.isDestroyed() || !w.isVisible()) return false; const b = pc.real(env.screen, w.getBounds()); return p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height; };
   /** A click meant for what lies under the strip or the orb: they move out of its way for a moment. Returns: put them back. */
   function makeRoom(name, a) {
     const p = name === 'click' ? pc.placeOf(a.x, a.y) : null; if (!p) return () => {};
@@ -137,7 +137,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
   function ownPatches(shot) {
     const d = shot.display;
     return [orb(), strip.window()].filter((w) => w && !w.isDestroyed() && w.isVisible()).map((w) => {
-      const b = env.screen.dipToScreenRect(null, w.getBounds()), f = shot.w / d.w / 16; return { x: (b.x - d.x) * f, y: (b.y - d.y) * f, w: b.width * f, h: b.height * f };
+      const b = pc.real(env.screen, w.getBounds()), f = shot.w / d.w / 16; return { x: (b.x - d.x) * f, y: (b.y - d.y) * f, w: b.width * f, h: b.height * f };
     });
   }
   async function picture(t, a = {}) {
@@ -263,7 +263,7 @@ function createScreenTask({ win, orb, pc, env, rules, strip, log = () => {}, wai
     else if (action === 'close') { nat('close', id); ok = await until((x) => !x || x.pid !== f.pid); done = 'Closed'; if (!ok) return { out: `${n.app} was told to close and is still open: it is probably asking whether to save. That is the user's to answer. Tell them.`, step: `Asked ${n.app} to close` }; }
     else {
       if (f.min || f.max) { nat('restore', id); await until((x) => x && !x.min && !x.max); await wait(150); }
-      const now = again() || f, d = env.screen.getDisplayNearestPoint(env.screen.screenToDipPoint({ x: Math.round(now.x + now.w / 2), y: Math.round(now.y + now.height / 2) })), free = env.screen.dipToScreenRect(null, d.workArea);
+      const now = again() || f, d = env.screen.getDisplayNearestPoint(env.screen.screenToDipPoint({ x: Math.round(now.x + now.w / 2), y: Math.round(now.y + now.height / 2) })), free = pc.real(env.screen, d.workArea, d.scaleFactor);
       const to = ask('screen.half', { side: action, free: { x: free.x, y: free.y, w: free.width, h: free.height } }); if (!to) return { error: MISSING };
       const near = (x) => x && Math.abs(x.x - to.x) < 4 && Math.abs(x.y - to.y) < 4;
       nat('place', { ...id, x: to.x, y: to.y, w: to.w, height: to.h }); ok = await until(near); done = `On the ${action} half:`;
