@@ -104,6 +104,15 @@ the first word:
 - **Slower:** "in doubt" sends 1 KB more than before (the marks and `About the block…`): 13 ms here. A wrong leave-out costs one whole round: about a second.
 - A line opened ahead is the one the question uses: 964 ms against 1346, one line for both.
 
+What is sent, in tokens of Nemotron 3 Ultra (its own tokenizer), with 8 reminders, 15 memories and 12 earlier exchanges:
+
+| question | | tools | instructions | tool list | history | his words and the facts | all |
+|---|---|---|---|---|---|---|---|
+| any, before | | 47 | 3467 (facts among them) | 6667 | 498 | 7 | **10,639** |
+| plain | now | 10 | 1570 | 1618 | 498 | 1557 | **5,243** |
+| mail | now | 20 | 1570 | 2943 | 498 | 1557 | **6,568** |
+| in doubt | now | 47 | 2065 | 6667 | 498 | 1556 | **10,786** |
+
 ### The phone (emulator, Android 13 and 14, commit `06637b0a`)
 
 - Three questions in a row, and two with 20 s between them: **one line, already before this work.** The gain is only for the first question and after a minute's pause.

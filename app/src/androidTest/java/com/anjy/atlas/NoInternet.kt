@@ -14,10 +14,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 object NoInternet {
     val tried = CopyOnWriteArrayList<String>()
     /** The update check and the page that says whether there is a connection: refused too, but no surprise. */
-    private val expected = listOf("github.com", "githubusercontent.com")
+    private val expected = mutableListOf("github.com", "githubusercontent.com")
     /** What the run has to answer for, or null. */
     fun failure(): String? = tried.distinct().takeIf { it.isNotEmpty() }?.let { "tried to reach the internet: $it" }
-    fun hold() {
+    /** [also]: addresses this check asks for on purpose: refused like the others, but no reason to fail. */
+    fun hold(vararg also: String) {
+        expected.addAll(also)
         ProxySelector.setDefault(object : ProxySelector() {
             override fun select(uri: URI): List<Proxy> {
                 val h = uri.host ?: ""

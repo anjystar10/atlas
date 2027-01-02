@@ -35,7 +35,8 @@ class EraseOnDevice : Instrumentation() {
         val ctx = targetContext
         // the emulator's Atlas only: never one with someone's data in it
         check(android.os.Build.HARDWARE.contains("ranchu") || android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.PRODUCT.contains("sdk")) { "only on an emulator" }
-        NoInternet.hold()
+        // linked with a made-up code on purpose, so Atlas does ask the sync cloud: refused here, and the emulator has no network either (erase-device.sh)
+        NoInternet.hold(java.net.URI(Sync.URL_BASE).host)
         val why = try { when (args.getString("step")) {
             "fill" -> fill(ctx)
             "press" -> press(ctx, args.getString("theme") ?: "dark")
