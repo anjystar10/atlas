@@ -5789,3 +5789,51 @@ Pass at `72e289549e9561d1ff77bbff1fd0c168510df0d2`. I made every merge again fro
 
 Open at `72e28954`: 4 (ONE-R1, ONE-R2 medium; ONE-R3, ONE-R4 low), and the sleeping screen of R25-R10. No REVIEWED line while a medium is open.
 Verdict: **the joining is sound. Ship after ONE-R2 is corrected and 0.12.7's "shown" fix is merged and looked at.** ONE-R1 doesn't hold the phone or today's PC app back; it holds back real approvals in the new Windows app.
+
+## 0.12.7 joined, last pass (`v127-release`, both halves), 2027-01-02
+
+Pass at `c0e1d3ff94c8f54293a519839f756ecf911f799f`. All of `474f8db4..fee0bfc7` was read: product code, tests, changelog, test list and notes. After `fee0bfc7` only `docs/ROADMAP.md` changed. By reading and CI only; nothing was run by me.
+
+**CI on `fee0bfc7`, looked up by me, all green:** Compile check 53253225965, Real hand 53253225956 (the real window, at 100 % and 150 %), Real hand on device 53255715064, Files on device 53255711470 (Android 13 and 14). Real hand was red on the five commits before; each mended what the new real-window test had found. It is green once at the end, so watch it on the next runs.
+
+Two reviewers used the same numbers at `474f8db4`. Below, "hand" and "voice" say whose is meant.
+
+### Closed
+- **V127-R1 of the hand half (medium): closed.** The HUD opens its terminal at the question by itself. A yes counts only once every strip of it was in view, in Atlas's own window while it has the keyboard, or once the voice played all of it. Tried in the real window: terminal closed, hidden, minimised, another page, a long request typed and spoken, the normal window. Cut short or muted: in the voice test. `/approve` follows the same rule, by reading; no window test types it.
+- **V127-R2 of the hand half (low): closed.** Words another app put in stay "not his" for the whole request they go along with (`Conversation.kt:301`, `:526`), and his next message by itself is his again. Nothing about when or what Atlas speaks early changed.
+- **V127-R1 of the voice half (low): closed.** `submit` is now run for real, in the real app, with the hand and with the voice, and a red run shows the whole-answer check failing.
+- **V127-R2 of the voice half (low): closed.** The PC now does what the changelog says; what is left is V127-R4.
+- **The red branches fail for the right reasons.** `seen-red` is the old product code with the new checks: 11 of them fail in the real window (53241683393), and exactly the three new phone checks on both Androids (53241683617). `open-red` fails the page check and the whole-answer check (53241691113).
+
+### Can he get stuck? No lasting case found
+- **A refused yes** always brings the same request back, in the app's own words and in view, so the next one can count. He can also let Atlas read it to its end, type `/approve`, or press Allow on a bot's card.
+- **Long lines, code and tables** wrap in a request, so nothing runs out of sight sideways. Scrolling by wheel, touch or key all count, in any order. Changing the window's size starts the count again, which one more scroll settles.
+- **Only code or an address, or a muted voice:** he has to look at it once. On a long one he has to scroll. By voice alone it can't be allowed, and that is right: "a link" doesn't tell him which. An address anywhere in the reply has this effect, not only in the question; harmless.
+- **Large text, small windows, touch:** by reading only. CI tried 980 by 700 pixels at 100 % and 150 %.
+- **The phone's new rule** is right and no dead end: the chat shows it whole, and the panel has its Allow.
+
+### Does the terminal get in his way?
+It takes no focus from him or from another app, and doesn't bring Atlas forward. It does cover the lower half of the HUD until he closes it, and only when Atlas asks for his OK. That is a fair price, and the look is the terminal he already has. One side effect is V127-R5.
+
+### V127-R4 (low): of a long email, only the first 600 letters are shown, and the promised card doesn't exist
+- `desktop/renderer/approvalid.js:101`, `ApprovalId.kt:117`. A longer text ends in "… (the rest is on its card)". A bot's request has a card. An email Atlas itself wants to send from the chat has none, on either device, and a yes then counts.
+- Low: it says plainly that there is more, and on the PC `/approve` prints up to all of it. It is older than 0.12.7. But "all of the question" in the changelog is exactly true of the question, not of the whole email.
+- Fix: for a request without a card show all of it, now that scrolling through it is counted. Status: open.
+
+### V127-R5 (low): the first Esc now closes the terminal, not the microphone or the voice
+- `desktop/renderer/hud.js`, `onKey`. With the terminal opened by itself, Esc closes that first. Somebody who presses Esc to take back what he is saying would still be recorded. Fix: while the terminal opened by itself, let Esc cancel listening or silence the voice first. Status: open.
+
+### V127-R6 (low): Atlas in view, but another app has the keyboard
+- `desktop/renderer/onscreen.js`, `inFront`. What he reads there, on a second screen for instance, doesn't count, which is the safe side. But the refusal only says to read it to its end. Fix: add "click on Atlas first". Status: open.
+
+### V127-R7 (low): it looks again eight times a second until he has seen it
+- `onscreen.js`, `start()`. If he walks away from an open request, this goes on, also when Atlas is hidden. Small work, but on battery it adds up. Fix: stop while Atlas has no focus, and start again when it gets it. Status: open.
+
+**Changelog and test list:** the sentence is true as written, with the limit in V127-R4. The 16 steps are right and can be done. In step 4, "ten short lines" stays under the 600 letters, so keep them short; and to say the second "yes" he has to press Space again unless Atlas is already listening.
+
+**Still open from before, all low:** V127-R3 (a first install can crash), R31-R4 to R6, R32-R2, R32-R4, R34-R20's rest, R35-R10's rest (accepted), R35-R12.
+
+**Not verified:** what Windows says about his real mouse, touchpad and keyboard; his OPPO phone; anything by ear; large text, a small window, a second screen and touch on a real PC; real services.
+
+REVIEWED v127-release c0e1d3ff94c8f54293a519839f756ecf911f799f (the whole joined 0.12.7): 0 high, 0 medium open; low only
+Verdict: **ship, once his own checks in `TEST-0.12.7.md` pass and he says yes.** If a step refuses his own hand, it doesn't go out.
