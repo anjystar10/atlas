@@ -155,20 +155,10 @@ fn minutes_of(hhmm: Option<&Value>) -> Option<i64> {
     Some(m[1]?.parse::<i64>().ok()? * 60 + m[2]?.parse::<i64>().ok()?)
 }
 
-/// What is priced in one of these is priced in dollars; everything else isn't, or nobody can say. Every limit, plan and worst
-/// case is in dollars, so an order that opens or adds needs one of them (LIVE-R1). Same list on the phone and the PC.
-const DOLLARS: [&str; 7] = ["USD", "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "DAI"];
-
-/// Is this instrument surely priced in dollars, by the broker's own word for it (`quote`)? A pair's name has to say the
-/// same: base and quote, and nothing else.
-fn in_dollars(inst: &Value, sym: &str, futures: bool) -> bool {
-    let word = |k: &str| inst.get(k).and_then(Value::as_str).unwrap_or_default();
-    let (base, quote) = (word("base"), word("quote"));
-    DOLLARS.contains(&quote) && (futures || (!base.is_empty() && sym.strip_suffix(quote) == Some(base)))
-}
+const QUOTES: [&str; 9] = ["USDT", "USDC", "USD", "BUSD", "FDUSD", "TUSD", "DAI", "EUR", "BTC"];
 js_re!(FUTURES_MONTH, r"^[FGHJKMNQUVXZ]\d{1,2}$");
 
-/// Whether `sym` is covered by an allowed-list entry: the same symbol, the entry plus a dollar currency (BTC →
+/// Whether `sym` is covered by an allowed-list entry: the same symbol, the entry plus a quote currency (BTC →
 /// BTCUSDT), or a futures month of it (NQ → NQZ6). A bare prefix isn't enough: "ETH" must not let ETHFIUSDT through.
 pub fn symbol_allowed(sym: &str, entry: &str) -> bool {
     let s = js::upper(js::trim(sym));
@@ -177,7 +167,7 @@ pub fn symbol_allowed(sym: &str, entry: &str) -> bool {
         return false;
     }
     let rest = &s[e.len()..];
-    rest.is_empty() || DOLLARS.contains(&rest) || js::test(&FUTURES_MONTH, rest)
+    rest.is_empty() || QUOTES.contains(&rest) || js::test(&FUTURES_MONTH, rest)
 }
 
 /// Is local time (minute of day, ISO weekday 1–7) inside the trading hours? Windows that cross midnight work too.
@@ -443,12 +433,9 @@ const TICK_MIN_USD: f64 = 0.01;
 /// Prices further apart than this (the dearest over the cheapest) can't all be right, so LIVE asks.
 const APART: f64 = 1.2;
 
-const NOT_DOLLARS_PAIR: &str = "Atlas can't be sure that this pair is priced in dollars, so what the order is worth can't be checked against this account's limits. Use the coin's pair in USDT, USDC or USD.";
-const NOT_DOLLARS_CONTRACT: &str = "Atlas can't be sure that this contract is priced in dollars, so what the order is worth and can lose can't be checked against this account's limits.";
-
 /// Checks one order against the account's limits, the user's plan and today's state.
 /// `order`: `{symbol, side, qty?, notional?, type, limit?, stop?, stopLoss?, takeProfit?, closing?}`;
-/// `inst`: `{tickSize, qtyStep, minQty, minNotional, pointValue, integerQty, futures, base, quote}`; `market`: `{bid, ask, last}`;
+/// `inst`: `{tickSize, qtyStep, minQty, minNotional, pointValue, integerQty, futures}`; `market`: `{bid, ask, last}`;
 /// `account`: `{id, name, broker, mode, limits}`; `state`: `{killed, day, dayStartEquity, equity, ordersToday,
 /// openSymbols, minuteOfDay, isoDay, now, standing}`; `plan`: the user's confirmed plan or null.
 pub fn check(
@@ -474,9 +461,6 @@ pub fn check(
         None | Some(Value::Null) => 1.0,
         v => positive(v).unwrap_or(f64::NAN),
     };
-    // what one unit is worth in dollars, per point of its price; not known, so never shown or covered, in any other currency
-    let dollars = in_dollars(inst, &sym, futures);
-    let usd = if dollars { pv } else { f64::NAN };
 
     if side != "buy" && side != "sell" {
         no("side", "Say buy or sell.".into());
@@ -541,9 +525,6 @@ pub fn check(
             "bad_instrument",
             "This instrument's point value (its contract size) isn't a readable number, so the order can't be sized or checked.".into(),
         );
-    }
-    if !closing && !dollars {
-        no("currency", if futures { NOT_DOLLARS_CONTRACT } else { NOT_DOLLARS_PAIR }.into());
     }
 
     // the price this order will (roughly) fill at
@@ -661,7 +642,7 @@ pub fn check(
         return Err(reasons);
     };
     let qn = js::str_to_num(&q);
-    let est_usd = qn * at * usd;
+    let est_usd = qn * at * pv;
     let least = |k: &str| match inst.get(k) {
         v if !given(v) => 0.0,
         v if known(v) => number_of(v),
@@ -746,7 +727,7 @@ pub fn check(
 
     // worst case: with a stop, the distance to it; spot bought with no stop, the whole amount; futures with no stop: no cap
     let worst = match &sl {
-        Some(sl) => Some((reference - js::str_to_num(sl)).abs() * qn * usd),
+        Some(sl) => Some((reference - js::str_to_num(sl)).abs() * qn * pv),
         None if !futures && side == "buy" => Some(est_usd),
         None => None,
     };
@@ -863,8 +844,7 @@ pub fn check(
     }
     Ok(Checked {
         order: norm,
-        // closing what isn't surely priced in dollars always asks, PAPER too
-        needs_approval: (live && !by_plan && !by_limits) || (closing && !dollars),
+        needs_approval: live && !by_plan && !by_limits,
         covered_by_plan: by_plan,
         covered_by_limits: by_limits,
         est_usd,

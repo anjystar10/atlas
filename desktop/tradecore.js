@@ -194,7 +194,7 @@ function createTrading(deps) {
     if (opts.prepare && !(as.v.ok && as.v.needsApproval)) return { ok: true };
     if (!as.v.ok) return refused(a, co, as.v);
     as.v.order.closeContract = co.closeContract;
-    if (as.v.needsApproval) return { need: as.v.summary, ticket: ticketFor('close', a, { ...co }, as.v.summary), title: `Close This ${a.mode === 'live' ? 'LIVE' : 'PAPER'} Position?`, button: 'Close It' };
+    if (as.v.needsApproval) return { need: as.v.summary, ticket: ticketFor('close', a, { ...co }, as.v.summary), title: 'Close This LIVE Position?', button: 'Close It' };
     return { out: await send(a, as.v, as, args) };
   }
 
