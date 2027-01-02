@@ -38,6 +38,11 @@ fn every_request_gets_the_tools_it_needs() {
                 wrong.push(format!("{}: {n} was left out, sent {groups:?}", c["text"]));
             }
         }
+        for n in c["left"].as_array().into_iter().flatten() {
+            if groups.contains(n.as_str().unwrap()) {
+                wrong.push(format!("{}: {n} went along for nothing, sent {groups:?}", c["text"]));
+            }
+        }
         if c["none"] == json!(true) && tools != core {
             wrong.push(format!("{}: only the core was needed, sent {groups:?}", c["text"]));
         }

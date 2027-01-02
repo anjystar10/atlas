@@ -786,6 +786,40 @@
      "about": "List issues in a GitHub repository"
     }
    ]
+  },
+  {
+   "text": "any new mail from Tunde?",
+   "need": [
+    "mail"
+   ],
+   "left": [
+    "trade",
+    "bots",
+    "web"
+   ]
+  },
+  {
+   "text": "send an email to Tunde saying I'm late",
+   "need": [
+    "mail",
+    "phone"
+   ],
+   "left": [
+    "trade",
+    "project"
+   ]
+  },
+  {
+   "text": "set a timer for ten minutes",
+   "need": [
+    "phone"
+   ],
+   "left": [
+    "trade",
+    "mail",
+    "bots",
+    "web"
+   ]
   }
  ]
 }

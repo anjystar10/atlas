@@ -718,6 +718,7 @@ export function listen({ onLevel = () => {}, onState = () => {}, onCue = () => {
     let peek = null, peeks = 0;
     const sooner = (e, all, l) => {
       if (e.quietMs < 300 || !e.speaking) { peek = null; return false; }
+      if (e.quietMs < 300 + FRAME_MS) prepare();   // (in a long talk the line opened at its start may be closed by now; at most once in half a minute)
       if (!peek && peeks < 4 && e.speechMs >= 700 && e.quietMs < 900 && all.length * FRAME_MS < 20000 && !byItself && !patient() && (ears()[0] || [])[0] === 'laptop' && !aware.pending().length) {
         const mine = peek = { text: '' }; peeks++;
         transcribeLaptop(wavBase64(all.slice(Math.max(0, e.startFrame - 15))), hint()).then((t) => { if (t && !t.unsure) mine.text = t.text || ''; }, () => {});

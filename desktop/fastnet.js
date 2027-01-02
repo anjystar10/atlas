@@ -1,7 +1,9 @@
 // The line to the AI and voice services (R42). Node's own fetch, which carried these calls before, lets a line go four seconds after the
 // last answer and speaks only HTTP/1.1, so nearly every question paid for a new connection: about half a second from Lagos to NVIDIA.
 // Electron's fetch uses the same network code as the Chrome browser: lines stay open for minutes, HTTP/2 where the service has it, a quicker
-// second handshake, and [warm], which opens a line ahead of time. Opening one sends no request, no key and nothing of what he says.
+// second handshake, and [warm], which opens a line ahead of time with a bare "HEAD /": no key, no path, nothing of what he says. NVIDIA's load balancer answers that
+// one itself (measured 2027-01-02: 404 from "awselb"), so it never reaches the AI service. (Chrome's own preconnect opens a line the question then doesn't use:
+// it keeps requests without cookies on lines of their own. The bench, tools/fastbench, showed that.)
 //
 // Its own session, in memory only: no cookies, no cache, nothing shared with the browser the bots use.
 'use strict';
@@ -48,7 +50,9 @@ function make(session, node = (...a) => globalThis.fetch(...a), off = require('.
       let u; try { u = new URL(String(url)); } catch { return false; }
       if (u.protocol !== 'https:' || here(url)) return false;
       const s = line(); if (!s) return false;
-      try { s.preconnect({ url: u.origin, numSockets: 1 }); return true; } catch { return false; }
+      // (read to its end, or the line would be closed again)
+      s.fetch(u.origin + '/', { method: 'HEAD', credentials: 'omit', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(8000) }).then((r) => r.arrayBuffer()).catch(() => {});
+      return true;
     },
   };
   return it;

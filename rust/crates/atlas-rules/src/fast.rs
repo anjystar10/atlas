@@ -186,7 +186,7 @@ fn has(list: &str, word: &str) -> bool {
 const LEAD: &str = "hey hi yo ok okay alright right so now then well please pls kindly just quickly quick actually also and but wait atlas bro bros \
     man boss guy fam sir abeg oya biko jare sha yes yeah yep sure";
 /// A question, or a wish to be told something: answered in words.
-const ASKS: &str = "what what's whats who who's whos whom whose when when's where where's why how how's which is are am was were does did has had \
+const ASKS: &str = "any anything anyone what what's whats who who's whos whom whose when when's where where's why how how's which is are am was were does did has had \
     isn't aren't wasn't weren't doesn't didn't hasn't explain describe define summarise summarize translate calculate spell";
 /// The same, in two words or more.
 const TELLS: &[&str] = &[
@@ -403,8 +403,12 @@ fn choose(x: &Value, others: &[&Value]) -> Option<BTreeSet<String>> {
         if out.is_empty() {
             return None; // something is to be done, and nothing says what with
         }
-        // a request: the ways to get things done on either device, and by a bot, go along, and so does whatever he connected himself
-        out.extend(["device", "link", "bots", "web", OTHER].map(str::to_owned));
+        // A short request in one piece that says what it is about gets that, and whatever he connected himself. A longer one, or one that points at something
+        // else, may take a turn nobody sees from here: then the ways to get things done on either device, and by a bot, go along.
+        out.insert(OTHER.to_owned());
+        if words.len() > 12 || back || clauses(&low).len() > 1 {
+            out.extend(["device", "link", "bots", "web"].map(str::to_owned));
+        }
     }
     if x["keeps"].as_bool().unwrap_or(false) && recent {
         out.extend(last);

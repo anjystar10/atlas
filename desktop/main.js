@@ -217,7 +217,7 @@ ipcMain.handle('net:fetch', async (e, url, opts = {}) => {
   if (process.env.ATLAS_LINK_RELAY && /\/rest\/v1\/rpc\/(link_|sync_claim)/.test(String(url))) url = process.env.ATLAS_LINK_RELAY + String(url).replace(/^.*\/rpc\//, '/rpc/');
   return netFetch(url, opts, line.pick(opts));   // (only the calls to the AI take the kept-open line)
 });
-ipcMain.handle('net:warm', (e, url) => fromMain(e) && line.warm(url));   // no request: only the connection
+ipcMain.handle('net:warm', (e, url) => fromMain(e) && line.warm(url));   // the line alone: no key, no words
 
 require('./netstream').serve(ipcMain, (e, url) => fromMain(e) && /^https?:\/\//i.test(String(url)), undefined, line.pick);   // >>> an answer read while it's still coming (R34)
 

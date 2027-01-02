@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('atlasHost', {
   secrets: { status: () => ipcRenderer.invoke('secrets:status') },
   fetch: (url, opts) => ipcRenderer.invoke('net:fetch', url, opts),
   stream: live.stream, streamStop: live.stop,
-  warm: (url) => ipcRenderer.invoke('net:warm', url),   // opens a line to a service ahead of the request (fastnet.js)
+  warm: (url) => ipcRenderer.invoke('net:warm', url),   // opens a line to a service ahead of the question (fastnet.js)
   show: () => ipcRenderer.invoke('win:show'),
   windowShown: () => ipcRenderer.invoke('win:shown'),
   attention: (on) => ipcRenderer.invoke('win:attention', on),

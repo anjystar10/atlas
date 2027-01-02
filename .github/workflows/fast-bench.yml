@@ -38,7 +38,7 @@ jobs:
       - name: His model's tokenizer (public; sizes are estimated without it)
         continue-on-error: true
         run: |
-          pip install -q tokenizers
+          python -m venv venv && venv/bin/pip install -q tokenizers
           curl -sSfL --max-time 120 -o tokenizer.json https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/resolve/main/tokenizer.json
       - name: Ask, over a line like his
         run: |
@@ -49,4 +49,5 @@ jobs:
           sudo tc qdisc add dev lo root netem delay 95ms
           NODE_TLS_REJECT_UNAUTHORIZED=0 xvfb-run -a desktop/node_modules/.bin/electron --no-sandbox tools/fastbench/main.js "$PWD" "$PWD/out/before" "$PWD/out/after" 8443 | tee out/bench.txt
           sudo tc qdisc del dev lo root
-          python -I tools/fastbench/report.py out/before out/after out/bench.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          PY=venv/bin/python; [ -x $PY ] || PY=python
+          $PY -I tools/fastbench/report.py out/before out/after out/bench.txt | tee -a "$GITHUB_STEP_SUMMARY"

@@ -112,11 +112,11 @@ test('Quick Answers is off; on, a simple question goes to the smaller model, whi
 
 // ---- the line itself
 const { make } = require('../fastnet.js');
-const pretend = () => { const log = []; const ses = { setUserAgent() {}, preconnect: (o) => log.push(['preconnect', o]), fetch: async (u, i) => { log.push(['fetch', u, i]); if (ses.fail) throw new Error(ses.fail); return 'chromium'; } }; return { log, ses, session: { fromPartition: (...a) => { log.push(['partition', ...a]); return ses; } } }; };
-test('a line opened ahead carries no request, and only to a service on the internet', () => {
+const pretend = () => { const log = []; const ses = { setUserAgent() {}, preconnect: (o) => log.push(['preconnect', o]), fetch: async (u, i) => { log.push(['fetch', u, i]); if (ses.fail) throw new Error(ses.fail); return o(u); } }; const o = (u) => (/\/$/.test(u) && !/a\.example/.test(u) ? { arrayBuffer: async () => null } : 'chromium'); return { log, ses, session: { fromPartition: (...a) => { log.push(['partition', ...a]); return ses; } } }; };
+test('a line opened ahead carries no key and no words, and goes only to a service on the internet', () => {
   const { log, session } = pretend(), l = make(session, async () => 'node', false);
   assert.equal(l.warm('https://integrate.api.nvidia.com/v1/chat?x=his-words'), true);
-  assert.deepEqual(log.at(-1), ['preconnect', { url: 'https://integrate.api.nvidia.com', numSockets: 1 }]); assert.ok(!String(log[0][1]).startsWith('persist:'));
+  const [, at, how] = log.at(-1); assert.equal(at, 'https://integrate.api.nvidia.com/'); assert.equal(how.method, 'HEAD'); assert.equal(how.credentials, 'omit'); assert.ok(!how.headers && !how.body, 'no key, no words'); assert.ok(!String(log[0][1]).startsWith('persist:'));
   for (const u of ['http://localhost:11434/v1', 'http://example.com', 'https://127.0.0.1/x', 'nonsense', '']) assert.equal(l.warm(u), false, u);
 });
 test('a failure is named as before, and only one that never got a line is tried the old way', async () => {
