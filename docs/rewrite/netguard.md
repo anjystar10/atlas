@@ -47,6 +47,11 @@ job before it touches the firewall.
 Atlas is cut off there, so its wake word model can't be downloaded in the app. The script fetches the same file on the CI machine first, checks it against `HotwordFiles.MODEL_SHA256` and puts it in place. The run fails if the model isn't ready, the switch
 isn't found, or the engine never starts. **What is no longer tried:** the app's own download of the model.
 
+## The voices on the emulator
+
+`VoicesOnDevice` downloads George and eleven more. The CI machine now fetches those very files first (`tools/ci/voice-shelf.py`, each checked against `tools/voices.json`) and hands them to the phone on its own 127.0.0.1. Checking, stopping,
+going on and putting away are still the app's own code. **What is no longer walked:** the app's https way to the real server, redirects included.
+
 ## Left open
 
 - Windows jobs other than the two above (`rust.yml`, `atlas-win*`, `desktop.yml`) have the guard in the code only. `atlas-win`'s updater has its own HTTP client, which neither layer knows there; its tests use this machine only.

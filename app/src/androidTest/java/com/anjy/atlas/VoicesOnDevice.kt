@@ -16,6 +16,10 @@ import java.io.File
  * and made to speak. Sound files, times and pictures go to [out], which the workflow keeps. An emulator's speed says little about a phone's.
  */
 object VoicesOnDevice {
+    /** The far end of every download: the emulator has no network, so the CI machine fetched the very files of the list, and hands them over on this phone's own 127.0.0.1
+     *  (tools/ci/voice-shelf.py). What comes is checked, resumed and put away by the app's own code; only the way over https to the real server isn't walked here. */
+    private fun shelf(url: String, from: Long) = (java.net.URL("http://127.0.0.1:8766/?u=" + java.net.URLEncoder.encode(url, "UTF-8")).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 20_000; readTimeout = 30_000; setRequestProperty("Accept-Encoding", "identity"); if (from > 0) setRequestProperty("Range", "bytes=$from-") }
     private const val SAMPLE = "Good day. I'm Atlas. This is how I sound. What can I do for you?"
 
     fun run(ins: Instrumentation, out: File, check: (String, Boolean, Any?) -> Unit) {
@@ -72,7 +76,7 @@ object VoicesOnDevice {
             // while the AI's own touch is on its way, the same press does nothing (OwnScreen)
             server.asked.clear(); val n = OwnScreen.enter(); try { tap("Download George") } finally { OwnScreen.leave(n) }
             check("the AI's touch starts no download", server.asked.isEmpty() && LocalVoice.job == null, server.asked); SystemClock.sleep(1000)
-            LocalVoice.fetcher = { VoiceFetch(it) }; LocalVoice.said.clear(); fresh()
+            LocalVoice.fetcher = { VoiceFetch(it, open = ::shelf) }; LocalVoice.said.clear(); fresh()
 
             // ---- George himself, stopped once on the way
             tap("Download George"); check("the download runs", until(30_000) { (LocalVoice.job?.here ?: 0) > 8_000_000 }, LocalVoice.said); up(); picture("voices-downloading")
@@ -136,7 +140,7 @@ object VoicesOnDevice {
             // every other voice on the list: fetched, made to speak (these are the clips behind Hear), and deleted. On one Android only: one fetch each
             if (android.os.Build.VERSION.SDK_INT >= 34) for (v in list.voices) {
                 val r = runCatching {
-                    VoiceFetch(store).run(v, { false }) {}; LocalVoice.use(ctx, v.id)
+                    VoiceFetch(store, open = ::shelf).run(v, { false }) {}; LocalVoice.use(ctx, v.id)
                     val (rate, pcm) = LocalVoice.speech(ctx, SAMPLE, true); File(out, "sample-${v.id}.wav").writeBytes(Voice.wav(pcm, rate)); pcm.size / 2 / rate.toDouble()
                 }
                 check("${v.name} speaks", (r.getOrNull() ?: 0.0) in 1.5..8.0, r); note("${v.name}: ${LocalVoice.speed}, ${memory()} MB")
@@ -173,7 +177,7 @@ object VoicesOnDevice {
             check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
 
             // R35: Daniel, the backup voice. He speaks though he isn't in use, because nobody else can; how long he takes, from nothing and at hand
-            val daniel = LocalVoice.item(ctx, LocalVoice.DANIEL)!!; val got = runCatching { VoiceFetch(store).run(daniel, { false }) {} }; LocalVoice.use(ctx, null)
+            val daniel = LocalVoice.item(ctx, LocalVoice.DANIEL)!!; val got = runCatching { VoiceFetch(store, open = ::shelf).run(daniel, { false }) {} }; LocalVoice.use(ctx, null)
             check("Daniel is here, and isn't in use", got.isSuccess && LocalVoice.backup(ctx) != null && LocalVoice.used(ctx) == null && Voice.engine(ctx) == null, got)
             val times = mutableListOf<Long>(); val dones = java.util.concurrent.atomic.AtomicInteger()
             LocalVoice.release(); until(8_000) { memory() == 0 }
@@ -239,8 +243,8 @@ object VoicesOnDevice {
             tap("Delete"); SystemClock.sleep(500)
             check("nothing is left over", LocalVoice.leftover(ctx) == 0L, null)
             // deleting the chosen voice with Natural Voice off forgets the choice: fetched again, it doesn't speak by itself
-            VoiceFetch(store).run(list.voices[1], { false }) {}; Voice.setNatural(ctx, false); LocalVoice.use(ctx, list.voices[1].id); LocalVoice.delete(ctx, list.voices[1])
-            val off = !Voice.natural(ctx); Voice.setNatural(ctx, true); VoiceFetch(store).run(list.voices[1], { false }) {}
+            VoiceFetch(store, open = ::shelf).run(list.voices[1], { false }) {}; Voice.setNatural(ctx, false); LocalVoice.use(ctx, list.voices[1].id); LocalVoice.delete(ctx, list.voices[1])
+            val off = !Voice.natural(ctx); Voice.setNatural(ctx, true); VoiceFetch(store, open = ::shelf).run(list.voices[1], { false }) {}
             check("a deleted choice is forgotten, even with Natural Voice off", off && store.ready(list.voices[1]) && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, "$off ${Voice.engine(ctx)}"); LocalVoice.delete(ctx, list.voices[1])
             check("deleted: nothing of him is left, and the voices from before speak", !store.ready(george) && File(ctx.noBackupFilesDir, "voices").list().isNullOrEmpty() && LocalVoice.used(ctx) == null && Voice.engine(ctx) != LocalVoice.ID, File(ctx.noBackupFilesDir, "voices").list()?.toList())
             wear(look)
