@@ -19,3 +19,9 @@ test('heard counts only when the voice said every word', () => {
   for (const t of ['Run ```rm```', 'Open https://a.example/x', 'Open www.example.com', 'See [this](https://a.example)']) assert.equal(saysAll(t), false, t);
   const m = { id: '1', text: 'Pay Bob?' }, live = { saidAll: false }; assert.equal(reached(m), false, 'nobody knows: no'); spokenBy(m, live); assert.equal(reached(m), false); live.saidAll = true; assert.equal(reached(m), true);
 });
+test('he read it while another app had the keyboard: the refusal says to click on Atlas first (V127-R6)', async () => {
+  const aware = await import('../renderer/aware.js'), ref = aware.addAsk('Email Bob', async () => ({ out: 'sent' })); let away = true;
+  const ask = () => { aware.finishReply(`Shall I? [${ref}]`, undefined, () => true, () => false, () => away); aware.heard('yes'); };
+  const said = async () => { await aware.brief(); ask(); away = false; await aware.run({ name: 'answer_approval', args: { ref, yes: true } }); return aware.finishReply('Right.', undefined, () => true, () => false, () => false); };
+  assert.match(await said(), /Click on Atlas first/, 'though Atlas has the keyboard again by now'); const plain = await said(); assert.match(plain, /read it to its end/); assert.doesNotMatch(plain, /Click on Atlas/);
+});
