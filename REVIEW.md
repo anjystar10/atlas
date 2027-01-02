@@ -5790,6 +5790,29 @@ Pass at `72e289549e9561d1ff77bbff1fd0c168510df0d2`. I made every merge again fro
 Open at `72e28954`: 4 (ONE-R1, ONE-R2 medium; ONE-R3, ONE-R4 low), and the sleeping screen of R25-R10. No REVIEWED line while a medium is open.
 Verdict: **the joining is sound. Ship after ONE-R2 is corrected and 0.12.7's "shown" fix is merged and looked at.** ONE-R1 doesn't hold the phone or today's PC app back; it holds back real approvals in the new Windows app.
 
+### Second pass, `atlas-one` at `111c97c8`, 2027-01-02 (`72e28954..111c97c8` only)
+
+CI, looked up: Rust core 53251516947, Compile check 53251516984, Voice engines 53251516898, atlas-win 53251516910, Desktop integrations 53251517039 and APK measure 53251516873 green. Files on device 53256041397 was still running; no phone code changed.
+
+| Finding | Now | Why |
+|---|---|---|
+| ONE-R1 focus | **Fixed for every button that says yes;** the answer box is left: ONE-R5 | Only his own Tab brings the keyboard to such a button, otherwise it gives it back. Red: `a9a3938d`, run 53255982458, on all three Windows jobs |
+| ONE-R2 the trading row | **Closed** | The rows now say that the check before every order is Rust's, and that changing it changes real orders. Held against `TradeRules.kt` and `Trading.kt` |
+| ONE-R3 other rows | **Closed** | Each is corrected |
+| ONE-R4 long answers | **Closed** | Only what is kept counts towards 16 MB. Its test fails without the fix (53251522528) |
+| R25-R10 the sleeping screen | **Closed, by reading and with a pretended one** | A dark display shows nothing, and everything starts again when it wakes. No real display that goes dark was tried. If Windows refuses to tell, it counts as lit |
+
+### ONE-R5 (medium; high the day real approvals are connected): the answer box isn't under the same rule
+- `rust/crates/atlas-win/ui/shell/widgets.slint`, `press-key()`, used at `ui/screens/bots.slint:826` and `:1459`. Enter in the text box that answers a bot's question counts as if his own Tab had brought the keyboard there (`box-answers(true)`), without asking. Neither who put the keyboard in the box nor who wrote the words in it is known. An answer can be a yes, as the code itself says.
+- Stand-in data only today. Fix: Enter there counts only if he came to the box by his own click or Tab, and typed in it by hand since. Test from a second process. Status: open. By reading.
+
+### ONE-R6 (low): two cases of the click test no longer prove anything
+- `gate_app.rs`, Windows. The accessibility case of ONE-R1 reports "sent back 0 times": the focus never got to ALLOW, and only the other case insists that it did. And another program's Enter "with the focus on ALLOW" doesn't reach ALLOW any more (0 refused, 0 dropped), because the test's own Tabs are made up too. So R25-R7's rule for Enter now rests on its unit tests.
+- Fix: fail when a case doesn't reach the button; put the focus on ALLOW inside the test for the Enter case. Status: open.
+
+Open at `111c97c8`: 2 (ONE-R5 medium, ONE-R6 low), both in the new Windows app only. **R10-R15 stays open:** ONE-R5, then his own ten clicks (now also his own Tab and Enter).
+Verdict: **nothing of mine holds the phone or today's PC app back any more.** Still to come there: 0.12.7's last commit, merged and looked at. No REVIEWED line while ONE-R5 is open.
+
 ## 0.12.7 joined, last pass (`v127-release`, both halves), 2027-01-02
 
 Pass at `c0e1d3ff94c8f54293a519839f756ecf911f799f`. All of `474f8db4..fee0bfc7` was read: product code, tests, changelog, test list and notes. After `fee0bfc7` only `docs/ROADMAP.md` changed. By reading and CI only; nothing was run by me.
@@ -5837,3 +5860,52 @@ It takes no focus from him or from another app, and doesn't bring Atlas forward.
 
 REVIEWED v127-release c0e1d3ff94c8f54293a519839f756ecf911f799f (the whole joined 0.12.7): 0 high, 0 medium open; low only
 Verdict: **ship, once his own checks in `TEST-0.12.7.md` pass and he says yes.** If a step refuses his own hand, it doesn't go out.
+
+## R41: the shared Rust rules in today's PC app (`atlas-one-pc`), 2027-01-02
+
+Pass at `f6435d4449ccdf986d8195cbe1a1df3529dd3c1b`, all of `72e28954..f6435d44` read. By reading and CI only; nothing was run.
+
+**CI, looked up by me:** Compile check 53252890076 (the whole PC suite, 754 tests, on Windows with Rust answering), Rust rules on the PC 53252890101, Rust core 53252890147 and Real hand 53252890194, all green on this commit. `atlas-one-pc-red` (`fa981a49`) fails where it should: "the packed app did not answer from Rust" (53249876741).
+
+**Good:**
+- **"The stricter one wins" holds for what an order is.** The JavaScript always answers too, and its no is final. The order that goes out is always the JavaScript's own, and only if Rust's is the same in every field; a different size, price, side or stop sends nothing. Unreadable numbers can only make Rust refuse more. One gap in who covers a LIVE order: PC-R1.
+- **Rust missing, throwing or answering something that isn't JSON:** the JavaScript answers as before, and it is counted. Missing and broken are tried in the packed app. A panic is caught. Rust is called directly, without a time limit, so a rule that hung would hang Atlas; I found none that can.
+- **No key or password goes in.** Accounts go without their connection; the mail server's error text and the sharing of AI keys stay in JavaScript. Private text (email, memories, notifications) does go in, inside the same program, and isn't kept. `self_status` shows counts, a rule's name and a field's name, never what was in it.
+- **The page gets one function** with text in and text out. Only Atlas's two own windows have it; the bots' browser, bot pages and documents have no preload. The page's security policy and every window's settings are unchanged.
+- **The file** is loaded by a fixed path in the app's own folder, packed and unpacked like the own-hand part. It isn't checked against a fingerprint: a program that can write there could replace Atlas itself just as well.
+- **Updates** replace the whole app, so 0.12.6 and 0.12.7 get the file, and without it the app opens. The installer over the published version was run (Real hand), but whether Rust answers in that installed copy wasn't asked.
+- **The packed check is real and can fail:** 3,360 cases in each half must be answered by Rust, all the same, with no stand-in; it fails on the red branch, with the file missing, and with a broken one.
+- **A rule change on `main` publishes a PC update:** acceptable, the installer really changes, and `HANDOVER.md` says so. See PC-R4.
+
+### PC-R1 (medium): a LIVE order can go without asking when the two copies disagree about what covers it
+- `desktop/traderules.js:453`, `checkR`. If one copy says "inside his plan" and the other "inside his standing limits", neither cover is kept, but neither copy asks, so `needsApproval` stays false. The LIVE order goes out. And because it no longer counts as part of the plan, the plan's number of orders isn't used up (`tradecore.js`, `reserve`), so the plan can cover more orders than he approved. The JavaScript alone would have counted it. An answer from Rust that leaves those fields out does the same.
+- It needs the two copies to differ, which none of the cases does. But this is the one place where a wrong Rust makes a money rule looser, and the notes promise that can't be.
+- Fix: LIVE, and no cover both agree on, means he is asked. Test: the two covers crossed, and a Rust answer without them.
+- Status: open.
+
+### PC-R2 (low): two other places where a wrong Rust could allow more
+- `renderer/crew.js:387`, `agentSlice`: an answer without numbers gives "not a number", which `bots.js` reads as no limit of its own for that agent. The bot's daily budget still holds.
+- `renderer/botx.js`, `connectionCategoryR`: for a tool that is no connection the JavaScript says "none", and the look at the words follows. If Rust names a kind there, that look is skipped, and a deletion could count as something milder.
+- Fix: keep the JavaScript's answer unless Rust's is a real number, or both name a kind. The test with a pretended Rust has 25 cases and none for these, nor for most other lines of the table in `pc-rules.md`: one for each line. Status: open.
+
+### PC-R3 (low): an everyday command is reported as a disagreement
+- `desktop/projectrules.js:175`. Rust is asked as if a project had no Python environment. For `python -m pip install ...` in one that has, both ask him, in other words; that counts as "differed", and `self_status` says the stricter answer was used. The counter is meant to stay at 0, so a real difference would be lost in it.
+- Fix: pass on whether there is one, or compare only whether it asks and the kind. Status: open.
+
+### PC-R4 (low): the release itself never asks whether Rust answers
+- `pc-rules.yml` runs only on `atlas-one-pc*` and `atlas-one`. `desktop.yml` builds the part and its tests use it, but the packed app that is published isn't asked. If packing went wrong, he would get the JavaScript without anyone noticing.
+- A rule change pushed without a new version number also swaps the published installer under the same version, and his PC isn't offered it. As with any change in `desktop/` today; say so beside the new line in `HANDOVER.md`.
+- Fix: the check's first step in `desktop.yml`, before publishing. Status: open.
+
+### PC-R5 (low): what the notes say, a little more than it is
+- `pc-rules.md`: for a remote click that differs, "the click is dropped". Only if Rust refuses it; if Rust names another place, the JavaScript's click is made (`linkcore.js`, `inputPlanR`). Of a bot's record only the access is made smaller, not the budget.
+- `CONCEPTS.md` and `one.md`: "for what approves, limits or moves money both answer". How long bots may go on answering each other (`threads.decide`) and whether a release is newer than his (`updates.isNewer`) are Rust alone.
+- The 8,427 cases aren't "every rule" (`rustrules.test.mjs`, `pc-rules.yml`): what counts as a yes, permissions, plans, trading hours and the stop aren't among them. The PC's own tests ask those.
+- Status: open.
+
+**Not verified:** his laptop, its antivirus, and Rust's answers in an installed copy; how the app feels with it. PC-R1 to PC-R3 by reading.
+
+**When it joins `atlas-one`:** `docs/rewrite/one.md` conflicts. This branch still has the old, wrong trading row (ONE-R2); keep `atlas-one`'s.
+
+Open at `f6435d44`: 5 (PC-R1 medium; PC-R2 to PC-R5 low). No REVIEWED line while PC-R1 is open.
+Verdict: **ship after PC-R1,** a small fix with its test.
