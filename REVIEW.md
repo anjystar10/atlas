@@ -5998,3 +5998,68 @@ Open at `bed853a9`: 4, all low (PC-R6 to PC-R9).
 
 REVIEWED atlas-one-pc-fix bed853a9bf8b62495c5719313f6dc7206aea5d9d: 4 open (PC-R6 to PC-R9, all low)
 Verdict: **ship.** PC-R6 and PC-R9 are small and best done before the next release.
+
+## R42, the guard: no test reaches the internet (`atlas-netguard`), 2027-01-02
+
+Pass at `ec974317`, all of `4df019cc..ec974317` read. Code and CI, and four small scripts of my own here against an address nobody has. No `npm test`, no cargo, and the live project was not contacted.
+
+**CI, looked up by me:**
+- On this commit, at 08:05 UTC: **Compile check 53267124306 and Real hand 53267124335 are green.** Erase on device 53267124319, Files on device 53267124340 and Real hand on device 53267124309 were still running; Rust core 53267124300 and Voice engines 53267124301 were waiting for a machine.
+- At `7de945f6`, the commit before: Files on device 53264195563, Real hand on device 53264195696, Voice engines 53264195650 and Compile check 53264195643 are green. **Rust core has not finished on any commit of this branch** (each run was cancelled by the next push), so the new Rust tests have no result yet. The erase check's fix hasn't been seen to work yet either.
+- Two earlier reds, explained. Real hand at `7de945f6` (53264195706): "he is told to click on Atlas first" in `seen.e2e.js`. The same line failed on `atlas-one` at `90a64e78` and on `atlas-one-pc-yes`, both without the guard, so it isn't the guard's. Erase on device at `7de945f6` (53264195505): the guard itself, which stopped the run because Atlas asked for the sync cloud; `d5f870ff` expects that one name.
+
+**Good:**
+- **The wall stands where it is installed.** Every Node socket is refused: I tried plain HTTP with and without an agent, HTTP/2 and a number as the address. Chromium's own ways are refused in the real Electron in CI, and a number as the address proves that it is the guard.
+- **The app's own start is right:** the guard is the first thing `main.js` loads, and made-up data (`ATLAS_DATA`) can't be combined with switching it off. Every run of the packed app in `real-hand.yml` has made-up data.
+- **His phone can't be cut off.** Rust looks at no variable there, the one call is used by test code only, and another app can't make it. A test keeps the app's own code free of it.
+- **Name lookup in Rust for everyone** now goes through `Names`, in his app too. It does the same as before: the system's own lookup, off the main threads, same port and time limits.
+- **The erase check proves what it did.** Nothing it looks at changed. The expected name is the sync cloud's alone, and it is still refused. Before it links with a made-up code it still checks that the emulator has no network at all, which also covers the starts outside the test.
+- **GitHub's update check** is an exception to "fail", not to "refused".
+
+### NG-R1 (medium): what Chromium refuses fails nothing
+- `desktop/netguard.js:47`. A Node refusal is printed and noted in `ATLAS_GUARD_LOG`. Chromium's name rule only answers "no such name": nothing is printed or noted, so the last step of `check.yml` and `real-hand.yml` stays green. It is the kind of second way that reached the sync cloud. `atlas-fast`'s line to the AI now turns itself off on made-up data, so that one is heard; a page, the bots' browser or the next such way would be stopped but never found, and `netguard.md` says "each refusal is printed; a real address also fails the run".
+- Fix: also send Chromium to a door on this machine that notes the name asked for and says no, as `app/build.gradle.kts` does for Java; keep the name rule behind it. Test: in `netguard.e2e.js`, a real-looking name (`sync.example.com`, while the rule holds) must be in the list. Status: open.
+
+### NG-R2 (medium): on the emulator, what Rust refuses fails nothing, and the check comes too early
+- `NoInternet.kt:20`, `http.rs:96`. `NoInternet.failure()` knows only what Java asked for. Rust's refusals go to the phone's log, which no script reads, and there is no `ATLAS_GUARD_LOG` there. Rust is the phone's second way out.
+- `FilesOnDevice.kt:65`: "nothing tried to reach the internet" is asked before the voices, hearing and the rest; what they try isn't counted.
+- Fix: Rust keeps the names it refused and hands them over in a second test-only call; `failure()` adds them; ask once, at the very end. Status: open.
+
+### NG-R3 (medium): some test steps run without the guard, sync's own among them
+- `desktop/package.json:14`, `check.yml:54`, `:57`, `:63`, `:86`, `erase-guards.yml:25`. Only `npm test` and `rust.yml`'s two-device step load `offline.mjs`. `npm run test:sync` runs the page's real sync code against a stand-in, in threads, with nothing behind the stand-in. I ran a small test the way that step does, with `CI=true`: not refused, in the test and in its thread. With `--import ./test/offline.mjs` both are refused.
+- Threads and helper programs don't inherit the guard by themselves: a thread started from a piece of text was not refused even with the import. The voice worker (`main.js:542`) isn't guarded either; it has no network code today.
+- Fix: the import in every `node` step and script, `install()` at the top of `voices/worker.js`, and a test that reads `package.json` and the workflows and fails on a `node --test` without it. Better still, close it at the machine: NG-R5. Status: open.
+
+### NG-R4 (medium): the phone's smoke test means to sync with the real cloud, after every phone build
+- `tools/smoke.sh:229-239`, run by `smoke.yml` after each "Build Atlas APK". It opens the built app on an emulator with its network on, presses "Link a New Device" and waits for it to sync with the live project, in its own words. It was there before this branch, and the guard doesn't touch it.
+- In the 12 runs I read, from 8 December to today's 53260390839, "linked" was never logged and none shows a code: the button was missed, and I see no sign that it synced. That is luck: the button still exists, and a small change to the page or the script brings it back.
+- The deep test on the phone (`deep.yml`, started by hand) also has the network on. Its crawl presses nearly every button it finds, and that one isn't among those it leaves alone (`tools/deep/crawl.py:600`); the random touches could hit it too. The results kept on `deep-results` show no sign of sync. It also asks the real Gemini once, with a made-up key, on purpose.
+- Fix: take the step out (the two-device tests against a stand-in cover it) and switch the emulator's network off for the whole script, checked as `secret_canary.sh` checks it; the same for `deep.sh`, whose stand-in is reached without it. Any check against the real project is the main session's, with his yes. Status: open.
+
+### NG-R5 (low): the two gaps it names, and a few it doesn't: close them at the machine
+- **Programs a test starts** (PowerShell, Python, `gh`, `npm`): I found none in CI's tests that talks to one of his services; one that did would get out unseen. **Raw sockets in Kotlin:** no unit test opens the mail today.
+- On the emulator a raw socket is noted but goes out: `NoInternet.kt:27` answers it with a web proxy, which Android leaves aside for a plain socket. Web views, Atlas's three helper processes, and what Atlas does before `hold()` aren't covered at all. Hand and Erase have the emulator's network off; **Files on device has it on** (`files-on-device.yml:55`).
+- The new Windows app's updater has its own HTTP client (`atlas-win/src/platform/update.rs:138`), which the guard doesn't know. Its tests use this machine only.
+- Fix, simple: network off in `files-on-device.yml`, and check that it is. Linux jobs: fetch first, then run the tests in a network of their own with only this machine in it. Windows jobs: after the downloads, a firewall rule that blocks the test's programs (Node, Electron, Atlas, Python, PowerShell) from going out. Kotlin unit tests: also name the door as the SOCKS proxy; I tried it in plain Java: plain and TLS sockets then come to the door, and this machine stays within reach. Whether the mail library follows it has to be tried. Status: open.
+
+### NG-R6 (low): in the installed PC app it can still be switched on from outside, and nothing tells him
+- `desktop/netguard.js:17`, `:19`. Not by accident, and not by one left-over `CI` or `ATLAS_GUARD`. But the surroundings a program starts in can be set by any program running as him, and with those marks Atlas opens with all his data and no network: no sync, no stop from the phone. Such a program could close Atlas or change its files just as well, so nothing new is given away; the list of refused names tells it nothing it couldn't see. But it would be silent, and "never" isn't true.
+- Rust: on a PC `ATLAS_GUARD=on` alone is enough (`http.rs:75`), installed or not. The installed PC app has no Rust network code yet; this must be closed before it does.
+- Fix: the packed app listens to `ATLAS_DATA` only (give `desktop.yml:25`'s picture run made-up data too), and a line on the page says "Test mode: no internet" while it holds. Rust: only in test builds, or told by the app. Status: open.
+
+### NG-R7 (low): several of its tests pass without the guard
+- `netguard.e2e.js`: three of the four Chromium cases use a name ending in `.invalid`, which fails anywhere with the very answer expected. Only the number proves something.
+- `http.rs:467`: the same. `192.0.2.1` proves the check before sending; nothing proves `Names`: with its line taken out, the test stays green. `FilesOnDevice.kt:64` and the HTTPS half of `NoInternetTest` too (the plain half, "403", is real). By reading; I didn't take the lines out.
+- `netguard.test.mjs` is real: it asks for the guard's own words.
+- Fix: ask for the guard's own words or its list everywhere. Status: open.
+
+### NG-R8 (low): refused, but not failing, in the other workflows
+- No list and no last step in `desktop.yml` (the release itself), `erase-guards.yml`, `atlas-win.yml`, `atlas-win-int.yml` and `voice-engines.yml`. Much the same tests run in `check.yml` first, so little slips by.
+- Fix: the same two lines in each. Status: open.
+
+**Other tests that could touch a live service:** the secrets in the workflows are the signing password and GitHub's own token; no AI, mail, broker or sync key is there. `https_on_device.sh` asks `example.com` with a made-up key, on purpose and said so. The canary has the network off. `smoke.yml` and `deep.yml` are NG-R4. `test:mail`, `test:browser`, `test:mcp` and `test:projects` run by hand only and don't load the guard.
+
+**Not verified:** that the live project got nothing from these runs (I may not look); the guard on his laptop or phone; NG-R1 and NG-R2 by reading.
+
+Open at `ec974317`: 8 (NG-R1 to NG-R4 medium; NG-R5 to NG-R8 low). No REVIEWED line while a medium is open and CI isn't finished.
+Verdict: **ship after NG-R1 to NG-R4.** It is safe to have as it is: it can't harm his apps, and it stops what it covers. But it doesn't yet do what it says: two of its refusals are silent, sync's own test isn't behind it, and the smoke test still goes for the real cloud.
