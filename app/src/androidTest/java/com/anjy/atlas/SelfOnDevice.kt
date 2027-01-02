@@ -14,7 +14,7 @@ internal object SelfOnDevice {
         fun tool(action: String, setting: String = "", value: String? = null) = runBlocking {
             Tools.run(ctx, Gemini.Call("change_setting", JSONObject().put("action", action).put("setting", setting).also { if (value != null) it.put("value", value) }, null)) }
         fun finish() = Voice.finish(ctx)
-        RustCore.warmUp(); val before = RustCore.fallbacks.get(); val was = finish(); val look = Store.getString(ctx, "theme2"); val own = Store.getString(ctx, "voice_local"); val natural = Voice.natural(ctx)
+        RustCore.warmUp(); val before = RustCore.fallbacks.get(); val was = finish(); val look = Store.getString(ctx, "theme2"); val own = Store.getString(ctx, "voice_local"); val natural = Voice.natural(ctx); val waited = ChatAsk.list().map { it.ref }.toSet()
         try {
             Voice.setFinish(ctx, false)
             Situation.heard("summarise this page for me"); val asked = ChatAsk.list().size
@@ -59,6 +59,9 @@ internal object SelfOnDevice {
             Situation.heard("light mode please"); tool("change", "theme", "light"); check("the look follows", Store.getString(ctx, "theme2") == "light", Store.getString(ctx, "theme2"))
             tool("list").let { r -> val missing = SettingsRules.idsOn("phone").filter { "- $it (" !in r.out }; check("the list has every setting, with its value", missing.isEmpty() && "not known" !in r.out, "missing $missing; " + r.out.lines().filter { "not known" in it }) }
             check("the Rust core decided all of it", RustCore.enabled && RustCore.fallbacks.get() == before, RustCore.status())
-        } finally { Voice.setFinish(ctx, was); Store.editSettings(ctx, mapOf("voice_local" to own, "theme2" to look, "self_undo" to null)); Situation.heard("") }
+        } finally {
+            // its questions don't stay: while one waits, every reply is held back until it's whole (Situation.mayAsk), and the conversation is tested next
+            ChatAsk.list().filter { it.ref !in waited }.forEach { ChatAsk.take(it.ref) }
+            Voice.setFinish(ctx, was); Store.editSettings(ctx, mapOf("voice_local" to own, "theme2" to look, "self_undo" to null)); Situation.heard("") }
     }
 }
