@@ -6,7 +6,7 @@ jobs:
   many:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, max-parallel: 8, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32] } }
+    strategy: { fail-fast: false, max-parallel: 8, matrix: { n: [1, 2, 3, 4, 5, 6] } }
     defaults: { run: { working-directory: desktop, shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
@@ -14,8 +14,5 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci --ignore-scripts; node node_modules/electron/install.js
       - run: |
-          foreach ($i in 1..2) { "=== try $i"; npx electron --no-sandbox test/shield.e2e.js 2>$null }
-          node test/diag-ps.js
-          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, OnAccessProtectionEnabled, AntivirusSignatureAge | Format-List
-          Get-Process | Sort-Object CPU -Descending | Select-Object -First 8 Name, CPU | Format-Table
+          foreach ($i in 1..8) { "=== try $i"; npx electron --no-sandbox test/shield.e2e.js 2>$null }
           exit 0

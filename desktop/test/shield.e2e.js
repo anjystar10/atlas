@@ -23,6 +23,10 @@ app.whenReady().then(async () => {
   const shield = createShield({ maxMs: 30000, pages: () => [win.webContents], send: (p, on, id) => p.send('input-shield', on, id) });
   ipcMain.on('input-shield:ack', (e, id) => shield.ack(e.sender.id, id));
   ipcMain.on('input-shield:state', (e) => { e.returnValue = shield.active(); });
+  // whose hand a press was (realhand.js): PowerShell's is nobody's. The page stands still until it has its answer, so a question nobody answers
+  // stops it until Electron happens to clean up, half a minute later or not at all: that is what made this test slow, and now and then fail
+  ipcMain.on('hand:press', (e) => { e.returnValue = { ok: false }; });
+  for (const [, asked] of fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8').matchAll(/sendSync\('([^']+)'/g)) assert.ok(ipcMain.listenerCount(asked), `the page waits for an answer to ${asked}, and this test gives none`);
   await win.loadFile(html); win.show(); win.focus(); await sleep(800);
   const page = () => win.webContents.executeJavaScript('({ n, text: t.value })');
   const f = screen.getPrimaryDisplay().scaleFactor, px = Math.round(220 * f), py = Math.round(240 * f);
