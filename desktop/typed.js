@@ -17,7 +17,7 @@ const fieldCall = (id, n) => `(${FIELD_JS})(${JSON.stringify(String(id))},${JSON
 const MANY = 60;
 const HIDDEN = '(hidden: this is a field for a password, a card or a code)';
 const PAY = 'Typed by Atlas, but hidden, because this is a payment page and it could be a card number or a code:';
-const REST = "Anything else already on this page isn't shown here: look at the page first.";
+const REST = "Anything else already on this page isn't shown here. If you're not sure, say no and do it yourself.";
 /** Its end tells approvalid.js that this isn't all of it, so a yes doesn't count. */
 const LOST = "Atlas typed something on this site that it has no full record of.\n…(not all of it could be read)";
 

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const { Typed, FIELD_JS, LOST } = createRequire(import.meta.url)('../typed.js');
 const f = (key, label, secret = false) => ({ key, label, secret }), at = { host: 'a.example', page: 'a.example/send' };
-const REST = "Anything else already on this page isn't shown here: look at the page first.";
+const REST = "Anything else already on this page isn't shown here. If you're not sure, say no and do it yourself.";
 
 test('what Atlas typed is told in full, by field; of a password, card or code field only that something is hidden, and where', () => {
   const t = new Typed(), text = 'call +234 801 234 5678 or 4111 1111 1111 1111 ' + 'word '.repeat(2000) + 'end';

@@ -52,7 +52,7 @@ class ApprovalIdTest {
         fun f(k: String, l: String, secret: Boolean = false) = BrowserRules.Field(k, l, secret)
         val t = BrowserRules.Typed(); val long = "4111 1111 1111 1111 $text"
         t.put("a.example", f("1", "Message"), "first"); t.put("a.example", f("2", "Code", true), "4321"); t.put("b.example", f("3", "Search"), "shoes"); t.put("a.example", f("1", "Message"), long)
-        val rest = "Anything else already on this page isn't shown here: look at the page first."
+        val rest = "Anything else already on this page isn't shown here. If you're not sure, say no and do it yourself."
         assertEquals("Page: a.example/x\nCode: (hidden: this is a field for a password, a card or a code)\nMessage: $long\n$rest", t.sent("a.example", BrowserRules.page("https://a.example/x?y=1"), "", null, false))
         t.sent("a.example", "p", "https://a.example/z", f("1", "Message") to "now", true).let { assertTrue(it, it.contains("Link: https://a.example/z\n") && it.contains("payment page") && it.contains("- Message") && !it.contains("now") && !it.contains("4321")) }
         repeat(61) { t.put("a.example", f("f$it", "F"), "x") }; assertTrue(t.sent("a.example", "p", "", null, false).endsWith(BrowserRules.LOST))
