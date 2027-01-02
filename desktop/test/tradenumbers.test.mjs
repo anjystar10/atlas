@@ -56,6 +56,18 @@ test('random orders with absurd numbers in any field: what passes is real, all t
   assert.ok(ok > 4000 && closed > 800, `${ok} passed, ${closed} real closes`);
 });
 
+test('a number nobody could read (NaN itself) reaches Rust as that: never as "none"', () => {
+  const R = req('../rules.js'), before = R.status().differed, futures = { tickSize: 0.25, qtyStep: '1', minQty: '1', futures: true, pointValue: NaN }, px = { bid: 21000, ask: 21000, last: 21000 };
+  const order = { symbol: 'NQZ6', side: 'buy', type: 'market', qty: 1, stopLoss: 20990 }, account = { id: 'a', name: 'P', mode: 'paper' }, state = { dayStartEquity: 50000, equity: 50000, ordersToday: 0, openSymbols: [], minuteOfDay: 600, isoDay: 4, now: 1 };
+  assert.equal(T.check(order, futures, px, account, state, null).reasons[0].code, 'bad_instrument');
+  for (const mode of ['paper', 'live']) for (const inst of [{ ...futures, pointValue: 20 }, { tickSize: '0.01', qtyStep: '0.000001', minQty: '0.000048', minNotional: '1', pointValue: 1 }]) for (const part of ['order', 'inst', 'market', 'state', 'limits'])
+    for (const k of { order: ['qty', 'stopLoss', 'limit', 'takeProfit'], inst: ['tickSize', 'qtyStep', 'minQty', 'minNotional', 'pointValue'], market: ['bid', 'ask', 'last'], state: ['dayStartEquity', 'equity', 'ordersToday', 'minuteOfDay'], limits: ['maxOrderUsd', 'maxContracts', 'maxDailyLossUsd', 'maxOrdersPerDay', 'maxOpenPositions'] }[part]) {
+      const x = { order: { ...order }, inst: { ...inst }, market: { ...px }, state: { ...state }, limits: { allowDerivatives: true, maxOrderUsd: 1e9, maxContracts: 5, maxDailyLossUsd: 1e6, maxOrdersPerDay: 9, maxOpenPositions: 9 } }; x[part][k] = NaN;
+      T.check(x.order, x.inst, x.market, { ...account, mode, limits: x.limits }, x.state, null);
+      assert.equal(R.status().differed, before, `${mode} ${part}.${k}: ${R.status().last}`);
+    }
+});
+
 /** A trading core on the stand-in brokers, whose answers go through [change](path, json) first. */
 async function world(broker, change) {
   const srv = await mock.start(); const a = broker === 'bybit' ? { id: 'a1', name: 'Demo', broker, mode: 'paper' } : { id: 'a3', name: 'Practice', broker, mode: 'paper', remoteId: 465 };

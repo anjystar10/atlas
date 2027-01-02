@@ -3,7 +3,8 @@ name: Build Atlas for Windows
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    # (the shared rules in Rust are part of this app: desktop/rules.js)
+    paths: ['desktop/**', 'rust/crates/atlas-rules/**', 'rust/crates/atlas-node/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 permissions:
   contents: write

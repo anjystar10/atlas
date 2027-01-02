@@ -2,6 +2,7 @@
 // them only things that are really in Atlas. A cluster with nothing in it stays a single faint point: the Mind never
 // shows made-up memories or bots.
 
+import { rule } from './rules.js';
 export const MAX_NODES = 90;   // drawn per cluster; the count shown is always the true one
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 90);
@@ -21,7 +22,7 @@ export const PARTS = [
  * [src]: { memories, tasks, openStates, bots, jobs, waiting, running, accounts, devices, apps }, each as Atlas keeps it.
  * Returns PARTS with items ({ title, note }), their true count, and whether something in them is working or needs you.
  */
-export function partsFrom(src = {}) {
+function partsFrom(src = {}) {
   const open = src.openStates || new Set(), waiting = src.waiting || new Set();
   const jobs = (Array.isArray(src.jobs) ? src.jobs : []).filter((j) => j && !j.parent);
   const items = {
@@ -41,3 +42,17 @@ export function partsFrom(src = {}) {
 
 /** Changes only when the picture has to be built again (not when a bot starts or stops). */
 export const shapeOf = (parts) => parts.map((p) => `${p.id}:${Math.min(p.count, MAX_NODES)}`).join('|');
+
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app imports is below: Rust first, the copy when Rust can't.
+const partsFromR = (src = {}) => rule('mind.parts', () => {
+  const open = src.openStates || new Set(), waiting = src.waiting || new Set(), all = (xs) => (Array.isArray(xs) ? xs : []).filter(Boolean), word = (v) => String(v ?? '');
+  return { memories: all(src.memories).map((m) => word(m.text)), tasks: all(src.tasks).map((t) => ({ title: word(t.title), open: open.has(t.status), startAt: t.startAt, when: word(t.when) })),
+    bots: all(src.bots).map((b) => ({ id: b.id, name: word(b.name) })), jobs: all(src.jobs).map((j) => ({ bot: j.specialist, helper: !!j.parent, waiting: waiting.has(j.state), running: j.state === src.running })),
+    accounts: all(src.accounts).map((a) => ({ name: word(a.name || a.label || a.id), mode: a.mode ? String(a.mode) : '' })), devices: all(src.devices).map((d) => ({ name: word(d.name), online: !!d.online })), apps: all(src.apps).map((a) => word(a.name)) };
+}, () => partsFrom(src), (out) => PARTS.map((p, i) => {
+  const c = out[i]; if (!c || c.id !== p.id) throw new Error('another order');
+  return { ...p, items: p.id === 'memories' || p.id === 'apps' ? c.items.map((x) => ({ title: x.title })) : c.items, count: c.items.length, busy: c.busy, needs: c.needs };
+}));
+export { partsFromR as partsFrom };

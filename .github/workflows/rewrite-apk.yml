@@ -13,7 +13,7 @@ on:
         required: false
         default: 113d2db
   push:
-    branches: ['rewrite', 'atlas-one']
+    branches: ['rewrite', 'atlas-one', 'atlas-fast*']
     paths: ['rust/**', 'app/build.gradle.kts', 'app/src/main/java/com/anjy/atlas/RustCore.kt', '.github/workflows/rewrite-apk.yml']
 
 permissions:

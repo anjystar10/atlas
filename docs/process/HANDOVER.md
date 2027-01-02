@@ -64,6 +64,8 @@ Open `atlas-claude` in Claude Code (in a terminal: `cd $HOME\atlas-claude`, then
   6. Wait for that build and the emulator smoke test it triggers: "NO CRASHES" and "canary: PASS".
   7. Push the release branch to `main` and `v08`. This publishes. Check that `latest.json` on branch `releases` shows
      the new version, then tick the roadmap and the board.
+- **Rust rules are part of the PC app** (`desktop/rules.js`): a push to `main` that touches `rust/crates/atlas-rules` or `rust/crates/atlas-node` starts
+  `desktop.yml` and so **publishes a PC update**, as a change in `desktop/` does.
 
 ## 5. State (releases updated 2026-12-23; the rest is from 2026-12-22, when the cloud side stopped)
 

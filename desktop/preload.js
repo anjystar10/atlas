@@ -26,6 +26,9 @@ contextBridge.exposeInMainWorld('atlasHost', {
   // >>> his own hand (realhand.js): now(): was the press being handled his? typed(inField): that, and was the message typed by hand? own(f, kept): the page itself moves the keyboard
   hand: { now: () => hand.now(), typed: (inField) => hand.typed(inField), own: (f, kept) => hand.own(f, kept) },
   // <<< his own hand
+  // the shared rules in Rust (rules.js): one pure function, a rule's name and JSON in, JSON out
+  rules: require('./rules').page,
+  rulesMain: () => ipcRenderer.invoke('rules:status'),
   read: (name) => ipcRenderer.invoke('store:read', name),
   write: (name, text) => ipcRenderer.invoke('store:write', name, text),
   // >>> secrets: how the saved AI keys and sync code stand (names and reasons only, never a value)

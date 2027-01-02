@@ -4,7 +4,7 @@ name: Voice engines
 # with --features sherpa-onnx on Android arm64-v8a (P5-R1, P5-R2, P5-R3). Publishes nothing.
 on:
   push:
-    branches: ['rewrite-p5', 'atlas-one']
+    branches: ['rewrite-p5', 'atlas-one', 'atlas-fast*']
   workflow_dispatch:
 
 permissions:

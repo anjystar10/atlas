@@ -5,7 +5,7 @@ King Anjy, 2027-01-02: finish everything and fold the Rust rewrite into the rest
 
 **In one line:** on the phone Rust keeps the data, syncs, talks to the PC and answers the shared rules; the AI calls can go through
 Rust but are switched off until he turns them on; screens, voice playback, sending orders and the bots still run on the old code, but the check before every order is Rust. On the PC, the app
-he uses has no Rust at all, and the new Rust app shows made-up data.
+he uses asks Rust for the shared rules and does everything else in JavaScript, and the new Rust app shows made-up data.
 
 Everything below was read from the code on this branch on 2027-01-02, not from plans.
 
@@ -43,9 +43,29 @@ Everything below was read from the code on this branch on 2027-01-02, not from p
 
 | Part | What runs it |
 |---|---|
-| **The app he uses** (Electron, `desktop/`): all of it | **JavaScript. No Rust in it.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his own voice and hearing on the laptop are Python, and the downloaded voices run on ONNX Runtime (C++) |
+| **The app he uses** (Electron, `desktop/`): the shared rules (below) | **Rust**, with the JavaScript behind it, stepping in (and being counted) if Rust can't. For what approves, limits or moves money both answer and the stricter one holds |
+| ...everything else in it: screens, chat, AI calls, voice, bots, sync and links themselves, storage, trading, email, files | **JavaScript.** The helper that tells whose hand pressed is C (`hand/hand.c`), other Windows helpers are C# and PowerShell, his voice and hearing on the laptop are Python |
 | **The new Windows app** (`atlas-win`, a separate program, its own folder `Atlas Native`): window, HUD, orb, pages, tray, shortcut, notifications, single copy, start with Windows, updater | Rust, working |
 | ...and what those pages show: chat, bots, trades, links, projects, e-mail, log, settings | **made-up data** (`mock.rs`). Of the other Rust parts it uses only the rules for the home page and for updates |
+
+**The shared rules on the PC** (since R41; `desktop/rules.js`, `rust/crates/atlas-node`). "Both" means strict: both answer, the stricter holds.
+
+| Rules | How |
+|---|---|
+| What his words say (yes, no, always), what may happen without asking, the kind of an action, permissions, expiry, which request a yes answers | both |
+| What a bot may use, its budget and money, a new or changed bot's record | both |
+| An order against his limits, what the AI asked for, plans, trading hours, sizes, which order protects a position, the stop across devices | both. Sending the order is JavaScript, as before |
+| Whether a project command asks first, where a file may go, who an email goes to, which download may be installed, a message from the phone, remote clicks | both |
+| Schedules, triggers, group chats, times in words, bot templates, plans as text | Rust |
+| Clean wording, tidy cards, attachments, email text and search, updates and "what's new", what's around, Home's list, the Mind's parts | Rust |
+| Sync's small rules: what wins, what's new, in what portions, shared settings | Rust |
+
+Not moved, though both have them: a record's fingerprint (`canonical`: once for every record at every sync, each a trip into Rust and back);
+**sharing AI keys** and the mail server's error text (they're given keys and a password, which stay where they are); signing for the exchange;
+the bots' browser and file rules (the Rust copies follow the phone's, never held against the PC's); the Mind's picture and two one-line helpers.
+The voice's sentence rules are in `atlas-voice`, not in the shared rules, so the PC still cuts replies in JavaScript.
+
+`self_status` (ask Atlas for its status) says which engine answered, how often, and whether the JavaScript had to step in.
 
 The new app answers no real request. Its Allow buttons reach stand-ins only, and must stay so until R10-R15 in `REVIEW.md` is closed.
 
@@ -62,8 +82,8 @@ The new app answers no real request. Its Allow buttons reach stand-ins only, and
 
 ## No Rust yet
 
-Phone: the chat store, vault and connections, instructions and tools, sending and fetching e-mail, web, pictures, MCP, driving the bots' browser, sending
-orders, the speaking queue and what may be said early, phone control. PC: everything he uses today; for the new app, connecting any page to real data.
+Phone: the chat store, vault and connections, instructions and tools, sending and fetching e-mail, web, pictures, MCP, driving the bots' browser, sending orders, the speaking queue and
+what may be said early, phone control. PC: everything in the app he uses but the shared rules; for the new app, connecting any page to real data.
 
 ## Making it one: what had to change
 
@@ -108,6 +128,11 @@ Also closed on the way: a bot's whole answer from Claude that ran out of room in
   streams, so a whole-answer call fails outright; against a real service it would only have been slow, which is the quiet loss described above.
 
 ## Decisions (2027-01-02)
+
+- **The PC loads Rust as a native part (Node-API), not as WebAssembly.** WebAssembly is one file for every system and can't crash the app, but the
+  page's security policy would have had to allow it (`wasm-unsafe-eval`), and the page is where most rules run. The native part needs no such
+  change, the own-hand check already ships one the same way, and it's the phone's path: one function, JSON in and out. Cost: building the
+  installer needs Rust (GitHub's Windows machines have it), and antivirus could take the file away; then the JavaScript answers, as it did before.
 
 - **The words come back on the thread that asked**, not on Rust's network threads: the phone has only two, and drawing and speaking would hold them up.
 - **Only new words cross from Rust to Kotlin**, not the whole answer each time: a long one comes in thousands of pieces.

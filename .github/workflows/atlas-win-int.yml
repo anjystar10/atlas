@@ -6,7 +6,7 @@ name: Desktop integrations
 # Also runs on atlas-one, the branch where every part is joined (docs/rewrite/one.md).
 on:
   push:
-    branches: ['rewrite-p7-int', 'rewrite-p7', 'rewrite-win', 'atlas-one', 'main']
+    branches: ['rewrite-p7-int', 'rewrite-p7', 'rewrite-win', 'atlas-one', 'atlas-fast*', 'main']
     paths:
       - 'rust/crates/atlas-win/**'
       - 'rust/Cargo.lock'

@@ -166,4 +166,17 @@ function tail(text, max = 12000) {
   return s.length > max ? `[${s.length - max} earlier characters not shown]\n` + s.slice(-max) : s;
 }
 
-module.exports = { checkCommand, relPath, projectName, checkPlan, tail, words, escapes };
+// ------------------------------------------------------------------ Rust decides (rules.js)
+//
+// The functions above are the JavaScript copies; what the rest of the app gets is below: Rust first, the copy when Rust can't.
+// Whether a command runs without asking, and where a file may go, decide what Atlas may do alone: both copies answer, and the stricter holds.
+const { rule, strict } = require('./rules');
+// (Rust is asked as if the project had no environment of its own; that changes only the words of one reason)
+const checkCommandR = (command, o = {}) => strict('projects.check', () => ({ cmd: String(command || '') }), () => checkCommand(command, o), (r, own) => (own.ask ? own : r.ask ? r : { ask: true, why: "it couldn't be read clearly", category: 'command' }));
+const relPathR = (p) => strict('projects.relPath', () => ({ p: String(p == null ? '' : p) }), () => relPath(p), () => null);
+const projectNameR = (s) => rule('projects.name', () => ({ p: String(s || '') }), () => projectName(s));
+const FILES = ['package.json', 'Cargo.toml', 'go.mod', 'gradlew', 'gradlew.bat', 'pyproject.toml', 'requirements.txt', 'setup.py', 'tests', 'test'];
+const checkPlanR = (has, manifest = {}) => rule('projects.checkPlan', () => ({ files: FILES.filter((f) => has(f)), check: (manifest && manifest.check) || null }), () => checkPlan(has, manifest));
+const tailR = (text, max = 12000) => rule('projects.tail', () => ({ text: String(text || ''), max }), () => tail(text, max));
+
+module.exports = { checkCommand: checkCommandR, relPath: relPathR, projectName: projectNameR, checkPlan: checkPlanR, tail: tailR, words, escapes };

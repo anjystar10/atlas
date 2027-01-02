@@ -18,6 +18,7 @@ import { bots, extras } from './botwire.js';
 import { FINAL as BOT_FINAL } from './bots.js';
 import * as U from './updates.js';
 import * as A from './around.js';
+import { status as rulesStatus, line as rulesLine } from './rules.js';
 
 const host = window.atlasHost;
 export const LATEST_URL = 'https://github.com/anjystar10/atlas/releases/download/desktop/latest.json';
@@ -152,6 +153,8 @@ async function status() {
 
 export async function selfStatus() {
   const out = await status();
+  // which engine answers the shared rules (rules.js): this page, and the app's main process (trading, email, projects)
+  try { const main = host.rulesMain ? await host.rulesMain() : null; out.push('Shared rules:', '- here: ' + rulesLine(rulesStatus()), ...(main ? ['- trading, email and projects: ' + rulesLine(main)] : [])); } catch {}
   const now = Date.now();
   const add = (title, lines) => { const l = lines.filter(Boolean); if (l.length) { out.push(title + ':'); for (const x of l) out.push('- ' + x); } };
   const keyLines = brain.PROVIDERS.map((p) => {
