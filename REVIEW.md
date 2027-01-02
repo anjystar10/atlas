@@ -5640,13 +5640,13 @@ Pass at `8fc357e7e7caae8e15fc106d97e862e01410ec9b`, base `duet-014` `0a018f0c`. 
 - `settings.rs` `undo`, `settingsrules.js` `undo`, `SettingsRules.kt` `undoKt`. When the AI names a setting, the newest change of that one is taken. `undo_asked` checks only that his words ask for an undo, not that they mean this setting. So after a plain "put it back", something the AI has just read can steer it to any of the last ten changes.
 - `undo` also never looks at `who: ask` or `ask_when`. So the AI service, the model, the voice service or cloud hearing can return without a yes, though `self-settings.md` says "every time".
 - The shared cases pin it: "put it back" with `known_words` named answers `change`, though the newest change is the theme.
-- Fix, in all three: a setting the AI names counts only if his words name it or it is the newest change; otherwise ask. Going back to a value that needs his yes asks too. Status: open.
+- Fix, in all three: a setting the AI names counts only if his words name it or it is the newest change; otherwise ask. Going back to a value that needs his yes asks too. Status: closed in `93fec7c1`.
 
 ### R39-F2 (medium): "don't turn off X" counts as a request to turn X off
 - `settings.rs` `direction` and `asked_for`, and the two copies. "off" and "don't" both mean off, and the words that take a request back are looked for only in the other parts of the message. So with the value "off" from the AI, "don't turn off the alarm sound" silences his alarms at once: the opposite of what he said.
 - The same with names that mean the reverse: "turn off silent alarms" can turn Alarm Sound off, and "disable animations" can turn Reduce Motion off.
 - It takes a wrong value from the AI, but guarding against that is what this rule is for. No case covers it.
-- Fix: a "don't", "never" or "no" together with "off", "disable" or "stop" gives no direction, so Atlas asks. Words that mean the reverse count only through `says`. Add these as hand-written cases. Status: open.
+- Fix: a "don't", "never" or "no" together with "off", "disable" or "stop" gives no direction, so Atlas asks. Words that mean the reverse count only through `says`. Add these as hand-written cases. Status: closed in `93fec7c1`.
 
 ### R39-F3 (medium): four free values send his words or voice to a cloud service
 - `settings.json`. The branch's own rule is that this needs his yes. These don't ask:
@@ -5654,24 +5654,24 @@ Pass at `8fc357e7e7caae8e15fc106d97e862e01410ec9b`, base `duet-014` `0a018f0c`. 
   - `laptop_voice` off: the next voice in line is a cloud one.
   - `listen_language` Hausa, Yoruba or Igbo: the laptop can't hear them, so the cloud does (`LaptopHear.kt:52`, `voice.js:449`). `other_languages` asks for exactly this reason.
   - `dont_switch` off: his chats may move to another AI service.
-- Fix: `ask_when` for these values. For the language, the three above; on the PC, any the laptop doesn't know. Status: open.
+- Fix: `ask_when` for these values. For the language, the three above; on the PC, any the laptop doesn't know. Status: closed in `93fec7c1`.
 
 ### R39-F4 (medium): Natural Voice off and back again doesn't bring back his downloaded voice
 - `Voice.kt:103`, `voice.js:126`, used by `Self.kt` and `settingswire.js`. Turning Natural Voice off also stops a downloaded voice, which the list says only he chooses. "Put it back" turns on Natural Voice alone. So a cloud service can speak where a voice on his own device did, and Atlas says it is back.
-- Fix: while a downloaded voice speaks, refuse with the place, as `voice` and `voice_service` do; or remember that voice and bring it back. Status: open.
+- Fix: while a downloaded voice speaks, refuse with the place, as `voice` and `voice_service` do; or remember that voice and bring it back. Status: closed in `93fec7c1`; what is left is F10.
 
 ### R39-F5 (low): the phone can say a voice was changed when it wasn't
 - `Self.kt`, `voice`: `Voice.choose` returns its error as text, and the answer is thrown away. If he changed the voice service since, "put the voice back" and his yes give "Voice is now …" with nothing changed. The PC throws, and says so.
-- Fix: in both `apply`s, compare the value afterwards with the one decided, and say so when it differs. Status: open.
+- Fix: in both `apply`s, compare the value afterwards with the one decided, and say so when it differs. Status: closed in `93fec7c1`; what is left is F9.
 
 ### R39-F6 (low): the question doesn't say what it was, nor which service a model is for
 - `wish` shows the setting and the new value, not the old one. For a list it doesn't say what would be dropped.
 - "Change Model to X" is applied to the AI service in use when he says yes, which may not be the one he was asked about. Undoing a model after a change of service can give one service another's model.
-- Fix: "from … to …", name the service, and refuse when it has changed since. Limit the length of a list and of each word in it. Status: open.
+- Fix: "from … to …", name the service, and refuse when it has changed since. Limit the length of a list and of each word in it. Status: closed in `93fec7c1`; what is left is F8.
 
 ### R39-F7 (low): some everyday sentences look like requests
 - "Call me tomorrow" can make his name "tomorrow"; "go back" counts as an undo. Only if the AI calls the tool, and it can be undone.
-- Fix: after "call me", a word about time or place asks; "go back" alone asks. Status: open.
+- Fix: after "call me", a word about time or place asks; "go back" alone asks. Status: closed in `93fec7c1`.
 
 **For King Anjy to decide: settings by voice.** His laptop's hearing and Gemini give no score, so every spoken change asks first. Groq's and OpenAI's hearing give one, and there a clear request works at once.
 - No real risk in letting through, if the whole request must still be in the words and a hearing known to be bad still asks: Light or Dark, Colours, Reduce Motion, Speaking Speed, AI System Finish, Call Me Sir, Give Me Time to Finish, Voice, HUD, Atlas On Screen. The worst is that a TV or a misheard word changes the look or the sound until he says "put it back".
@@ -5681,6 +5681,56 @@ Pass at `8fc357e7e7caae8e15fc106d97e862e01410ec9b`, base `duet-014` `0a018f0c`. 
 
 Open at `8fc357e7`: 7 (F1 to F4 medium, F5 to F7 low). No REVIEWED line.
 Verdict: **don't ship yet; ship after F1 to F4.**
+
+### Second pass, at `93fec7c1f275f66e8f1b8ea584491b9daddb8e66`
+
+Read: the whole difference from `8fc357e7` except the generated cases, and the service, voice and approval code it leans on. By reading and CI only.
+
+**CI, looked up by me, all green on this commit:** Compile check 53244650333 (707 PC tests), Rust core 53244650347, Files on device 53244650329 (both Androids, 0 fallbacks), Real hand 53244650334, Real hand on device 53244650434. `self-settings-red` `6c5d2d74` changes product code only, and its three runs (53244661801, 53248972143, 53248975833) fail on the new cases.
+
+- **F1 closed.** The AI no longer has a say in what is put back: it is the newest change, or the newest of the settings his own words name. A value that needs his yes asks here too. Good to know: said twice, "put it back" undoes its own undo; it doesn't go to the change before. Older ones come back by name.
+- **F2 closed.** With a "not", or both directions, there is no direction, so it asks. Names that mean the reverse count only as whole listed requests.
+- **F3 closed.** All four ask, by undo as well, and so does every language outside five.
+- **F4 closed.** With a downloaded voice in use, Natural Voice, Voice and Voice Service are refused before any question, and again after a yes.
+- **F5 closed.** Both apps read the value back before saying "is now".
+- **F6 closed.** The question has the old value, the new one and the service, and for the word list what is added and dropped. After his yes the sentence is made again from what is true then, and must be the same, letter for letter. The phone's panel shows all of it.
+- **F7 closed.** Both sentences ask now.
+
+### R39-F8 (low): two services of his own with the same name can't be told apart
+- `settingswire.js` and `Self.kt`, `ai_service` and `ai_model`; neither app stops him from adding two with one name. "Change AI Service to Work" takes the first "Work", which can be another address than he means. With one in use, the other can't be reached: "already Work". A yes for "Model (Work)" counts for the other one too, if both had the same model.
+- Low, because only he can add a service. But it decides where his chats go.
+- Fix: where a name isn't the only one, show its address too, and compare services by id, in the yes and in the history. Status: open.
+
+### R39-F9 (low): three places where the answer isn't quite what happened
+- After his yes, a refused or failed change still leaves a ticked "Did: …" under the reply (`aware.js:403`, and `approve` in `Aware.kt` for every chat request). The reply itself says it wasn't done. Older than this branch, but more requests come this way now. Fix: no "Did" when the result is an error.
+- Choosing an AI service whose keys are all resting: the choice is saved, but the read-back sees the stand-in service and says "nothing was changed". Later his chats do go there. Fix: read back the choice, and say the other one stands in for now.
+- If setting it throws but the value reads back right, the error is dropped ("Hey Atlas is now on", though its listener didn't start). Fix: say both.
+- Status: open.
+
+### R39-F10 (low): some refusals don't say where, or not quite rightly
+- No place is given when a model or voice belongs to another service, when no service is in use, and when the service has changed. Fix: add Me → Brain or Me → Voice.
+- "Put the voice back" after a change of Voice Service says there is no change of Atlas's to put back. Fix: say nothing was changed on Voice, and name the last change.
+- Phone: a chosen voice whose files are missing counts as "in use", though another voice speaks, and Me → Voices then has no Stop Using for it (`VoicesUi.kt`, `LocalVoice.used`). Turning Natural Voice off in Me → Voice does free it. PC: until the list of downloaded voices is read, or if that fails, Atlas doesn't see that one is in use, so F4's guard is off for that time.
+- He is never locked out: everything can still be changed by hand. Status: open.
+
+**For King Anjy to decide: the new questions, when he typed a clear request himself.** Words from a page, another app or unsure hearing ask anyway, without these.
+
+| Asks for | Does the extra question protect something? |
+|---|---|
+| Hey Atlas on | A little: the microphone then listens all the time, to others in the room too. But he set it up by hand once. |
+| Wake More Easily on | A little: more false wakes can send talk in the room to a cloud service, which the name doesn't say. |
+| Speak Replies on | Only when a cloud voice would speak: his replies then go to that service, and can cost credit. With a voice on his own device: only friction. |
+| Words Atlas Should Know | Yes when the AI's list drops words or adds one he didn't say. Adding just the word he typed: nearly only friction, though the words do go along to the hearing service. |
+| Keep Listening on | Mostly friction: it's on in a new Atlas, and only listens again after a spoken answer. |
+| Mute off | Only friction: it goes back to how it was, and even "mute" then "put it back" asks. |
+
+Default I'd suggest: keep the first two, and the next two only in the cases named; drop the last two. By voice without a score they ask in any case.
+
+**Not verified:** his own phone and PC, a real AI, real speech. F8 to F10 were read, not seen happening. I didn't check how odd characters in a name look in the chat's question.
+
+Open at `93fec7c1`: 3 (F8, F9, F10, all low).
+REVIEWED self-settings 93fec7c1f275f66e8f1b8ea584491b9daddb8e66: 3 open
+Verdict: **ship.**
 
 ## R38: Atlas as one (`atlas-one`), 2027-01-02
 
