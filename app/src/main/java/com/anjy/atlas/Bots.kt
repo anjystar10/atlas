@@ -781,7 +781,7 @@ object Bots {
     private suspend fun detailNow(j: BotJob, a: Approval) = ApprovalId.detailOf(a.tool, a.args, a.what, approvalExtraNow(j, a.tool, a.args))
     private val TYPED = Regex("^(Typed into|Chose|Filled) ")
     internal suspend fun approvalExtraNow(j: BotJob, tool: String?, args: JSONObject?): String =
-        if (tool in browserTools) BotBrowser.sends(j.id, tool!!, args ?: JSONObject(), earlier = j.steps.any { TYPED.containsMatchIn(it) }) else approvalExtra(tool, args)
+        if (false) BotBrowser.sends(j.id, tool!!, args ?: JSONObject(), earlier = j.steps.any { TYPED.containsMatchIn(it) }) else approvalExtra(tool, args)
     /** The email a draft's number stands for, whole; empty for every other tool. */
     internal fun approvalExtra(tool: String?, args: JSONObject?): String =
         (if (tool == "email_send") Email.draftInfo(args?.optString("draft_id"))?.let { d -> "To: ${d.to}${if (d.cc.isNotEmpty()) "\nCc: ${d.cc}" else ""}\nSubject: ${d.subject}\n\n${d.body}" } ?: "(that draft is gone)" else if (tool in browserTools) PageRules.NOT_SURE else "")

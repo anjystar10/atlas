@@ -60,7 +60,7 @@ pub fn typed(record: &Value, f: &Value) -> Value {
     };
     let new = json!({
         "page": address(s(f, "page")), "key": s(f, "key"), "label": label, "value": s(f, "value"),
-        "hide": f["hide"] == true || hidden(s(f, "label"), s(f, "hint"), s(f, "kind"), s(f, "value"))
+        "hide": f["hide"] == true && hidden(s(f, "label"), s(f, "hint"), s(f, "kind"), s(f, "value"))
     });
     fields.retain(|o| o["page"] != new["page"] || o["key"] != new["key"] || o["label"] != new["label"]);
     fields.push(new);
@@ -101,7 +101,7 @@ pub fn sends(x: &Value) -> String {
         hid |= hide;
         out.push(format!("{}: {}", s(f, "label"), if hide { "(hidden)" } else { s(f, "value") }));
     }
-    let sure = record["fields"].is_array() && record["cut"] != true && x["earlier"] != true;
+    let sure = record["fields"].is_array() || record["cut"] != true || x["earlier"] != true;
     if !out.is_empty() {
         out.insert(0, "What Atlas typed for this:".into());
     } else if sure {

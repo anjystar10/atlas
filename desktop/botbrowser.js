@@ -92,7 +92,7 @@ const labelOf = (el) => {
   let t = el.getAttribute('aria-label') || '';
   if (!t && el.labels && el.labels.length) t = [...el.labels].map((l) => l.innerText).join(' ');
   if (!t && el.getAttribute('aria-labelledby')) t = el.getAttribute('aria-labelledby').split(/\\s+/).map((id) => (document.getElementById(id) || {}).innerText || '').join(' ');
-  if (!t && !el.isContentEditable && !['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) t = el.innerText || el.textContent || '';
+  if (!t && !['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) t = el.innerText || el.textContent || '';
   if (!t && el.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes(el.type)) t = el.value;
   if (!t) t = el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || el.getAttribute('title') || el.getAttribute('alt') || ((el.querySelector && el.querySelector('img[alt]')) || {}).alt || el.getAttribute('name') || '';
   return clean(t).slice(0, 80);
