@@ -5554,3 +5554,33 @@ Full pass at `ed2e24355666d9e6db8d3fec0c7130c24c2c4aa2`, against `origin/main` (
 
 REVIEWED duet-v127 ed2e24355666d9e6db8d3fec0c7130c24c2c4aa2: 8 open (all low: R31-R4 to R6, R32-R1 to R5)
 Verdict: **ship as a test copy now. As a release: after his own-hand checks (TEST-0.12.7.md) all pass, with step 9 corrected.** If one of them refuses him, it doesn't go out.
+
+## 0.12.7 joined, the voice half (`v127-release`), 2027-01-02
+
+Pass at `474f8db452652b39593fbac414de46113da5955e`. Only what the join changed: both merges against a fresh merge of their parents (`3ea40564`, `3ed46b9a`), and the commits after them (`bc025488`, `ec32e932`, `e90d1a71`). Since `e90d1a71` only four documents differ. The own-hand half has its own review. Nothing was run by me: reading, and CI looked up by me.
+
+**CI on `e90d1a71`, all green:** Compile check 53236775706 (PC tests 741 of 741; both new joined tests, and the streaming check in the real page), Real hand 53236775683, Files on device 53236775715 and Real hand on device 53236775702, both on Android 13 and 14.
+
+### What was asked
+- **No R34 or R35 fix was lost.** On the PC every voice file (`voice`, `instep`, `asks`, `claims`, `streamread`, `pcmplay`, `thinking`, `pauses`, `keyecho`, `speech`, `netstream`, `voices/`) and the shared cases are the same as at `e05ab80c`; `voicesui.js` differs by one line for the keyboard. On the phone the voice files, `OnScreen.kt`, `Providers.kt` and `Gemini.kt` are the same as at `dbfffffc`; `VoiceRules.kt` has one fix from the other branch. What differs in `Conversation.kt` is only whose hand wrote a message, handed along.
+- **Early speech starts as soon as before, in the same order.** `submit` asks whose hand it was first, which is an answer already at hand, then opens the voice, then sends, as on the branch. On the phone nothing stands before the voice that wasn't there.
+- **Nothing is spoken before or while a request waits** that wasn't before: `mayAsk` and the phone's `asks` are untouched.
+- **A service that answers whole:** the new `live.open()` only lifts the limit on what the screen shows. It gives the voice no words, so nothing is said twice or skipped, and it runs before the reply is handed to the voice. Replies that ask nothing don't reach it, and streaming isn't touched.
+- **"Nothing newer below it" on the PC:** it compares the very message. Sync changes messages in place, so the PC's own reply coming back doesn't count as newer. A report or the phone's message does, and then Atlas asks again; that new question stands last, so it doesn't go round in circles.
+- **Stop, cutting in, added words, restart:** as on the branches. `sendWaiting` was the one trap, and it is right: of several added messages all must be his, and the last still takes the words of all. Words that wait after Stop go along as a quotation, and only the new message's own words can be a yes.
+- **Do the tests test the joined path?** Yes. On the PC through the real `brain.js` with a real tool call; on the phone through the real `Conversation`, where what the tool really did decides. The red branches change one rule each and fail as they should: the hand rule out (53229929350, 53229929358), the shown rule out (53229950545, 53229950586), and waiting words without their hand (53236785722: three checks, on both Androids). The first version of the waiting checks failed in the "shown" run for another reason, because nothing had really waited; `e90d1a71` mends that by checking first that it did.
+
+### V127-R1 (low): two joints rest on one line of source text, or on nothing shown to fail
+- `desktop/test/voicelive.test.mjs:266`: that `submit` hands over both the hand and the voice is checked by looking for the line in `app.js`. The page test runs `submit` for real, but not for a yes.
+- `voicelive.test.mjs`, "a service that sends its answer whole": no red run shows it failing without `live.open()` (`brain.js:734`). By reading it would. Status: open.
+
+### V127-R2 (low): the change list promises a little more than the PC does
+- `CHANGELOG.json`: "If you hadn't seen or heard all of the question … nothing is allowed", and the same to the AI. That is the phone. The PC asks that the whole request was put in the chat, finished, with nothing newer below it, not whether he looked at it; `v127.md` says so itself. In the command centre the one line under the Mind is cut at 220 letters, so a long request is whole only in the terminal or the chat.
+- Fix: one sentence, "on your PC: shown in the chat". Status: open.
+
+Low findings carried over unchanged: R34-R20's rest, R35-R10's rest (accepted), R35-R12.
+
+**Not verified:** anything by ear or on his devices; real services; a real sync between the two; the joined installer on his laptop.
+
+REVIEWED v127-release 474f8db452652b39593fbac414de46113da5955e (voice half only): 2 open (V127-R1, R2, both low)
+Verdict, voice half: **ship.**
