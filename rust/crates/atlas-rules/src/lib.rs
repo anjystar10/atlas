@@ -68,6 +68,7 @@ pub mod mail;
 pub mod mind;
 pub mod plain;
 pub mod projects;
+pub mod remind;
 pub mod schedule;
 pub mod settings;
 pub mod sync;

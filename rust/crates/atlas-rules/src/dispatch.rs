@@ -924,7 +924,11 @@ fn call_more(rule: &str, x: &Value, local: &Zone) -> Result<Value, String> {
             json!(projects::check_plan(&|n| files.iter().any(|f| f == n), x["check"].as_str()))
         }
         "projects.tail" => json!(projects::tail(&text(x, "text"), x["max"].as_u64().unwrap_or(12_000) as usize)),
-        other => return Err(format!("no rule {other:?} in this version of the core")),
+        // (reminders: remind.rs)
+        other => match crate::remind::call(other, x, local) {
+            Some(v) => v,
+            None => return Err(format!("no rule {other:?} in this version of the core")),
+        },
     })
 }
 
