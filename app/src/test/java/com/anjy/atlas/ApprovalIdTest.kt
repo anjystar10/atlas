@@ -40,7 +40,7 @@ class ApprovalIdTest {
     }
 
     /** R16-R13: what a message can answer is settled when it's said, or by the one request a button showed. */
-    /** ONE-S2, V127-R4: all of what is sent is in the request, or a yes doesn't count. The PC's approvals and formread tests. */
+    /** ONE-S2, V127-R4: all of what is sent is in the request, or a yes doesn't count. The PC's approvals and typed tests. */
     @Test fun aRequestShowsEverythingThatIsSent() {
         fun one(detail: String, ref: String = "chat1") = ApprovalId.closing("OK?", listOf(ApprovalId.Item("x", ref, "Send it", detail)), "x")
         val letter = (1..400).joinToString("\n") { "line $it" }; assertTrue(one(letter).first.endsWith("line 400")); assertEquals(listOf("x"), one(letter).second)
@@ -49,7 +49,8 @@ class ApprovalIdTest {
         for (a in listOf("send_sms" to JSONObject().put("to", "+2348012345678").put("text", text), "reply_message" to JSONObject().put("id", "gone").put("text", text))) assertTrue(a.first, Messages.detail(a.first, a.second, Messages.approval(a.first, a.second)!!).endsWith(text))
         assertEquals("a short one is whole in its sentence", "", JSONObject().put("to", "+234").put("text", "hi").let { Messages.detail("send_sms", it, Messages.approval("send_sms", it)!!) })
         // what Atlas typed on a site (S6 to S8): in full, by field; the PC's typed.test.mjs
-        val t = BrowserRules.Typed(); fun f(k: String, l: String, secret: Boolean = false) = BrowserRules.Field(k, l, secret); val long = "4111 1111 1111 1111 $text"
+        fun f(k: String, l: String, secret: Boolean = false) = BrowserRules.Field(k, l, secret)
+        val t = BrowserRules.Typed(); val long = "4111 1111 1111 1111 $text"
         t.put("a.example", f("1", "Message"), "first"); t.put("a.example", f("2", "Code", true), "4321"); t.put("b.example", f("3", "Search"), "shoes"); t.put("a.example", f("1", "Message"), long)
         val rest = "Anything else already on this page isn't shown here: look at the page first."
         assertEquals("Page: a.example/x\nCode: (hidden: this is a field for a password, a card or a code)\nMessage: $long\n$rest", t.sent("a.example", BrowserRules.page("https://a.example/x?y=1"), "", null, false))
