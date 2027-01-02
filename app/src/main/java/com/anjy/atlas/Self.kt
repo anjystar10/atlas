@@ -15,7 +15,7 @@ object Self {
         val eng = Voice.engine(ctx)
         return listOf(
             "speak_replies (on/off): read every reply aloud — now ${onOff(s.speakReplies)}",
-            "natural_voice (on/off): human-sounding AI voice instead of the phone's — now ${onOff(Voice.natural(ctx))}",
+            "natural_voice (on/off): human-sounding AI voices; off means Daniel, the backup voice on this phone — now ${onOff(Voice.natural(ctx))}",
             "voice (a voice name): who Atlas sounds like — now ${Voice.currentLabel(ctx)}; choices: ${Voice.choices(ctx).joinToString(", ")}" + if (eng == null) " (natural voices need a Gemini or OpenAI key)" else "",
             "theme (dark/light) — now ${Store.getString(ctx, "theme2") ?: s.theme}",
             "color_theme (${Themes.ALL.joinToString(" / ") { it.name }}): the app's colours on this device — now ${Themes.current.name}",

@@ -50,4 +50,12 @@ class LaptopVoiceTest {
         assertEquals("English", LaptopVoice.languageName("yo"))
         assertEquals("English", LaptopVoice.languageName(null))
     }
+
+    /** The laptop may answer before the phone has even finished asking: that answer used to be thrown away, and then waited for for 15 seconds. */
+    @Test fun aQuickAnswerIsntLost() {
+        val t0 = System.nanoTime()
+        val got = LaptopVoice.answerTo("t1", 3_000) { Link.handle(JSONObject().put("k", "voice_reply").put("tid", "other").put("pcm", "no")); Link.handle(JSONObject().put("k", "voice_reply").put("tid", "t1").put("pcm", "yes")) }
+        assertEquals("yes", got?.optString("pcm")); assertTrue((System.nanoTime() - t0) / 1_000_000 < 1_500)
+        assertNull("one that never comes", LaptopVoice.answerTo("t2", 50) {})
+    }
 }

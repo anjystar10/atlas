@@ -42,7 +42,7 @@ Extra, free voices King Anjy can hear, download, choose and delete. **His own vo
 - **One rule for every range of sums** (`pair` in `say.js`), tested on a grid of dashes, spaces, scales, signs and currencies (R21-R15).
 - **Long texts are cut up gently:** other work runs between two pieces (at most about 35 ms without a break, measured).
 - **Downloading isn't choosing.** A downloaded voice never speaks unless he pressed Use on it, not even when all his own voices fail: then
-  Windows' voice does, as in 0.12.5. Atlas's AI can't choose one either. The chip "On This PC" shows once he has used one.
+  Daniel does, the backup voice (R34, 2026-12-30; he took the place of Windows' voice). Atlas's AI can't choose one either. The chip "On This PC" shows once he has used one.
 - **"Anjy" is said AN-jee** (like Angie), in the list he can edit. The unknown-word network guessed the same.
 - **No Piper voices for now** (R21-R6): every one was trained on a real person's recordings, two on a base built from a named reader.
   This is the default unless King Anjy says otherwise. Their engine code came out too; it worked, and is in this branch's history

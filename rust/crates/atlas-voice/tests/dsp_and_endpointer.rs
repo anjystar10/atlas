@@ -277,7 +277,7 @@ fn speech_hotword_voice_fix_and_laptop_voice_rules() {
         .map(|i| format!("Sentence number {i} of a fairly ordinary spoken reply from Atlas."))
         .collect::<Vec<_>>()
         .join(" ");
-    let cs = chunks(&reply, NATURAL_FIRST, NATURAL_REST);
+    let cs = chunks(&reply, NATURAL_FIRST, NATURAL_REST, NATURAL_REST);
     assert!(cs[0].len() <= NATURAL_FIRST);
     assert_eq!(cs.join(" "), reply);
 
@@ -352,7 +352,7 @@ fn speech_hotword_voice_fix_and_laptop_voice_rules() {
         .map(|_| "Это достаточно длинное предложение на русском языке для проверки границ.")
         .collect::<Vec<_>>()
         .join(" ");
-    let ru_chunks = chunks(&ru, 140, 320);
+    let ru_chunks = chunks(&ru, 140, 320, 320);
     assert_eq!(ru_chunks.len(), 2, "got {} chunks for {} UTF-16 units", ru_chunks.len(), ru.encode_utf16().count());
     assert_eq!(ru_chunks.join(" "), ru);
 

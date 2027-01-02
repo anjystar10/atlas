@@ -5,8 +5,8 @@ name: Files on device
 on:
   workflow_dispatch:
   push:
-    branches: ['fix-own-folder', 'v124', 'atlas-one*']
-    paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt']
+    branches: ['v127-release*', 'fix-own-folder', 'v124', 'atlas-one*']
+    paths: ['.github/workflows/files-on-device.yml', 'app/src/androidTest/**', 'app/src/main/java/com/anjy/atlas/OwnFiles.kt', 'app/src/main/java/com/anjy/atlas/Conversation.kt', 'app/src/main/java/com/anjy/atlas/Voice.kt', 'app/src/main/java/com/anjy/atlas/Aware.kt', 'app/src/main/java/com/anjy/atlas/BotFiles.kt']
 permissions:
   contents: read
 jobs:

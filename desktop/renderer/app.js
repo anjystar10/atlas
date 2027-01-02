@@ -6,7 +6,7 @@ import * as sync from './sync.js';
 import * as keyshare from './keyshare.js';
 import * as botmirror from './botmirror.js';
 import * as voice from './voice.js';
-import { endsTalk } from './speech.js';
+import { timesLine, endsTalk } from './speech.js';
 import { Mind, setSource as mindSource, refresh as mindRefresh, awake, setAwake } from './mind.js';   // >>> the Atlas Mind (it replaced the orb)
 import { renderMarkdown } from './md.js';
 import * as UI from './uishape.js';   // replies: prose plus tidy rows (same rules as the phone)
@@ -31,7 +31,7 @@ import * as conn from './connect.js';   // >>> connections (MCP servers, web API
 import { renderConnections } from './connui.js';
 import { state as mailState, refresh as mailRefresh } from './mail.js';
 import { renderEmail } from './mailui.js';
-import { renderVoices } from './voicesui.js';   // >>> voices: Me → Voices
+import { renderVoices, renderDaniel, offerDaniel } from './voicesui.js';   // >>> voices: Me → Voices
 import * as trade from './trade.js';   // >>> trading (Me → Trading; the tools register themselves)
 import * as LW from './linkwire.js';   // >>> device link (control across devices)
 import { THEMES, DEFAULT as THEME_DEFAULT, findTheme } from './themes.js';   // >>> themes (Me → Look)
@@ -56,7 +56,8 @@ function toast(msg, ms = 2600) {
   document.querySelectorAll('.toast').forEach((t) => t.remove());
   const t = h(`<div class="toast">${esc(msg)}</div>`); document.body.appendChild(t); setTimeout(() => t.remove(), ms);
 }
-voice.notices.show = (msg) => toast(msg, 7000);   // the natural voice failed and Windows' voice spoke: say so (once every few hours)
+voice.notices.show = (msg) => toast(msg, 7000);   // his own voice couldn't speak: say so (Daniel spoke: once every few hours; nobody could: every time)
+voice.notices.offer = () => offerDaniel(kit());
 let boxes = 0;
 /** [stops]: its yes only makes Atlas do less (Stop All Trading), so it counts from any source; every other box needs his own hand (realhand.js). */
 function sheet({ title, body = '', html = '', primary = 'OK', danger = false, secondary = 'Cancel', onPrimary = () => true, onOpen, safe = false, stops = false }) {
@@ -282,6 +283,22 @@ function fillChat() {
   shown.forEach((m, i) => chat.appendChild(messageView(m, i === shown.length - 1)));
   if (chatMind) chatMind.energy = brain.convo.busy || listenCtl ? 1 : 0;
 }
+/** The answer being written, redrawn by itself as its words come (R34): the whole conversation needn't be. While it's
+ *  being said, the words appear with the voice ([aloudNow]: voice.js speakLive, its reply is the last message). */
+let wordsDue = 0, wordsWere = null, aloudNow = null;
+function wordsNow() { const m = db.chat[db.chat.length - 1]; const t = aloudNow && m && !m.user && m.source !== 'error' ? aloudNow.shown() : null; if (t === null && !brain.convo.busy) aloudNow = null; return t; }
+function showWords() {
+  if (wordsDue) return;
+  wordsDue = setTimeout(() => {
+    wordsDue = 0; const m = db.chat[db.chat.length - 1], had = aloudNow, step = wordsNow(); if (!m || m.user) return;
+    if (had) showWords();   // the voice goes on: look again in a moment
+    HUD.words(step);
+    const now = step ?? m.text; if (now === wordsWere && had && aloudNow) return; wordsWere = now;
+    const chat = $('#chat'); if (!chat || !chat.lastElementChild) return;
+    const p = $('#page'), atBottom = p.scrollTop + p.clientHeight >= p.scrollHeight - 260;
+    chat.lastElementChild.replaceWith(messageView(m, true)); if (atBottom) toLatest();
+  }, 60);
+}
 function messageView(m, last) {
   if (m.user) {
     const v = h('<div class="msg you"></div>');
@@ -295,11 +312,11 @@ function messageView(m, last) {
     return v;
   }
   const v = h('<div class="msg atlas"></div>');
-  const working = last && brain.convo.busy && m.pending;
-  if (!m.text) v.appendChild(h(`<div class="thinking">${esc(working ? (brain.convo.status || 'Thinking') : '')}</div>`));
+  const working = last && brain.convo.busy && m.pending, step = last ? wordsNow() : null, text = step ?? m.text;
+  if (!text) v.appendChild(h(`<div class="thinking">${esc(working || step !== null ? (brain.convo.status || 'Thinking') : '')}</div>`));
   else {
     // prose stays prose; a list of times or "Label: thing" lines becomes a glass card of rows
-    for (const seg of UI.split(m.text)) {
+    for (const seg of UI.split(text)) {
       if (seg.rows) {
         const card = h('<div class="rows"></div>');
         for (const r of seg.rows) card.appendChild(h(`<div class="row ${r.tone}"><span class="key">${esc(r.key)}</span><span class="val">${esc(r.value)}</span></div>`));
@@ -315,9 +332,9 @@ function messageView(m, last) {
     if (m.steps.length > 3) box.appendChild(Object.assign(h(`<button class="more">and ${m.steps.length - 3} more ›</button>`), { onclick: all }));
     v.appendChild(box);
   }
-  const tag = working && m.text ? (brain.convo.status || 'Working') + '…' : (m.source === 'error' || m.source === 'Atlas' ? '' : m.source);
+  const tag = working && text ? (brain.convo.status || 'Working') + '…' : (m.source === 'error' || m.source === 'Atlas' ? '' : m.source);
   if (tag) v.appendChild(h(`<div class="source">${esc(tag)}</div>`));
-  if (m.text && !working) v.appendChild(msgActions(m));   // >>> smooth
+  if (m.text && !working && step === null) v.appendChild(msgActions(m));   // >>> smooth
   return v;
 }
 // >>> smooth: on hover, a message offers Copy, Remember and Ask Again
@@ -589,10 +606,15 @@ async function submit(spoken = false, textOverride, given, can = null, inField =
   if (!textOverride) { ta.value = ''; autosize(); }
   if (tab !== 'atlas') { tab = 'atlas'; render(); }
   host.orbState({ energy: 1 });
-  if ((spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.warmUp();
-  const reply = await brain.send(text, { spoken, attachments: att, can, hand });
+  const aloud = () => (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false);
+  if (aloud()) voice.warmUp();
+  // >>> the voice starts while the answer is still being written (R34)
+  const live = aloud() ? voice.speakLive(() => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); }, { spoken }) : null;
+  aloudNow = live; if (live) showWords();
+  const reply = await brain.send(text, { spoken, attachments: att, can, hand, live });
   host.orbState({ energy: 0 });
-  if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && (spoken || pref('speakReplies', false)) && !pref('voiceMuted', false)) voice.speak(reply.text, () => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); });
+  if (live) { if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) live.end(reply.text); else live.stop(); }
+  else if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) voice.speak(reply.text);   // turned on meanwhile
 }
 
 // ---- listening ----
@@ -860,9 +882,10 @@ function renderMe(page) {
   col.appendChild(h('<div class="eyebrow">Voice</div>'));
   const vc = h('<div class="card"></div>'); col.appendChild(vc);
   vc.appendChild(settingRow('Speak Replies', pref('speakReplies', false), (on) => setPref('speakReplies', on), 'Spoken questions always get a spoken answer.'));
-  vc.appendChild(settingRow('Natural Voice', voice.naturalOn(), (on) => { voice.setNatural(on); render(true); }));
+  vc.appendChild(settingRow('Natural Voice', voice.naturalOn(), (on) => { voice.setNatural(on); render(true); }, 'Off: Daniel, the backup voice below, reads the replies.'));
   const eng = voice.engine();
-  vc.appendChild(h(`<p class="small muted">${!voice.naturalOn() ? "Using Windows' own voice." : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then, the best Windows voice.'}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
+  vc.appendChild(h(`<p class="small muted">${!voice.naturalOn() ? (voice.danielHere() ? 'Using Daniel, the backup voice.' : "Natural Voice is off and Daniel isn't downloaded, so replies stay on the screen.") : eng === 'atlas' ? "Atlas Voice: Atlas's own designed voice, spoken on this laptop's graphics card." : eng === 'elevenlabs' ? "Atlas's own voice, designed for it on ElevenLabs from a description (made once, then kept)." : eng === 'gemini' ? 'A human-sounding voice from Gemini.' : eng === 'openai' ? 'A human-sounding voice from OpenAI.' : eng === 'device' ? `${voice.current('device').label}, a voice you downloaded, speaking on this PC.` : 'Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. ' + (voice.danielHere() ? 'Until then, Daniel.' : 'Until then replies stay on the screen, unless you download Daniel below.')}${voice.state.lastSpoke ? ' Last reply: ' + esc(voice.state.lastSpoke) + '.' : ''}${voice.state.lastProblem ? ' The natural voice failed last time (' + esc(voice.state.lastProblem) + ').' : ''}</p>`));
+  if (voice.lastTimes()) vc.appendChild(h(`<p class="small muted">${esc(timesLine(voice.lastTimes()))}</p>`));   // >>> how long the last reply made him wait (R34)
   // >>> voice check: which voice really speaks, and exactly why another one can't (voice.testAll)
   const vst = Object.entries(voice.state.engines || {}).filter(([k]) => voice.ENGINES.includes(k));
   if (vst.length) vc.appendChild(h(`<p class="small muted" style="white-space:pre-line">${esc(vst.map(([k, v]) => voice.engineName(k) + ': ' + v).join('\n'))}</p>`));
@@ -870,6 +893,7 @@ function renderMe(page) {
   vt.onclick = async () => { vt.disabled = true; vt.textContent = 'Testing each voice…'; const rep = await voice.testAll(); vt.disabled = false; vt.textContent = 'Test Each Voice'; sheet({ title: "Atlas's voices", html: `<p class="muted" style="white-space:pre-line">${esc(rep)}</p>`, secondary: '' }); render(true); };
   vc.appendChild(vt);
   // <<< voice check
+  renderDaniel(vc, kit());   // >>> the backup voice
   atlasVoiceCard(vc);   // >>> atlas voice
   atlasHearCard(vc);    // >>> atlas hearing
   const engs = voice.choices();
@@ -890,7 +914,7 @@ function renderMe(page) {
     vc.appendChild(l);
   }
   // the "AI system" sound on every reply, "sir", and the ElevenLabs key for Atlas's designed voice
-  vc.appendChild(settingRow('AI System Finish', voice.finishOn(), (on) => voice.setFinish(on), 'A light finish on every natural-voice reply: a little presence, a faint digital sheen and a small room. Words stay clear first. (Windows\' own voice plays as Windows makes it.)'));
+  vc.appendChild(settingRow('AI System Finish', voice.finishOn(), (on) => voice.setFinish(on), 'A light finish on every natural-voice reply: a little presence, a faint digital sheen and a small room. Words stay clear first.'));
   vc.appendChild(settingRow('Call Me “Sir”', voice.sir(), (on) => voice.setSir(on), 'Spoken replies now and then address you as “sir”, the way a butler would.'));
   const elPool = brain.keys('elevenlabs');
   const er = h(`<div class="row" style="margin-top:14px"><input class="field grow" type="password" placeholder="ElevenLabs key (optional)"><button class="btn primary">Add Key</button><button class="btn">${elPool.length ? 'Remove Keys' : 'Get a Key'}</button></div>`);
@@ -1163,11 +1187,11 @@ function showFocus() {
 
 brain.ui.confirm = (title, detail, yes) => sheet({ title, html: `<pre>${esc(detail)}</pre>`, primary: yes, secondary: 'No', safe: true });
 trade.setConfirm((title, detail, yes) => { try { host.show && host.show(); } catch {} return sheet({ title, html: `<pre style="white-space:pre-wrap">${esc(detail)}</pre>`, primary: yes, secondary: "Don't", safe: true }); });   // trading: a LIVE order waits for this tap
-brain.ui.startFocus = startFocus;
+brain.ui.startFocus = startFocus; brain.ui.words = showWords;
 brain.ui.settingsText = () => {
   const on = (b) => (b ? 'on' : 'off'); const eng = voice.engine();
   return [`- speak_replies (on/off) — now ${on(pref('speakReplies', false))}`,
-    `- voice: now ${eng ? voice.current(eng).label : "Windows' voice"}; choices: ${voice.voices(eng).map((v) => v.label).join(', ')}`,
+    `- voice: now ${eng ? voice.current(eng).label : voice.danielHere() ? 'Daniel, the backup voice' : 'none (Daniel, the backup voice, is not downloaded)'}; choices: ${voice.voices(eng).map((v) => v.label).join(', ')}`,
     `- theme (dark/light) — now ${pref('theme', 'dark')}`, `- color_theme (${THEMES.map((t) => t.name).join(' / ')}): the app's colours on this PC — now ${(THEMES.find((t) => t.id === document.documentElement.dataset.palette) || THEMES[0]).name}`, `- on_screen (on/off): the orb in the corner of the PC — now ${on(pref('onScreen', true))}`,
     `- your_name — now ${db.state.settings.name || 'not set'}`, `- alarm_sound (on/off) — now ${on(db.state.settings.sound !== false)}`, '- start_with_windows (on/off)', `- speaking_speed (slow/normal/fast): how fast Atlas talks — now ${voice.speed()}`, `- keep_listening (on/off): after a spoken answer, listen again — now ${on(pref('keepTalking', true))}`, `- listen_language (a code like en, en-GB, fr, yo, or auto) — now ${voice.language() || 'auto'}`, `- dont_switch (on/off): stay on the chosen AI service instead of moving to another when it fails or runs out (other keys of the same service still take over) — now ${on(brain.dontSwitch())}`].join('\n');
 };

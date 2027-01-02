@@ -79,6 +79,8 @@ internal class TalkScreen(private val a: MainActivity, /** The round key: done t
     fun level(l: Float) { mind.level = l }
 
     /** [text]: what is under the Mind. [quiet]: a state rather than somebody's words. [kind]: what the round key does: "mic", "check" (done talking) or "stop". */
+    /** [text] is what it shows, and its asking part is in front of him. */
+    fun holds(text: String, from: Float) = say.text.toString() == text && OnScreen.end(say, from)
     fun update(state: MindState, text: String, quiet: Boolean, kind: String) {
         mind.state = state
         if (say.text.toString() != text) {

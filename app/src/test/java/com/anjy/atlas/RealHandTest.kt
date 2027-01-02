@@ -47,10 +47,24 @@ class RealHandTest {
     /** Written while Atlas was busy, and read only afterwards: whose hand it was goes along, as what it may answer does. */
     @Test fun aLateMessageKeepsWhoseHandItWas() {
         val c = src.getValue("Conversation.kt")
-        assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand))")); assertTrue(c.contains("hand = late.all { it.hand }"))
+        assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand, m))")); assertTrue(c.contains("hand = late.all { it.hand }"))
         assertTrue("what was settled then isn't settled again", c.contains("hand = hand ?: (spoken || can != null || byHand)"))
         Situation.heard("yes", spoken = true, can = listOf("x"), trust = HearSure.Trust.TYPED, hand = false); assertFalse(Situation.consent().yes); Situation.heard("")
         assertTrue("says why", Situation.unsureAnswer("50").let { Situation.heard("50", hand = false); Situation.notPassedOn().contains("their own hand") }); Situation.heard("")
+    }
+    /** 0.12.7: a typed yes needs both, his own hand (R32) and all of the request in front of him or said to its end, with nothing newer below it (R35). */
+    @Test fun aTypedYesNeedsHisHandAndTheWholeRequest() {
+        val was = Situation.reached
+        try {
+            fun yes(hand: Boolean, reached: Boolean): Boolean { Situation.told = listOf("gym"); Situation.reached = { reached }; return Situation.heard("yes", trust = HearSure.Trust.TYPED, hand = hand) == listOf("gym") && Situation.consent().yes }
+            assertTrue("both", yes(true, true)); assertFalse("another app typed it", yes(false, true)); assertFalse("he hadn't seen or heard it", yes(true, false)); assertFalse(yes(false, false))
+            Situation.told = listOf("gym"); Situation.reached = { true }; Situation.heard("What time is it?"); assertEquals("until the next reply is finished, a yes answers nothing", emptyList<String>(), Situation.heard("yes"))
+        } finally { Situation.reached = was; Situation.told = emptyList(); Situation.heard("") }
+        // the tool that gives the yes asks for both, and each way a message comes in says whose hand it was
+        val tool = src.getValue("Aware.kt").substringAfter("private suspend fun approve(", "").substringBefore("private suspend fun web("); assertTrue(tool.contains("Situation.consent()")); assertTrue(tool.contains("Situation.notTold("))
+        assertTrue("what waited goes with its own proof", Regex("send\\(app, late\\.joinToString[^}]*\\}[\\s\\S]{0,300}hand = late\\.all \\{ it\\.hand \\}, added = ").containsMatchIn(src.getValue("Conversation.kt")))
+        fun count(re: String) = src.mapValues { (_, s) -> Regex(re).findAll(s).count() }.filterValues { it > 0 }
+        assertEquals(mapOf("Conversation.kt" to 2), count("Situation\\.heard\\(")); assertEquals(mapOf("AssistActivity.kt" to 1, "AvatarService.kt" to 5, "HearKept.kt" to 1, "MainActivity.kt" to 1), count("Conversation\\.(?:send|interject)\\("))
     }
     /** Not only a yes to one request: whatever lets Atlas, or another device, do more from now on (on the PC, all of Me). */
     @Test fun lettingAtlasDoMoreNeedsHisHandToo() {

@@ -3,6 +3,7 @@
 // Everything here starts with his own press: clicks made by scripts are ignored, and Atlas's AI has no tool for any of it.
 import * as voice from './voice.js';
 import { pref, setPref } from './store.js';
+import { DANIEL_DELETE, DANIEL_OFFER } from './speech.js';
 const host = window.atlasHost;
 
 const MB = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB');
@@ -53,10 +54,19 @@ export function row(v, ui, inUse, downloading) {
   }
   // also for what's left of a voice that couldn't be deleted whole
   if (!v.busy && v.frees > 0 && !downloading) btn('Delete', 'danger', async () => {
-    if (!(await sheet({ title: `Delete ${v.name}?`, body: `This frees ${MB(v.frees)}. ${inUse ? 'Atlas goes back to the voice it had before. ' : ''}You can download it again any time.`, primary: 'Delete', danger: true }))) return;
+    if (!(await sheet({ title: `Delete ${v.name}?`, body: `${v.id === voice.DANIEL && v.installed ? DANIEL_DELETE + ' ' : ''}This frees ${MB(v.frees)}. ${inUse ? 'Atlas goes back to the voice it had before. ' : ''}You can download it again any time.`, primary: 'Delete', danger: true }))) return;
     if (pref('voiceDevice', '') === v.id) voice.stopDevice(); await ask('remove');
   });
   return r;
+}
+/** Me → Voice: Daniel, who speaks when Atlas's own voice can't. The same row as in Voices: his own press downloads or deletes him. */
+let daniel = null;
+export function renderDaniel(col, ui) { daniel = { box: ui.h('<div class="list" style="margin-top:14px"></div>'), ui }; col.appendChild(daniel.box); drawDaniel(); }
+/** Once, when he is first needed and isn't here: the same row, with his own Download button, in a box of its own. */
+export function offerDaniel(ui) { return ui.sheet({ ...DANIEL_OFFER, primary: '', secondary: 'Not Now', onOpen: (o) => { const at = ui.h('<div></div>'); o.querySelector('.actions').before(at); renderDaniel(at, ui); } }); }
+function drawDaniel() {
+  const { box, ui } = daniel, st = voice.device.status, v = st && st.voices.find((x) => x.id === voice.DANIEL); if (!v) return box.replaceChildren();
+  box.replaceChildren(ui.h(`<div>Backup Voice<div class="small muted">${v.installed ? "Daniel speaks when Atlas's own voice can't, and for everything while Natural Voice is off. English only." : `Atlas has no backup voice yet. Download Daniel, and he speaks when Atlas's own voice can't, even offline. Until then those answers stay on the screen.`}</div></div>`), row(v, ui, (voice.deviceInUse() || {}).id === v.id, st.downloading));
 }
 export function use(v, ui) { voice.useDevice(v.id); voice.preview('device', v.id); ui.render(true); }
 
@@ -65,7 +75,7 @@ export function renderVoices(col, ui) {
   const { h, esc } = ui;
   col.appendChild(h('<div class="eyebrow" id="voices">Voices</div>'));
   const card = h('<div class="card"></div>'); col.appendChild(card); drawn = { card, ui };
-  if (!hooked) { hooked = true; host.on('voices-changed', async () => { await voice.refreshDevice(); if (drawn && drawn.card.isConnected) draw(); }); }
+  if (!hooked) { hooked = true; host.on('voices-changed', async () => { await voice.refreshDevice(); if (drawn && drawn.card.isConnected) draw(); if (daniel && daniel.box.isConnected) drawDaniel(); }); }
   draw(); voice.refreshDevice().then(() => { if (drawn && drawn.card === card) draw(); });
 
   function names() {

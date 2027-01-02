@@ -61,7 +61,7 @@ test('Atlas Voice speaks first whenever it runs, unless another voice was picked
   assert.equal(voice.chooseEngine(['atlas', 'gemini'], 'atlas', true), 'atlas');
   assert.equal(voice.chooseEngine(['gemini', 'openai'], 'atlas', false), 'gemini');     // laptop voice off: the cloud chain as before
   assert.equal(voice.chooseEngine(['elevenlabs', 'gemini'], 'gemini', false), 'gemini');
-  assert.equal(voice.chooseEngine([], 'atlas', false), null);                           // Windows' voice
+  assert.equal(voice.chooseEngine([], 'atlas', false), null);                           // Daniel, the backup
   assert.equal(voice.ENGINES[0], 'atlas');
   assert.equal(voice.engineName('atlas'), 'Atlas Voice');
   assert.equal(voice.enginePace('atlas'), 0.86);   // cloned replies run brisk: played a touch slower

@@ -18,7 +18,6 @@ import com.anjy.atlas.rust.voiceRequestStart
 import com.anjy.atlas.rust.voiceSentences
 import com.anjy.atlas.rust.voiceTtsRestMs
 import com.anjy.atlas.rust.voiceWavData
-import com.anjy.atlas.rust.voiceWavPcm16Mono
 import com.anjy.atlas.rust.voiceWhileWorking
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -107,8 +106,8 @@ object RustVoice {
     fun sentences(text: String, kotlin: () -> List<String>): List<String> =
         run("sentences", { voiceSentences(text) }, kotlin)
 
-    fun chunks(text: String, first: Int, rest: Int, kotlin: () -> List<String>): List<String> =
-        run("chunks", { voiceChunks(text, first.coerceAtLeast(1).toUInt(), rest.coerceAtLeast(1).toUInt()) }, kotlin)
+    fun chunks(text: String, first: Int, rest: Int, most: Int, kotlin: () -> List<String>): List<String> =
+        run("chunks", { voiceChunks(text, first.coerceAtLeast(1).toUInt(), rest.coerceAtLeast(1).toUInt(), most.coerceAtLeast(1).toUInt()) }, kotlin)
 
     fun fixHeard(text: String?, speechMs: Int, hint: String, trust: HearSure.Trust?, kotlin: () -> String): String =
         run("fixHeard", { voiceFixHeard(text, speechMs, hint, trust?.name?.lowercase()) }, kotlin)
@@ -135,11 +134,6 @@ object RustVoice {
         run("wavData", {
             val r = voiceWavData(bytes)
             r.sampleRate.toInt() to r.data
-        }, kotlin)
-
-    fun wavPcm16Mono(bytes: ByteArray, kotlin: () -> Pair<Int, ByteArray>?): Pair<Int, ByteArray>? =
-        run("wavPcm16Mono", {
-            voiceWavPcm16Mono(bytes)?.let { it.sampleRate.toInt() to it.data }
         }, kotlin)
 
     fun ttsRestMs(code: Int, message: String, retryAfterMs: Long?, kotlin: () -> Long): Long =

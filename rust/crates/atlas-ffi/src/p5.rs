@@ -216,10 +216,10 @@ pub fn voice_sentences(text: &str) -> Vec<String> {
     sentences(text)
 }
 
-/// Cuts text into speakable chunks (`Speech.chunks`).
+/// Cuts text into speakable chunks (`Speech.chunks`). `most`: the longest one sentence may be before it's cut.
 #[uniffi::export]
-pub fn voice_chunks(text: &str, first: u32, rest: u32) -> Vec<String> {
-    chunks(text, first as usize, rest as usize)
+pub fn voice_chunks(text: &str, first: u32, rest: u32, most: u32) -> Vec<String> {
+    chunks(text, first as usize, rest as usize, most as usize)
 }
 
 /// Tidies recognized speech text (`Speech.fixHeard`).

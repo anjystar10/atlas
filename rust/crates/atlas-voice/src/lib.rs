@@ -12,6 +12,7 @@ pub mod clients;
 pub mod dsp;
 pub mod endpointer;
 pub mod hearsure;
+pub mod pauses;
 pub mod speech;
 mod text;
 pub mod wake;

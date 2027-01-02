@@ -16,7 +16,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -445,7 +444,7 @@ class MainActivity : Activity() {
         // quick in, a moment to read, quick out
         banner.alpha = 0f; banner.translationY = -dp(12).toFloat()
         banner.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(140).withEndAction {
-            banner.animate().alpha(0f).setStartDelay(2400).setDuration(220).start()
+            banner.animate().alpha(0f).setStartDelay(maxOf(2400L, msg.length * 45L)).setDuration(220).start()
         }.start()
     }
 
@@ -813,6 +812,14 @@ class MainActivity : Activity() {
     override fun onBackPressed() = handleBack()
 
     private val onChat: () -> Unit = { chatChanged() }
+    /** What a message asks is in front of him, in the chat or on the talking screen. */
+    private val shows: (Conversation.Msg) -> Boolean = { m ->
+        if (!resumedNow) false else talkScreen?.holds(Plain.reply(m.text), m.asksFrom)
+            ?: (covers == 0 && tab == 0 && chatList?.let { l -> seen.add(m.id, (0 until l.childCount).map { l.getChildAt(it) }.lastOrNull { it.tag == bubbleSig(m, true) }, m.asksFrom, askBarTop()) } == true)
+    }
+    private val seen = OnScreen.Seen()
+    /** Where the "Ask Atlas" bar begins: what lies behind it isn't seen. */
+    private fun askBarTop(): Int { val r = android.graphics.Rect(); return if (::composer.isInitialized && composer.isShown && composer.getGlobalVisibleRect(r)) r.top else Int.MAX_VALUE }
     /** A sync finished: the Log and Me show what came in. */
     private val onSync: () -> Unit = { if (tab != 0) render(keepScroll = true) }
 
@@ -847,7 +854,8 @@ class MainActivity : Activity() {
             override fun onDrag(dx: Float, y: Float) = dragPage(dx, y)
             override fun onRelease(dx: Float, velocityX: Float, x: Float, y: Float) = releasePage(dx, velocityX, x, y)
         }).apply { isVerticalScrollBarEnabled = false; background = null }
-        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateLatestChip() }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateLatestChip(); if (android.os.SystemClock.uptimeMillis() > followUntil) Conversation.looked() }   // (rushing by on its way to the latest isn't seeing)
+        scroll.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) v.post { Conversation.looked() } }   // the keyboard came or went
         scroll.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) followUntil = 0L; false }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -956,7 +964,8 @@ class MainActivity : Activity() {
         AvatarService.setAppInFront(this, true)
         if (intent?.getBooleanExtra(HearKept.EXTRA, false) == true) { intent.removeExtra(HearKept.EXTRA); body.postDelayed({ if (!isDestroyed) keptSheet() }, 300) }
         PermissionCenter.atlasInFront = true   // >>> background first: permission asks show here as a sheet
-        Conversation.listen(onChat)
+        Voice.onSilent = { if (!isDestroyed) showBanner(it, MUTED) }; LocalVoice.onOffer = { if (resumedNow && !isDestroyed) offerDaniel() }; body.postDelayed({ if (resumedNow && !isDestroyed) offerDaniel() }, 600)
+        Conversation.listen(onChat); Conversation.showsOn(shows)
         Bots.listen(onBots); Threads.listen(onBots); BotExtras.listen(onBots)
         Sync.listen(onSync); Sync.syncSoon(this, 500); Sync.setForeground(this, true)
         if (Sync.linked(this)) SyncJob.schedule(this)
@@ -977,12 +986,12 @@ class MainActivity : Activity() {
     override fun onPause() {
         ticker.removeCallbacks(tick); returnedFromSystem = true
         pausedAt = System.currentTimeMillis()
-        resumedNow = false
+        resumedNow = false; LocalVoice.onOffer = null; Voice.onSilent = null
         PermissionCenter.atlasInFront = false   // >>> background first
         Connections.asker = null   // >>> connections: nothing on screen to ask with
         Trading.asker = null   // >>> trading
         talkScreen?.watch(false)
-        Conversation.unlisten(onChat); Bots.unlisten(onBots); Threads.unlisten(onBots); BotExtras.unlisten(onBots); Sync.unlisten(onSync); Sync.setForeground(this, false)
+        Conversation.unlisten(onChat); Conversation.gone(shows); Bots.unlisten(onBots); Threads.unlisten(onBots); BotExtras.unlisten(onBots); Sync.unlisten(onSync); Sync.setForeground(this, false)
         Link.unlisten(onLink); Link.setForeground(this, false)   // >>> device link
         stopVoice()
         AvatarService.setAppInFront(this, false)
@@ -1427,7 +1436,7 @@ class MainActivity : Activity() {
     /** Everything a bubble is drawn from: the same signature means the bubble on screen is still right. */
     private fun bubbleSig(m: Conversation.Msg, last: Boolean): String {
         val working = !m.fromUser && last && Conversation.busy
-        return "${m.id}|${m.fromUser}|${m.text.length}:${m.text.hashCode()}|${m.source}|${m.steps.size}:${m.steps.hashCode()}|" +
+        return "${m.id}|${m.fromUser}|${m.shown.length}:${m.shown.hashCode()}|${m.source}|${m.steps.size}:${m.steps.hashCode()}|" +
             m.media.joinToString(",") { it.path } + "|$working|" + (if (working) Conversation.status.orEmpty() else "") + "|" +
             (if (m.media.any { it.mime.startsWith("audio/") }) memoPlaying.orEmpty() else "")
     }
@@ -1476,13 +1485,13 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(WRAP, WRAP))   // without these it filled the width, not "compact, on the right"
             return wrap
         }
-        if (m.text.isBlank()) {
+        if (m.shown.isBlank()) {
             wrap.addView(text(if (working) "${Conversation.status ?: "Thinking"}…" else "…", 15f, MUTED, MED).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
         } else {
             val st = mdStyle()
             // prose stays prose; a list of times or "Label: thing" lines becomes a tidy glass card of rows
             var n = 0
-            UiShape.split(m.text).forEach { seg ->
+            UiShape.split(m.shown).forEach { seg ->
                 when (seg) {
                     is UiShape.Seg.Rows -> { wrap.addView(rowsCard(seg.rows, copy), LinearLayout.LayoutParams(MATCH, WRAP).apply { if (n > 0) topMargin = dp(10) }); n++ }
                     is UiShape.Seg.Text -> Markdown.parse(seg.text, st).forEach { block ->
@@ -1506,7 +1515,7 @@ class MainActivity : Activity() {
         // what Atlas did, as small glass receipts with a check (tap for all of it)
         if (m.steps.isNotEmpty()) wrap.addView(receipts(m.steps), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         val tag = when {
-            working && m.text.isNotBlank() -> "${Conversation.status ?: "Working"}…"
+            working && m.shown.isNotBlank() -> "${Conversation.status ?: "Working"}…"
             m.source == "error" || m.source == "Atlas" -> ""
             else -> m.source
         }
@@ -1991,7 +2000,7 @@ class MainActivity : Activity() {
         val listening = voiceInput != null; val doing = Mind.doing(listening); val last = Conversation.messages.lastOrNull()?.takeIf { talked && !it.fromUser }
         val (words, quiet) = when {
             listening -> heard.let { h -> if (h.isNullOrBlank()) HearLong.OPENING to true else if (h == HearLong.WRITING) "One moment…" to true else if (HearLong.isCue(h)) h to true else "“$h”" to false }
-            last != null && last.text.isNotBlank() -> Plain.reply(last.text) to false
+            last != null && last.shown.isNotBlank() -> Plain.reply(last.shown) to false
             Conversation.busy -> "${Conversation.status ?: "Thinking"}…" to false
             talkNote != null -> talkNote!! to false
             else -> "Tap the star and talk." to true
@@ -2671,13 +2680,14 @@ class MainActivity : Activity() {
         val eng = Voice.engine(this)
         vc.add(text(when {
             eng == LocalVoice.ID -> "${Voice.currentLabel(this)}, on this phone: no key, no internet (choose it under Voices above)."
-            !Voice.natural(this) -> "Using the phone's own voice."
+            !Voice.natural(this) -> if (LocalVoice.backup(this) != null) "Daniel speaks, the voice on this phone. English only: replies in other languages are on the screen only." else "Off means Daniel speaks, and he isn't on this phone yet: replies are on the screen only until you download him under Voices above."
             eng == LaptopVoice.ID -> "Atlas Voice: Atlas's own designed voice, made on your laptop's graphics card and sent here while they're linked."
             eng == ElevenLabs.ID -> "Atlas's own voice, designed for it on ElevenLabs from a description (uses your ElevenLabs key; made once, then kept)."
             eng == "gemini" -> "A human-sounding voice from Gemini (uses your Gemini key)."
             eng == "openai" -> "A human-sounding voice from OpenAI (uses your OpenAI key)."
-            else -> "Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then Atlas uses the phone's best voice."
+            else -> "Natural voices come from ElevenLabs, Gemini or OpenAI: add one of their keys. Until then " + if (LocalVoice.backup(this) != null) "Daniel speaks, the backup voice on this phone." else "replies are on the screen only, unless you download Daniel, the backup voice, under Voices above."
         } + (Voice.lastSpoke?.let { "\nLast reply was spoken by $it." } ?: "")
+          + (VoiceTimes.line(Store.getString(this, VoiceTimes.KEY))?.let { "\n$it" } ?: "")
           + (Voice.lastProblem?.let { "\nThe natural voice failed last time ($it), so another voice stood in." } ?: ""), 13f, MUTED), 6)
         // >>> voice check: which voice really speaks, and exactly why another one can't (Voice.testAll)
         Voice.engineState.filterKeys { it in Voice.ENGINES }.takeIf { it.isNotEmpty() }?.let { st ->

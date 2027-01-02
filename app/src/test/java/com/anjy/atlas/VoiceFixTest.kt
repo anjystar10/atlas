@@ -57,8 +57,36 @@ class VoiceFixTest {
         assertEquals(reply.replace(" ", ""), now.joinToString("").replace(" ", ""))
     }
 
-    @Test fun theFallbackNoteSaysWhy() {
-        assertTrue(Speech.fallbackNote("Gemini: limit reached").contains("Gemini: limit reached"))
-        assertTrue(Speech.fallbackNote(null).contains("key"))
+    /** King Anjy, 30 December 2026: Android's own voice never speaks again; Daniel is the backup, and silence always says why. */
+    @Test fun aReplyNobodyCouldSaySaysWhy() {
+        var dir: java.io.File? = java.io.File(".").absoluteFile
+        while (dir != null && !java.io.File(dir, "tools/voice-stream.json").exists()) dir = dir.parentFile
+        val f = org.json.JSONObject(java.io.File(dir!!, "tools/voice-stream.json").readText()); val d = f.getJSONObject("daniel")   // the PC's words too
+        assertEquals(d.getString("id"), LocalVoice.DANIEL); assertEquals(d.getString("delete"), VoiceRules.DANIEL_DELETE)
+        assertEquals(d.getJSONObject("offer").getString("title"), VoiceRules.DANIEL_OFFER); assertEquals(d.getJSONObject("offer").getString("body"), VoiceRules.DANIEL_ABOUT)
+        for (c in d.getJSONArray("quiet").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) assertEquals(c.getString("line"), VoiceRules.quietNote(VoiceRules.Quiet.valueOf(c.getString("why").uppercase()), c.getString("problem"), c.getBoolean("some")))
+        for (c in d.getJSONArray("spoke").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) assertEquals(c.getString("line"), VoiceRules.fallbackNote(if (c.isNull("problem")) null else c.getString("problem")))
+        assertEquals(VoiceRules.Quiet.MISSING, VoiceRules.quiet(true, false)); assertEquals("Daniel couldn't say it either (R34-R9)", VoiceRules.Quiet.ENGLISH, VoiceRules.quiet(false, false)); assertEquals(VoiceRules.Quiet.ENGLISH, VoiceRules.quiet(false, true)); assertEquals(VoiceRules.Quiet.FAILED, VoiceRules.quiet(true, true))
+        assertTrue(VoiceRules.quietNote(VoiceRules.Quiet.MISSING, null, unfit = "This phone's processor is too old for voices that run on the phone.").let { "too old" in it && "downloaded" !in it })
+        for (c in f.getJSONArray("times").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }) {
+            val x = c.getJSONObject("t"); if (!x.has("sound")) continue
+            fun g(k: String) = x.getLong(k)
+            val spoke = x.has("closed"); val from = if (spoke) g("words") else g("end")
+            assertEquals(c.getString("line"), VoiceTimes.line(if (spoke) g("closed") - g("end") else -1, if (spoke) g("words") - g("closed") else -1, g("ai") - from, g("sentence") - g("ai"), g("sound") - g("sentence"), g("gap"), if (x.has("think")) g("ai") - g("think") else 0))
+        }
+    }
+    @Test fun androidsOwnVoiceIsGone() {
+        var dir: java.io.File? = java.io.File(".").absoluteFile
+        while (dir != null && !java.io.File(dir, "app/src/main/java").exists()) dir = dir.parentFile
+        val all = java.io.File(dir!!, "app/src/main/java").walk().filter { it.extension == "kt" }.toList(); assertTrue(all.size > 100)
+        assertEquals(emptyList<String>(), all.filter { "android.speech.tts" in it.readText() }.map { it.name })
+        // he's in Atlas's list, runs on the phone, and only a press downloads him
+        assertTrue(java.io.File(dir, "tools/voices.json").readText().contains("\"${LocalVoice.DANIEL}\""))
+        assertEquals(listOf("VoicesUi.kt"), all.filter { "LocalVoice.download(" in it.readText() }.map { it.name })
+    }
+    @Test fun aLongPieceForAVoiceThatSendsItWholeIsCutUp() {
+        val long = (1..12).joinToString(" ") { "This is sentence number $it of a fairly ordinary spoken reply from Atlas." }
+        for (e in listOf(LocalVoice.BACKUP, LaptopVoice.ID)) { val p = VoiceRules.forEngine(e, long); assertTrue(p.size > 2); assertEquals(long, p.joinToString(" ")) }
+        assertEquals(listOf(long), VoiceRules.forEngine("gemini", long))
     }
 }

@@ -54,6 +54,19 @@ class RustVoiceTest {
         }
     }
 
+    /** 0.12.7's rules for cutting a reply into pieces are in Rust too, which is what the phone uses: the shared cases, and both copies on them. */
+    @Test
+    fun aReplyIsCutTheSameInBoth() {
+        val fx = org.json.JSONObject(java.io.File(generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "tools/voice-stream.json").exists() }, "tools/voice-stream.json").readText())
+        fun texts(key: String, name: String) = fx.getJSONArray(key).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString(name) } }
+        fx.getJSONArray("split").let { a -> for (i in 0 until a.length()) assertEquals(a.getJSONObject(i).getJSONArray("out").toString(), org.json.JSONArray(Speech.sentences(a.getJSONObject(i).getString("s"))).toString()) }
+        val all = texts("split", "s") + texts("chunks", "t") + texts("pauses", "s") + listOf("Well… Maybe… and then... no. “Wait…” he said. So...", "He came, and José left; the car — a red one — stayed, which is odd, but fine.")
+        for (t in all + all.chunked(3).map { it.joinToString(" ") }) {
+            assertEquals(t, Speech.sentencesKt(t), Speech.sentences(t))
+            for ((first, rest, most) in listOf(Triple(140, 320, 320), Triple(220, 900, 900), Triple(220, 220, 300), Triple(60, 60, 60), Triple(300, 300, 300))) assertEquals("$first $rest $most: $t", Speech.chunksKt(t, first, rest, most), Speech.chunks(t, first, rest, most))
+        }
+    }
+
     /** 014-R10: Android's reader takes some answers Rust's refuses. Then Kotlin reads them, as strictly. */
     @Test
     fun anAnswerRustCantReadGoesToKotlin() {
@@ -169,7 +182,6 @@ class RustVoiceTest {
         val (kr, kd) = Speech.wavDataKt(wavBytes)
         assertEquals(kr, rr)
         assertArrayEquals(kd, rd)
-        assertNotNull(Speech.wavPcm16Mono(wavBytes))
     }
 
     @Test

@@ -43,7 +43,7 @@ class ApprovalIdTest {
     @Test fun aLateOrTappedYesAnswersOnlyWhatItWasGivenFor() {
         assertEquals(listOf("shown"), Situation.heard("Yes, allow it.", can = listOf("shown")))
         assertEquals("said while Atlas worked, sent once it had finished", emptyList<String>(), Situation.heard("yes", spoken = true, can = emptyList()))
-        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can, trust, ")); assertTrue(c.contains("can = late.map { it.can }.reduce"))
+        val c = src("Conversation.kt"); assertTrue(c.contains("live.add(Said(t, can, Situation.heardTrust, !typed || byHand, m))")); assertTrue(c.contains("Situation.heard(text.trim(), spoken, can, trust, ")); assertTrue(c.contains("can = late.map { it.can }.reduce"))
         assertTrue(src("AvatarService.kt").contains("spoken = talking, can = listOfNotNull(panelShows))")); assertTrue(src("Hear.kt").contains("Situation.listening()"))
     }
 
@@ -107,5 +107,16 @@ class ApprovalIdTest {
         // R16-R9: every pop-up dialog is shut to the AI's touches too
         for (f in File("src/main/java").walk().filter { it.extension == "kt" }) for (m in Regex("AlertDialog\\.Builder\\(").findAll(f.readText()))
             assertTrue("${f.name}: a dialog not shown through OwnScreen.show", f.readText().substring(maxOf(0, m.range.first - 40), m.range.first).let { "OwnScreen.show(" in it || "val d = " in it })
+    }
+
+    /** R34-R2: an answer still being written is on the screen, but only a finished one can be answered. */
+    @Test fun aYesToAHalfWrittenAnswerApprovesNothing() {
+        Situation.told = listOf("bob")
+        assertEquals("his next message may still answer it", listOf("bob"), Situation.heard("How does my week look?", trust = HearSure.Trust.TYPED))
+        assertEquals("typed while the new answer is being written, or after Stop", emptyList<String>(), Situation.heard("yes", trust = HearSure.Trust.TYPED))
+        Situation.told = listOf("bob"); Situation.heard("How does my week look?", spoken = true, trust = HearSure.Trust.SURE)
+        Situation.listening(); assertEquals("said", emptyList<String>(), Situation.heard("yes", spoken = true, trust = HearSure.Trust.SURE))
+        // the microphone opened before he typed something else: what was asked by then still counts for what he says into it
+        Situation.told = listOf("bob"); Situation.listening(); assertEquals(listOf("bob"), Situation.heard("yes", spoken = true, trust = HearSure.Trust.SURE)); assertEquals(emptyList<String>(), Situation.told)
     }
 }

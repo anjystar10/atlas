@@ -189,6 +189,21 @@ object KeyEcho {
     /** An answer that worked, with whole keys out of it (a service that shows back the request it got). */
     fun maskExact(text: String?, secrets: Collection<String?>): String = (text ?: "").let { if (it.isEmpty()) it else whole(it, cores(secrets), LONG) }
 
+    /**
+     * An answer still being written, as much of it as may be shown or said: whole keys out of it, and without an end that
+     * may be the first part of one ("…your key is sk-ab"): that waits until the next words show what it is.
+     */
+    fun maskSoFar(text: String?, secrets: Collection<String?>): String {
+        val raw = text ?: ""; val list = cores(secrets).filter { it.length >= LONG }
+        if (raw.isEmpty() || list.isEmpty()) return raw
+        // whole keys first: a key that ends with the letter it begins with would lose that one to what's held back, and show the rest (R34-R1)
+        val t = whole(raw, list, LONG)
+        val low = lower(t); var hold = 0
+        for (f in list.flatMap { formsOf(it) }.map { lower(it) }.distinct())
+            (minOf(f.length - 1, low.length) downTo hold + 1).firstOrNull { low.regionMatches(low.length - it, f, 0, it) }?.let { hold = it }
+        return t.substring(0, t.length - hold)
+    }
+
     /** [e] and what caused it, for the phone's own log (logcat), with [secrets] out of every message in it. */
     fun trace(e: Throwable, secrets: Collection<String?>): String = mask(e.stackTraceToString(), secrets)
 

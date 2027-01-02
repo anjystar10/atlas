@@ -45,6 +45,8 @@ class AvatarService : Service() {
     private var micGranted = false
     private val handler = Handler(Looper.getMainLooper())
     private val onChat: () -> Unit = { updatePill(); conversationMoved() }
+    /** What a message asks is in front of him, in the panel or whole in the caption beside the Mind (which cuts a long one off). */
+    private val shows: (Conversation.Msg) -> Boolean = { m -> panel?.holds(m.text, m.asksFrom) ?: (caption?.isShown == true && captionBody?.let { it.text.toString() == Plain.spoken(m.text) && OnScreen.uncut(it) } == true) }
 
     // the spoken conversation in place
     private var talking = false
@@ -70,7 +72,7 @@ class AvatarService : Service() {
         running = true
         wm = getSystemService(WindowManager::class.java)
         Conversation.load(applicationContext)
-        Conversation.listen(onChat)
+        Conversation.listen(onChat); Conversation.showsOn(shows)
         apply(fromUser = false)
         if (pendingForeground) handler.postDelayed(foregroundRetry, 500)
         handler.postDelayed(syncTick, 60_000)
@@ -557,14 +559,14 @@ class AvatarService : Service() {
     private fun conversationMoved() {
         panel?.let { p ->
             val last = Conversation.messages.lastOrNull()
-            if (last != null && !last.fromUser && last.text.isNotBlank()) { panelNote = null; p.reply(last.text) }
+            if (last != null && !last.fromUser && last.shown.isNotBlank()) { panelNote = null; p.reply(last.shown) }
             panelRefresh(); armPanelIdle()
             return
         }
         if (!talking) return
         if (Conversation.busy && Conversation.usingPhone) { hideCaption(); return }
         val last = Conversation.messages.lastOrNull() ?: return
-        if (!last.fromUser) say(last.text.ifBlank { "${Conversation.status ?: "Thinking"}…" }, who = "Atlas", dim = last.text.isBlank())
+        if (!last.fromUser) say(last.shown.ifBlank { "${Conversation.status ?: "Thinking"}…" }, who = "Atlas", dim = last.shown.isBlank())
     }
 
     private fun endTalk() {
@@ -722,7 +724,7 @@ class AvatarService : Service() {
 
     override fun onDestroy() {
         panel?.close(); panel = null
-        Conversation.unlisten(onChat)
+        Conversation.unlisten(onChat); Conversation.gone(shows)
         removeMind()   // (ending a talk here re-arms the sync timer: callbacks are cleared after it)
         handler.removeCallbacksAndMessages(null)
         hideCaption()

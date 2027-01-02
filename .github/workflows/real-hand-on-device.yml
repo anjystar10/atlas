@@ -5,7 +5,7 @@ name: Real hand on device
 on:
   workflow_dispatch:
   push:
-    branches: ['fix-real-hand-phone', 'real-hand-phone-before', 'duet-real-hand-phone', 'duet-v127', 'duet-v130', 'duet-014', 'atlas-one*']
+    branches: ['v127-release*', 'fix-real-hand-phone', 'real-hand-phone-before', 'duet-real-hand-phone', 'duet-v127', 'duet-v130', 'duet-014', 'atlas-one*']
     paths: ['.github/workflows/real-hand-on-device.yml', 'tools/hand-device.sh', 'app/src/**']
 permissions:
   contents: read

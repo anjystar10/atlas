@@ -7,7 +7,7 @@ export const DEFAULT = { presenceDb: 2.5, airDb: 1.5, boxDb: -1.5, exciter: 0.07
 export const LIGHT = { ...DEFAULT, presenceDb: 1.5, airDb: 1, exciter: 0.035, chorus: 0.05, room: 0.0425 };
 export const TAIL_S = 0.22;
 
-class Biquad {
+export class Biquad {
   constructor(b0, b1, b2, a0, a1, a2) { Object.assign(this, { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }); }
   run(x) {
     const y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; const { b0, b1, b2, a1, a2 } = this;

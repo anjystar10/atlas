@@ -366,7 +366,7 @@ export async function viewPhone(el, { onStatus = () => {}, onEnd = () => {} } = 
   })();
   // input: click → tap, long press → long tap, drag → swipe, wheel → swipe, keys → text / keys
   const send = (input) => { if (!ended && link) link.send(dev, 'input', { sid, input }).catch(() => {}); };
-  // the phone takes these as his own taps, on its Allow too: so only his own hand on this PC makes them (realhand.js)
+  // only his own hand on this PC makes these (realhand.js). On an Allow the phone still asks for his PIN: no finger touched it (RealHand.kt, R32)
   const his = (input) => { if (window.atlasHost.hand && window.atlasHost.hand.now() === true) send(input); };
   const frac = (e) => { const b = img.getBoundingClientRect(); return toFraction(e.clientX - b.left, e.clientY - b.top, b.width, b.height); };
   let down = null;

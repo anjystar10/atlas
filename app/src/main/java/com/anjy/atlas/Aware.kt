@@ -109,7 +109,8 @@ object Situation {
     fun heard(text: String, spoken: Boolean = false, can: List<String>? = null, trust: HearSure.Trust? = null, /** Not put there by another app (RealHand). */ hand: Boolean = true): List<String> {
         heardHand = hand
         heardTrust = trust ?: if (spoken && can == null) Hear.trustFor(text) else HearSure.Trust.TYPED
-        heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: told; atListen = null; naming = null
+        heardText = text; answerable = can ?: (if (spoken) atListen else null) ?: put(); atListen = null; naming = null
+        told = emptyList()   // what the last reply asked is settled by this message: until the new reply is finished, a yes answers nothing (R34-R2)
         return answerable
     }
     @Volatile private var heardHand = true
@@ -117,13 +118,20 @@ object Situation {
     @Volatile internal var heardTrust = HearSure.Trust.TYPED; private set
     @Volatile private var atListen: List<String>? = null
     /** The microphone just opened. */
-    fun listening() { atListen = told }
+    fun listening() { atListen = put() }
+    /** Whether the last reply really reached him: all of what it asks was on a screen in front of him, or was said to its end (R35-R1). */
+    @Volatile internal var reached: () -> Boolean = { true }
+    private fun put() = if (told.isEmpty() || reached()) told else emptyList()
     // ... and only for what Atlas's last reply put to them, word for word (R16-R10, ApprovalId.closing): "yes" to Bob's
     // email must not pay a bill that came up since, or that the reply never mentioned.
-    @Volatile private var told: List<String> = emptyList()
+    @Volatile internal var told: List<String> = emptyList()
     @Volatile internal var answerable: List<String> = emptyList(); private set
     @Volatile private var naming: String? = null
     @Volatile private var briefed: List<String> = emptyList()
+    /** Something waits for his yes, or is about to be put to him: the reply is spoken only once it's whole ([finishReply]), never half a question. */
+    fun mayAsk() = briefed.isNotEmpty() || naming != null
+    /** The finished reply put something to him. */
+    fun asked() = told.isNotEmpty()
     /** Something was just asked in the chat: Atlas's reply has to name it. */
     internal fun mustName(token: String) { naming = token }
     /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. */
@@ -137,7 +145,7 @@ object Situation {
         val token = p.token ?: return ApprovalId.UPDATE_BOTH + " Tell the user that."
         if (ApprovalId.answered(answerable, all.mapNotNull { it.token }) == token) return null
         naming = token
-        return "their yes can't be tied to this one: your last reply didn't put it to them, or put more than one. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”" + if (p.detail.isEmpty()) "" else " (${p.detail.take(600)})"
+        return "their yes can't be tied to this one: your last reply didn't put it to them, or put more than one, or they hadn't been shown or told all of it yet, or something newer stands below it. Nothing was allowed. Ask about this one alone: end your reply with [${p.ref}] and Atlas shows them exactly what it is. It is: “${p.what}”" + if (p.detail.isEmpty()) "" else " (${p.detail.take(600)})"
     }
     /** The user's own words make Atlas or a bot ask less: a yes, and about that. */
     fun wantsLevel() = consent().yes && ApprovalId.aboutLevel(heardText)

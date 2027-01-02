@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.anjy.atlas.rust.BrainCallRequest
 import com.anjy.atlas.rust.BrainException
 import com.anjy.atlas.rust.BrainTurn
+import com.anjy.atlas.rust.BrainWords
 import com.anjy.atlas.rust.brainAnthropicTools
 import com.anjy.atlas.rust.brainCallTurn
 import com.anjy.atlas.rust.brainCause
@@ -25,6 +26,7 @@ import com.anjy.atlas.rust.brainRetryHint
 import com.anjy.atlas.rust.brainScrubKeys
 import com.anjy.atlas.rust.brainTrimToolScreens
 import com.anjy.atlas.rust.brainWaitFor
+import com.anjy.atlas.rust.brainWriteTurn
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -225,17 +227,18 @@ object RustBrain {
     private fun u64(ms: Long): ULong = ms.coerceAtLeast(0L).toULong()
     private fun u32(n: Int): UInt = n.coerceAtLeast(0).toUInt()
 
-    private fun toTurn(t: BrainTurn): Gemini.Turn {
+    private fun toTurn(t: BrainTurn, service: String): Gemini.Turn {
         val raw = JSONObject(t.rawContentJson)
         val calls = t.calls.map { c ->
-            val args = try { JSONObject(c.argsJson) } catch (_: Exception) { JSONObject() }
+            // what neither Rust's reader nor this one can read was cut short: never run with half its words, or none (R35-R8)
+            val args = try { JSONObject(c.argsJson) } catch (_: Exception) { throw Providers.cutShort(service) }
             Gemini.Call(c.name, args, c.id)
         }
-        return Gemini.Turn(raw, t.text, calls, t.finishReason)
+        return Gemini.Turn(raw, t.text, calls, t.finishReason, t.thoughtInText)
     }
 
     private fun toFailure(e: BrainException.CallFailed): Gemini.Failure =
-        Gemini.Failure(e.msg, offline = e.offline, code = e.code.toInt(), retryAfterMs = e.retryAfterMs.toLong())
+        Gemini.Failure(e.msg, offline = e.offline, code = e.code.toInt(), retryAfterMs = e.retryAfterMs.toLong(), body = e.body, empty = e.empty)
 
     private fun listToJson(list: List<JSONObject>): String =
         JSONArray().apply { list.forEach { put(it) } }.toString()
@@ -324,7 +327,7 @@ object RustBrain {
         }
         recordRustEntry("gemini")
         return try {
-            toTurn(brainGeminiParse(body.toString()))
+            toTurn(brainGeminiParse(body.toString()), "Gemini")
         } catch (e: BrainException.CallFailed) {
             throw toFailure(e)
         } catch (t: Throwable) {
@@ -369,6 +372,8 @@ object RustBrain {
         idleTimeoutMs: Long = 120_000L,
         nowMs: Long = System.currentTimeMillis(),
         zone: String? = null,
+        extra: JSONObject? = null,
+        thoughtInTextBefore: Boolean? = null,
         callRust: (BrainCallRequest) -> BrainTurn,
         kotlin: () -> Gemini.Turn,
     ): Gemini.Turn {
@@ -393,6 +398,8 @@ object RustBrain {
                 idleTimeoutMs = u64(idleTimeoutMs),
                 nowMs = nowMs,
                 zone = zone,
+                extraJson = extra?.toString(),
+                thoughtInTextBefore = thoughtInTextBefore,
             )
         } catch (t: Throwable) {
             recordFallback(providerId, "callTurn.encode", t)
@@ -411,13 +418,15 @@ object RustBrain {
             // Panic may have happened after sending: count as fallback and throw without re-sending (P3-R15).
             recordFallback(providerId, "callTurn.panic", e)
             throw Gemini.Failure(e.msg, offline = false, code = 0, retryAfterMs = 0)
+        } catch (e: TellingFailed) { throw e.cause!!
         } catch (t: Throwable) {
             // Unknown throwable crossing FFI: do NOT risk double-sending.
             recordFallback(providerId, "callTurn.ffi", t)
             throw Gemini.Failure("Couldn't reach $serviceName.", offline = false, code = 0, retryAfterMs = 0)
         }
         return try {
-            toTurn(rawTurn)
+            toTurn(rawTurn, serviceName)
+        } catch (f: Gemini.Failure) { throw f
         } catch (t: Throwable) {
             // Decode failed AFTER the request succeeded: count fallback, do NOT re-send (P3-R15).
             recordFallback(providerId, "callTurn.decode", t)
@@ -425,6 +434,34 @@ object RustBrain {
         }
     }
 
+    /** What was told the words broke, and not by a stop: that is passed on as it is, like on the Kotlin way. */
+    private class TellingFailed(why: Throwable) : Exception(why)
+
+    /**
+     * The words of an answer on their way from Rust ([brainWriteTurn]) to [onText], which gets all of them so far each time, as from
+     * [Sse]. Called on the thread that asked. When [onText] throws (he pressed Stop, [Writing.more]), the connection ends.
+     */
+    private class Hearing(private val onText: (String) -> Unit, private val onThinking: (() -> Unit)?) : BrainWords {
+        private val soFar = StringBuilder()
+        var broke: Throwable? = null; private set
+        override fun words(text: String, instead: Boolean): Boolean = try {
+            if (instead) soFar.setLength(0)
+            soFar.append(text); onText(soFar.toString()); true
+        } catch (t: Throwable) { broke = t; false }
+        override fun thinking() { try { onThinking?.invoke() } catch (t: Throwable) { if (broke == null) broke = t } }
+    }
+
+    private fun write(req: BrainCallRequest, onText: (String) -> Unit, onThinking: (() -> Unit)?): BrainTurn {
+        val h = Hearing(onText, onThinking)
+        val t = try { brainWriteTurn(req, h) } catch (e: BrainException) { h.broke?.let { if (it !is java.io.IOException) throw TellingFailed(it) }; throw e }
+        h.broke?.let { throw TellingFailed(it) }
+        return t
+    }
+
+    /**
+     * One round with a service. With [onText] its words are told as they're written, so the first sentence can be spoken early. [extra]: fields
+     * for an OpenAI-style service (asking for no thinking); [thoughtInTextBefore]: how this model's thinking came the last time ([Thinking.Form]).
+     */
     fun callTurn(
         style: String,
         providerId: String,
@@ -438,6 +475,10 @@ object RustBrain {
         idleTimeoutMs: Long = 120_000L,
         nowMs: Long = System.currentTimeMillis(),
         zone: String? = null,
+        extra: JSONObject? = null,
+        thoughtInTextBefore: Boolean? = null,
+        onText: ((String) -> Unit)? = null,
+        onThinking: (() -> Unit)? = null,
         kotlin: () -> Gemini.Turn,
     ): Gemini.Turn = callTurnWith(
         style = style,
@@ -452,7 +493,9 @@ object RustBrain {
         idleTimeoutMs = idleTimeoutMs,
         nowMs = nowMs,
         zone = zone,
-        callRust = ::brainCallTurn,
+        extra = extra,
+        thoughtInTextBefore = thoughtInTextBefore,
+        callRust = { req -> if (onText == null) brainCallTurn(req) else write(req, onText, onThinking) },
         kotlin = kotlin,
     )
 }

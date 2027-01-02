@@ -46,8 +46,8 @@ object VoicesOnDevice {
             fun up() { main { find(george.name)?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, -it.height * 8, it.width, it.height * 14), true) } } }
             fun fresh() = main { home.render(keepScroll = true) }
 
-            check("no voice is put forward: a closed list, and his own voice speaks", main { list.voices.none { find(it.name) != null } } && LocalVoice.used(ctx) == null, main { views().map { it.text } }.takeLast(60)); picture("voices-closed")
-            check("the list opens", tap("See the Voices (${list.voices.size})") && main { list.voices.all { find("Hear ${it.name}") != null } }, null)
+            check("no voice but the backup, Daniel, is put forward: a closed list", main { list.voices.none { it.id != LocalVoice.DANIEL && find(it.name) != null } && find("Daniel") != null } && LocalVoice.used(ctx) == null, main { views().map { it.text } }.takeLast(60)); picture("voices-closed")
+            check("the list opens", tap("More Voices (${list.voices.size - 1})") && main { list.voices.all { find("Hear ${it.name}") != null } }, null)
 
             // ---- a phone with too little memory (this emulator is one) is told so, and can't download
             if (LocalVoice.unfit(ctx) != null) {
@@ -106,9 +106,9 @@ object VoicesOnDevice {
             Voice.setEngine(ctx, "gemini"); LocalVoice.use(ctx, list.voices[2].id)
             check("a chosen voice that isn't here: his own speaks, not George", Voice.engine(ctx) == "gemini" && store.ready(george), Voice.engine(ctx)); LocalVoice.use(ctx, null)
             Voice.setNatural(ctx, false); LocalVoice.use(ctx, george.id); val all = Voice.engines(ctx)
-            check("he had the phone's own voice: nothing comes between it and George", all == listOf(LocalVoice.ID), all)
+            check("with Natural Voice off, only George is there to speak", all == listOf(LocalVoice.ID), all)
             LocalVoice.use(ctx, null); check("and it comes back", !Voice.natural(ctx) && Voice.engine(ctx) == null, Voice.engine(ctx))
-            Voice.setNatural(ctx, true); LocalVoice.use(ctx, george.id); Voice.setNatural(ctx, false); check("Natural Voice turned off: the phone's own voice, at once, and it stays off", Voice.engine(ctx) == null && !Voice.natural(ctx) && LocalVoice.chosen(ctx) == null, Voice.engine(ctx))
+            Voice.setNatural(ctx, true); LocalVoice.use(ctx, george.id); Voice.setNatural(ctx, false); check("Natural Voice turned off: only the backup is left, at once, and it stays off", Voice.engine(ctx) == null && !Voice.natural(ctx) && LocalVoice.chosen(ctx) == null, Voice.engine(ctx))
             Voice.setNatural(ctx, true); check("turned on again, his own voice speaks, not George", Voice.engine(ctx) == "gemini", Voice.engine(ctx))
             Voice.setNatural(ctx, true); Providers.removeKey(ctx, ElevenLabs.ID, "sk-made-up-for-the-test-00000000000000")
             Providers.removeKey(ctx, "gemini", "AIza-made-up-for-the-test-0000000000000"); Store.putString(ctx, "voice_engine", "")
@@ -172,6 +172,16 @@ object VoicesOnDevice {
             check("(behind a piece that isn't called off it does wait, so the check would see it)", held.waited > most, "over $most ms: $held")
             check("being stopped isn't a failure", LocalVoice.available(ctx), LocalVoice.problem)
 
+            // R35: Daniel, the backup voice. He speaks though he isn't in use, because nobody else can; how long he takes, from nothing and at hand
+            val daniel = LocalVoice.item(ctx, LocalVoice.DANIEL)!!; val got = runCatching { VoiceFetch(store).run(daniel, { false }) {} }; LocalVoice.use(ctx, null)
+            check("Daniel is here, and isn't in use", got.isSuccess && LocalVoice.backup(ctx) != null && LocalVoice.used(ctx) == null && Voice.engine(ctx) == null, got)
+            val times = mutableListOf<Long>(); val dones = java.util.concurrent.atomic.AtomicInteger()
+            LocalVoice.release(); until(8_000) { memory() == 0 }
+            for (round in 0..1) { val t = SystemClock.elapsedRealtime(); Voice.speak(ctx, "The meeting is at nine. Bring the red folder.") { dones.incrementAndGet() }; until(90_000) { Voice.speaking }; times.add(SystemClock.elapsedRealtime() - t); until(60_000) { !Voice.busy }; SystemClock.sleep(300) }
+            check("Daniel says what nobody else can, each time to its end", dones.get() == 2 && Voice.lastSpoke?.startsWith("Daniel") == true, "${dones.get()} ${Voice.lastSpoke} ${Voice.lastProblem}")
+            note("first sound of a voice on this phone (an emulator, slower than a phone): ${times[0]} ms with loading, ${times[1]} ms already loaded; ${memory()} MB")
+            LocalVoice.delete(ctx, daniel); LocalVoice.use(ctx, george.id)
+
             // R21-R5: another alphabet is refused, so the next voice gets it; it isn't a failure of his
             check("he refuses what he has no sounds for", runCatching { LocalVoice.speech(ctx, "Привет.", true) }.exceptionOrNull() != null, null); LocalVoice.use(ctx, george.id)
             // R21-R3: the engine hangs (its process is frozen): it's given up on within its limit, ended, and the next voice says the same piece
@@ -180,7 +190,10 @@ object VoicesOnDevice {
             val frozen = pid(); android.os.Process.sendSignal(frozen!!, 19); LocalVoice.use(ctx, george.id); val t3 = SystemClock.elapsedRealtime(); var over = false
             main { Voice.speak(ctx, "Good evening again, Anjy.") { over = true } }
             check("a hung voice is given up on, and its process ended", until(25_000) { !LocalVoice.available(ctx) } && until(3_000) { pid() != frozen }, "${LocalVoice.problem}, ${pid()}"); val gave = SystemClock.elapsedRealtime() - t3
-            check("and Atlas doesn't stay silent for good", until(30_000) { over } && Voice.lastSpoke?.startsWith("George") == false, "${Voice.lastSpoke}"); note("a frozen engine was given up on after $gave ms; then ${Voice.lastSpoke} spoke")
+            check("and Atlas doesn't stay silent for good", until(30_000) { over } && Voice.lastSpoke == null, "$over ${Voice.lastSpoke}")
+            // nobody else is on this phone: Daniel is offered, once, and only a press would download him
+            check("Daniel is offered when he was needed", until(5_000) { shows("Download a Backup Voice?") } && LocalVoice.job == null, null); picture("voices-offer")
+            check("Not Now closes it, and it isn't made again", tap("Not Now") && until(3_000) { !shows("Download a Backup Voice?") } && !LocalVoice.offerDue(ctx), null); note("a frozen engine was given up on after $gave ms; then ${Voice.lastSpoke} spoke")
             LocalVoice.use(ctx, george.id); LocalVoice.patience = 20.0; check("and he speaks again afterwards", runCatching { LocalVoice.speech(ctx, "Good evening.", true) }.isSuccess, LocalVoice.problem)
 
             // too slow: another voice takes over, it's said, and he rests
@@ -219,7 +232,7 @@ object VoicesOnDevice {
             fun wear(mode: String) { main { Store.putString(ctx, "theme2", mode); home.relook(); home.render() }; SystemClock.sleep(1500) }
             LocalVoice.use(ctx, george.id)
             wear("light"); up(); picture("light-voices-in-use")
-            tap("More Voices (${list.voices.size - 1})"); up(); picture("light-voices-more")
+            tap("More Voices (${list.voices.size - 2})"); up(); picture("light-voices-more")
             check("every other voice can be heard and downloaded", main { list.voices.drop(1).all { find("Hear ${it.name}") != null && find("Download ${it.name}") != null } }, main { views().mapNotNull { it.contentDescription } })
             wear("dark"); up(); picture("voices-more"); tap("Fewer Voices")
             check("Delete asks first", tap("Delete George") && shows("Delete George?") && store.ready(george), null); picture("voices-delete")

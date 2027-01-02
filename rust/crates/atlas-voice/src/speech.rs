@@ -10,6 +10,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::hearsure::{Trust, damaged, fix_hey, trust_of, unsure_tokens};
+use crate::pauses::{self, is_space};
 use crate::text::{is_word_char, strip_ascii_ci_prefix};
 
 /// Natural voices: shorter first chunk so audio starts fast, longer subsequent chunks to reduce requests.
@@ -182,7 +183,7 @@ fn utf16_len(s: &str) -> usize {
 }
 
 /// Returns the largest UTF-8 byte boundary `<= s.len()` whose prefix fits within `max_units` UTF-16 code units.
-fn utf16_slice_end(s: &str, max_units: usize) -> usize {
+pub(crate) fn utf16_slice_end(s: &str, max_units: usize) -> usize {
     let mut units = 0usize;
     let mut end = 0usize;
     for (idx, ch) in s.char_indices() {
@@ -197,7 +198,7 @@ fn utf16_slice_end(s: &str, max_units: usize) -> usize {
 }
 
 /// Returns the UTF-16 offset corresponding to UTF-8 byte index `byte_idx` inside `s`.
-fn utf16_index_of(s: &str, byte_idx: usize) -> usize {
+pub(crate) fn utf16_index_of(s: &str, byte_idx: usize) -> usize {
     s[..byte_idx].encode_utf16().count()
 }
 
@@ -235,6 +236,22 @@ pub fn hint_of(groups: &[Vec<String>], max_words: usize, max_chars: usize) -> St
 const ABBREV: &[&str] =
     &["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "no", "approx", "a.m", "p.m"];
 
+/// "Well… maybe": a pause inside a sentence, not its end. `i`: the last of the dots (or what closes after them).
+fn trails(chars: &[char], i: usize) -> bool {
+    let mut before = &chars[i.saturating_sub(6)..=i];
+    while let Some((last, rest)) = before.split_last() {
+        if !matches!(last, '"' | '\'' | ')' | '”' | '’' | '*' | '_') {
+            break;
+        }
+        before = rest;
+    }
+    let after = &chars[i + 1..chars.len().min(i + 9)];
+    let spaces = after.iter().take_while(|c| is_space(**c)).count();
+    (before.ends_with(&['…']) || before.ends_with(&['.', '.', '.']))
+        && spaces > 0
+        && after.get(spaces).is_some_and(|c| c.is_lowercase())
+}
+
 /// Splits text into sentences without breaking after abbreviations or decimals (`Speech.sentences`).
 pub fn sentences(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.trim().chars().collect();
@@ -251,7 +268,7 @@ pub fn sentences(text: &str) -> Vec<String> {
                 sb.push(chars[i]);
             }
             let at_end = i + 1 >= chars.len();
-            let space_next = !at_end && chars[i + 1].is_whitespace();
+            let space_next = !at_end && chars[i + 1].is_whitespace() && !trails(&chars, i);
             let trimmed_end = sb.trim_end_matches(['.', '!', '?', '…', '"', '\'', ')', '”', '’']);
             let last_word = trimmed_end.rsplit(' ').next().unwrap_or("").to_lowercase();
             let is_single_initial = last_word.chars().count() == 1
@@ -277,14 +294,17 @@ pub fn sentences(text: &str) -> Vec<String> {
 }
 
 /// Cuts text into speakable chunks: short `first` piece, longer `rest` pieces (`Speech.chunks`).
+/// `most`: the longest one sentence may be before it's cut; a question stays whole well past that, because neither half of
+/// one sounds like one (R34-R6).
 /// Uses UTF-16 code unit lengths to match Kotlin `String.length` (`P5-R4`).
-pub fn chunks(text: &str, first: usize, rest: usize) -> Vec<String> {
+pub fn chunks(text: &str, first: usize, rest: usize, most: usize) -> Vec<String> {
     let mut parts = Vec::new();
     for s in sentences(text) {
-        if utf16_len(&s) <= rest {
+        let limit = if s.contains(['?', '？', '؟']) { most.max(NATURAL_REST) } else { most };
+        if utf16_len(&s) <= limit {
             parts.push(s);
         } else {
-            parts.extend(split_long(&s, rest));
+            parts.extend(split_long(&s, most));
         }
     }
     let mut out = Vec::new();
@@ -319,14 +339,17 @@ fn split_long(s: &str, limit: usize) -> Vec<String> {
             break;
         }
         let window = &left[..end];
-        let mut cut = window.rfind(", ").into_iter().chain(window.rfind("; ")).chain(window.rfind(": ")).max();
-        if cut.is_none_or(|c| utf16_index_of(window, c) < limit / 3) {
-            cut = window.rfind(' ');
-        }
-        let split_at = match cut {
-            Some(c) if utf16_index_of(window, c) >= limit / 3 => c + 1,
-            _ => end,
-        };
+        // where a speaker would stop; else after the last comma; else between two words
+        let pause = pauses::strong(left)
+            .into_iter()
+            .rev()
+            .find(|&n| n <= end && utf16_index_of(left, n) >= limit / 3)
+            .map(|n| (utf16_index_of(left, n) - 1, n));
+        let comma = || window.rfind(", ").into_iter().chain(window.rfind("; ")).chain(window.rfind(": ")).max();
+        let after = |c: usize| (utf16_index_of(window, c), c + 1);
+        let far = |cut: &(usize, usize)| cut.0 >= limit / 3;
+        let cut = pause.or_else(|| comma().map(after)).filter(far);
+        let split_at = cut.or_else(|| window.rfind(' ').map(after).filter(far)).map_or(end, |c| c.1);
         let head = left[..split_at].trim();
         if !head.is_empty() {
             out.push(head.to_owned());
