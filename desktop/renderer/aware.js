@@ -50,6 +50,7 @@ export function heard(text, { spoken = false, can = null, trust = spoken && !can
   heardHand = hand === true;
   heardTrust = trust;
   heardText = String(text || ''); heardAt = Date.now(); const r = Y.heard({ only: can, spoken, listened: atListen, now: put() }); answerable = r.can; missed = r.missed; atListen = null; opening = false; refused = false; naming = null;
+  clickFirst = missed && back();   // (as it was when he said it: after this his own message is the newest)
   told = [];   // from now on only a finished reply puts something to him: one still being written, stopped or failed never does (R34-R2)
 }
 /** The microphone is being opened ... */
@@ -58,16 +59,16 @@ export function listening() { atListen = put(); opening = true; }
 export function hearing() { if (opening && atListen) atListen = put(); opening = false; }
 // ... and only for what Atlas's last reply put to them, word for word (R16-R10, approvalid.js closing): "yes" to Bob's
 // email must not pay a bill that came up since, or that the reply never mentioned.
-let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true, whole = () => true, missed = false, refused = false, opening = false;
+let told = [], answerable = [], atListen = null, naming = null, briefed = [], newest = () => true, whole = () => true, missed = false, refused = false, opening = false, back = () => false, clickFirst = false;
 /** What the last reply put to them: { can, missed }. Nothing when something newer stands below it by now (a report, the phone's own question): then a yes may be about that. Nor when part
  *  of it never reached them: not in view in Atlas's own window (the HUD's one short line isn't all of it), nor said to its end (onscreen.js). */
 const put = () => (told.length ? Y.put({ told, newest: newest(), reached: whole() }) : { can: [], missed: false });
 /** Atlas's reply is finished: [text] with what it asks shown in full. [raw]: as the AI wrote it. [last]: is it still the newest message in the chat? [reached]: did they see all it asks, or hear it to its end? */
 export function finishReply(text, raw = text, last = () => true, reached = () => true, behind = () => false) {
   const items = pending().filter((p) => p.token && briefed.includes(p.token));
-  if (refused) { text = `${MISSED}${behind() ? CLICK_FIRST : ''}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
+  if (refused) { text = `${MISSED}${clickFirst ? CLICK_FIRST : ''}\n\n${text}`; refused = false; }   // in the reply itself: said by the app, whatever the AI writes, and covering nothing
   const r = Y.closing(text, items, naming && items.some((p) => p.token === naming) ? naming : null, raw);
-  told = r.told; newest = last; whole = reached; naming = null; return r.text;
+  told = r.told; newest = last; whole = reached; back = behind; naming = null; return r.text;
 }
 /** The finished reply put something to them. */
 export const asked = () => told.length > 0;
