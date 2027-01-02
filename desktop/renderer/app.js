@@ -613,7 +613,7 @@ async function submit(spoken = false, textOverride, given, can = null, inField =
   // >>> the voice starts while the answer is still being written (R34)
   const live = aloud() ? voice.speakLive(() => { if (spoken && pref('keepTalking', true) && document.hasFocus()) startListening(true); }, { spoken }) : null;
   aloudNow = live; if (live) showWords();
-  const reply = await brain.send(text, { spoken, attachments: att, can, hand, live });
+  const reply = await brain.send(text, { spoken, attachments: att, can, hand });
   host.orbState({ energy: 0 });
   if (reply && live) SEEN.spokenBy(reply, live);
   if (live) { if (reply && reply.source !== 'error' && reply.source !== 'Stopped' && aloud()) live.end(reply.text); else live.stop(); }

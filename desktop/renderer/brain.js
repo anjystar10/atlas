@@ -732,7 +732,7 @@ export async function send(text, { spoken = false, attachments = [], live = null
     if (mine === convo.stopFlag) {   // what the next "yes" can be about, said in full
       reply.text = aware.finishReply(reply.text, final, () => db.chat[db.chat.length - 1] === reply, () => ui.reached(reply));
       if (aware.asked()) ui.asks(reply);
-      if (aware.asked()) hear(() => live.open());   // on screen whole at once, also from a service that doesn't send its words as they come: his yes can come before the voice gets there
+      //   // on screen whole at once, also from a service that doesn't send its words as they come: his yes can come before the voice gets there
     }
   } catch (e) {
     const stopped = e.message === 'Stopped.' || mine !== convo.stopFlag;   // (a request cut short by Stop fails too)
